@@ -24,6 +24,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(state, "resolve_fastboot", lambda: Path("chosen-fastboot"))
     monkeypatch.setattr(state, "preflight_adb_server", lambda *a: None)
     monkeypatch.setattr(state, "run_process", forbid)
+    monkeypatch.setattr(state.adb_proto, "read_device_records", forbid)
 
 
 def test_mixed_transport_scan_keeps_exact_identities_and_does_not_query_devices(monkeypatch):
@@ -33,11 +34,39 @@ def test_mixed_transport_scan_keeps_exact_identities_and_does_not_query_devices(
         output = "List of devices attached\nadb-Phone (2)._adb-tls-connect._tcp\tdevice\n" if args[0] == "chosen-adb" else "boot-phone\tfastboot\n"
         return subprocess.CompletedProcess(args, 0, output, "")
     monkeypatch.setattr(state, "run_process", run)
+    monkeypatch.setattr(state.adb_proto, "read_device_records", lambda path: None)
     report = state.scan()
-    assert report["transports"]["adb"]["devices"][0]["serial"] == "adb-Phone (2)._adb-tls-connect._tcp"
+    assert report["status"] == "observed"
+    assert report["transports"]["adb"]["devices"] == [{
+        "serial": "adb-Phone (2)._adb-tls-connect._tcp", "state": "device",
+        "transport": "tcp", "transport_source": "serial_guess",
+    }]
     assert report["transports"]["fastboot"]["devices"][0]["serial"] == "boot-phone"
     assert calls == [["chosen-adb", "devices"], ["chosen-fastboot", "devices"]]
     assert report["identity_correlation"] == "not_attempted"
+
+
+def test_scan_adds_connection_after_preflight_and_valid_listing(monkeypatch):
+    calls = []
+    monkeypatch.setattr(state, "preflight_adb_server", lambda *a: calls.append("preflight"))
+
+    def run(args):
+        calls.append("devices")
+        return subprocess.CompletedProcess(args, 0, "List of devices attached\nSERIAL:1234\toffline\n", "")
+
+    def records(path):
+        assert path == Path("chosen-adb")
+        calls.append("records")
+        return [{"serial": "SERIAL:1234", "state": "DEVICE", "connection_type": "USB", "max_speed_mbps": 5000}]
+
+    monkeypatch.setattr(state, "run_process", run)
+    monkeypatch.setattr(state.adb_proto, "read_device_records", records)
+    report = state.scan(transport="adb")
+    assert calls == ["preflight", "devices", "records"]
+    assert report["transports"]["adb"] == {"status": "observed", "devices": [{
+        "serial": "SERIAL:1234", "state": "offline", "transport": "usb",
+        "transport_source": "adb", "usb_max_speed_mbps": 5000,
+    }]}
 
 
 def test_fastboot_detection_continues_when_adb_gate_is_blocked(monkeypatch):
@@ -57,8 +86,9 @@ def test_fastboot_only_never_resolves_or_preflights_adb(monkeypatch):
     assert state.scan(transport="fastboot")["transports"]["fastboot"] == {"status": "observed", "devices": []}
 
 
-def test_empty_adb_response_is_not_a_valid_empty_listing(monkeypatch):
-    monkeypatch.setattr(state, "run_process", lambda args: subprocess.CompletedProcess(args, 0, "", ""))
+@pytest.mark.parametrize("output", ["", "SERIAL\tdevice\n", "List of devices attached\ninvalid\n"])
+def test_invalid_adb_listing_does_not_read_connections(monkeypatch, output):
+    monkeypatch.setattr(state, "run_process", lambda args: subprocess.CompletedProcess(args, 0, output, ""))
     report = state.scan(transport="adb")
     assert report["status"] == "partial" and report["transports"]["adb"]["status"] == "malformed"
 

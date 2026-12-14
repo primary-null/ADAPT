@@ -23,7 +23,7 @@ The original twelve tools cover host diagnostics/setup status, device listing,
 device information, screenshots, UI summaries, taps, swipes, keys, text input,
 APK installation, and bounded log capture. Added tools are:
 
-- `android_versions`: offline Android 10-17 planning matrix.
+- `android_versions`: offline Android 10-17 planning matrix, with Android 18 as a beta row.
 - `android_capabilities`: one explicitly selected device's SDK and eligibility.
 - `developer_options_inspect`: thirteen allowlisted setting observations, without changes.
 - `tool_catalog`: curated acquisition guidance and local PATH observations.

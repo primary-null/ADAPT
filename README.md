@@ -67,7 +67,8 @@ adapt devices                 # list connected devices
 Wireless debugging (Android 11+) uses two different ports, one to pair and one to connect:
 
 ```text
-adapt pair 192.0.2.10:PAIR_PORT          # prompts for the pairing code
+adapt pair --qr                          # scan a QR code (Platform-Tools 37.0.3+)
+adapt pair 192.0.2.10:PAIR_PORT          # or: prompts for the pairing code
 adapt connect 192.0.2.10:CONNECT_PORT
 ```
 

@@ -53,12 +53,14 @@ GUIDE_TOPICS: dict[str, dict[str, Any]] = {
     "wireless": {
         "title": "Wireless Debugging",
         "headline": "Wi-Fi Debugging on Android 11+",
-        "summary": "pair then connect; two ports; same Wi-Fi; platform-tools >= 34.",
+        "summary": "pair (--qr on 37.0.3+, or pairing code) then connect; two ports; same Wi-Fi; platform-tools >= 34.",
         "tools": [
-            ("Pair then Connect", "Requires two separate steps: first pair using pairing code, then connect"),
+            ("QR Pairing (adb pair --qr)", "Interactive terminal QR code pairing via 'adapt pair --qr' (requires Platform-Tools >= 37.0.3)"),
+            ("Pair then Connect", "Requires two separate steps: first pair using QR or pairing code, then connect"),
             ("Two Different Ports", "Pairing port is temporary (in 'Pair using pairing code'); connect port is on main screen"),
             ("Same Wi-Fi Network", "Host workstation and Android device must reside on the same Wi-Fi network subnet"),
             ("Platform-Tools >= 34", "Official platform-tools version >= 34 recommended for stable TLS pairing and mDNS"),
+            ("ADB Wi-Fi 2.0", "Needs Android 17 and Platform-Tools 37+ and reconnects on networks the user marked as trusted (https://developer.android.com/tools/adb)"),
         ],
     },
 }

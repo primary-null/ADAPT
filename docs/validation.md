@@ -1,5 +1,46 @@
 # Validation scope
 
+## Android and adb upgrade validation, 2026-12-14
+
+This entry records the unreleased batches 1 and 2, based on `2d3fcf8` plus
+the upgrade changes. Earlier entries below retain their original scope.
+Checks used this checkout through `uv run --extra mcp`, not the globally
+installed `adapt` entry point. Device serials and network addresses are omitted.
+
+- `uv run --extra mcp pytest -q`: **3,360 passed, 3 skipped** on Windows.
+- `uv run --extra docs python scripts/build_showcase.py --verify`: passed
+  existing asset hashes, provenance and content validation.
+- `git -c core.whitespace=cr-at-eol diff --check`: passed. Existing Windows
+  line endings are accepted without changing the repository's line endings.
+- `uv run adapt --no-tips doctor --json`: exit 0. Shared-server ownership and
+  client/server version matched; Platform-Tools 37.0.3 passed. The new status
+  check reported LIBADBUSB, LIBADBMDNS enabled, burst mode off, and two cached
+  wireless-debugging service entries, including one version 2.0 entry. Service
+  entries alone do not prove reachability.
+
+Live checks called `tool_list_devices()`, then `tool_device_info(device)` and
+`inspect_capabilities(serial)` with each returned explicit connected target.
+They read device properties and connection metadata without launching apps,
+changing settings, installing helpers or restarting the shared adb server.
+
+| Phone | Connection | Build observations | Classification |
+|---|---|---|---|
+| Pixel 8 Pro | `tcp`, `transport_source=adb` | SDK 37, full SDK 37.2, codename DEV, preview SDK 3801, reported release 17 | `preview_build`; target API 38 explicitly inferred from preview SDK |
+| Galaxy S25 Ultra (SM-S938U1) | `tcp`, `transport_source=adb` | SDK 37, full SDK 37.0, codename REL, preview SDK 0, release 17 | `covered_version`; target API 37 from reported SDK |
+
+The Pixel check validates preview recognition and its inference label, not
+general Android 18 compatibility. Both phones were connected wirelessly, so
+USB speed reporting remains unobserved. Completing QR pairing, scrcpy 5.1
+runtime behavior, granting/revoking ACCESS_LOCAL_NETWORK and recognizing an
+actual memory-limiter exit remain separate physical acceptance checks.
+
+Umbrella's refinement thread records successful installs and bounded log
+checks through the plain `adapt` command. Its recorded commands do not bind
+those observations to this checkout; the installed uv tool receipt still points
+to an older editable checkout. Those observations therefore do not establish
+acceptance of these upgrades. Later device-panel UI/performance checks validate
+Umbrella behavior, rather than ADAPT's new interfaces.
+
 ADAPT 0.1.1 is an alpha pre-release. This repository contains unreleased
 changes that the 0.1.1 download does not have (`adapt explain` and failure
 guidance, explicit devices for the MCP tools that act on the phone, the MCP

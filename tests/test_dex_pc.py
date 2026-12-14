@@ -47,6 +47,27 @@ def test_start_refuses_before_device_access_without_yes(monkeypatch):
         pc.start("exact target")
 
 
+@pytest.mark.parametrize("command", [pc.runtime_probe, pc.start])
+@pytest.mark.parametrize("api", ["37", "38"])
+def test_pc_api_gate_before_helper_or_settings(session, monkeypatch, command, api):
+    class PassedGate(Exception):
+        pass
+
+    def fake_adb(adb, serial, args):
+        if args[:2] == ["shell", "getprop"]:
+            return {"ro.product.manufacturer": "samsung", "ro.build.version.sdk": api}[args[-1]]
+        raise PassedGate
+
+    monkeypatch.setattr(pc, "_adb", fake_adb)
+    monkeypatch.setattr(pc, "helper_path", lambda: Path("mock-helper"))
+    if api == "37":
+        with pytest.raises(PassedGate):
+            command("SERIAL", yes=True)
+    else:
+        with pytest.raises(pc.PcSessionError, match="API 33"):
+            command("SERIAL", yes=True)
+
+
 @pytest.mark.parametrize("values", [{"method":"other"},{"serial":"bad\nserial"},{"size":"9999x1080"},{"dpi":True}])
 def test_bad_plan_inputs_fail_closed(values):
     with pytest.raises(ValueError):

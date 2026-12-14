@@ -53,6 +53,7 @@ runner = CliRunner()
 def _stub_server_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit fakes exercise tool commands; focused review tests cover the real preflight."""
     monkeypatch.setattr("adapt_adb.doctor.preflight_adb_server", lambda *a, **k: None)
+    monkeypatch.setattr("adapt_adb.adb_proto.read_device_records", lambda path: None)
 
 
 def _make_synthetic_png(width: int = 1600, height: int = 2400) -> bytes:
@@ -173,8 +174,52 @@ def test_mcp_registered_tools_and_client_session(monkeypatch):
             data = json.loads(res.content[0].text)
             assert data["devices"][0]["device"] == "SERIAL_A"
             assert data["devices"][0]["model"] == "Example Phone"
+            assert data["devices"][0]["transport_source"] == "serial_guess"
 
     anyio.run(_exercise)
+
+
+def test_list_devices_alone_reads_connection_snapshot(monkeypatch):
+    path = Path("chosen-adb")
+    monkeypatch.setattr("adapt_adb.mcp.tools.resolve_adb", lambda: path)
+    reads = []
+
+    def run(argv, **kwargs):
+        output = "List of devices attached\nSERIAL:1234\tdevice model:Example_Phone product:example\n"
+        return subprocess.CompletedProcess(argv, 0, output, "")
+
+    def records(binary):
+        reads.append(binary)
+        return [
+            {"serial": "OTHER", "connection_type": "SOCKET"},
+            {"serial": "SERIAL:1234", "state": "OFFLINE", "connection_type": "USB",
+             "max_speed_mbps": 5000, "negotiated_speed_mbps": 480},
+        ]
+
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("adapt_adb.adb_proto.read_device_records", records)
+    assert resolve_target_device(path)[:2] == ("SERIAL:1234", None)
+    assert reads == []
+    assert tool_list_devices() == {"devices": [{
+        "device": "SERIAL:1234", "state": "device", "model": "Example Phone", "product": "example",
+        "transport": "usb", "transport_source": "adb", "usb_max_speed_mbps": 5000,
+        "usb_negotiated_speed_mbps": 480,
+    }]}
+    assert reads == [path]
+
+
+def test_injected_device_listing_never_reads_a_stream(monkeypatch):
+    def forbid(*a, **kw):
+        pytest.fail("An injected device listing must not start a process")
+
+    monkeypatch.setattr("adapt_adb.mcp.tools.resolve_adb", lambda: Path("chosen-adb"))
+    monkeypatch.setattr("adapt_adb.adb.get_connected_devices", lambda path: [{"device": "emulator-5554"}])
+    monkeypatch.setattr("adapt_adb.adb_proto.read_device_records", forbid)
+    monkeypatch.setattr("subprocess.run", forbid)
+    assert tool_list_devices()["devices"] == [{
+        "device": "emulator-5554", "state": "device", "model": "", "product": "",
+        "transport": "local", "transport_source": "serial_guess",
+    }]
 
 
 def test_list_devices_and_targeting_error_when_two_devices(monkeypatch):
@@ -344,6 +389,46 @@ def test_ui_summary_compacts_nodes_without_raw_xml(monkeypatch):
         "bounds": [138, 900, 400, 980],
         "center": [269, 940],
     }
+
+
+@pytest.mark.parametrize("values,expected", [
+    (("37.0", "Preview_2", "1"), ("37.0", "Preview_2", 1)),
+    (("3700000", "REL", "0"), ("3700000", "REL", 0)),
+    (("", " ", ""), (None, None, None)),
+    (("37.0.1", "bad name", "1.2"), (None, None, None)),
+    (("37x0", "X" * 65, "-1"), (None, None, None)),
+    (("7" * 65, "REL", "1" * 65), (None, "REL", None)),
+    (("failed", "timeout", "unavailable"), (None, None, None)),
+    (("timeout", "REL", "0"), (None, "REL", 0)),
+])
+def test_device_info_optional_version_properties(monkeypatch, values, expected):
+    from adapt_adb.mcp import tools
+
+    monkeypatch.setattr(tools, "resolve_adb", lambda: Path("chosen-adb"))
+    monkeypatch.setattr(tools, "resolve_target_device", lambda *a: ("SERIAL", None, []))
+    props = dict(zip(("ro.build.version.sdk_full", "ro.build.version.codename", "ro.build.version.preview_sdk"), values))
+    seen = []
+
+    def run(path, args, *, serial, **kwargs):
+        assert serial == "SERIAL"
+        if args[-1] not in props:
+            return subprocess.CompletedProcess(args, 0, "37", "")
+        assert args[:2] == ["shell", "getprop"]
+        seen.append(args[-1])
+        value = props[args[-1]]
+        if value == "timeout":
+            raise subprocess.TimeoutExpired(args, 5)
+        if value == "unavailable":
+            raise OSError()
+        if value == "failed":
+            return subprocess.CompletedProcess(args, 1, "37.0", "failed")
+        return subprocess.CompletedProcess(args, 0, value + "\n", "")
+
+    monkeypatch.setattr(tools, "run_adb", run)
+    info = tool_device_info()
+    assert info["sdk"] == 37 and "error" not in info
+    assert sorted(seen) == sorted(props)
+    assert (info["sdk_full"], info["build_codename"], info["preview_sdk"]) == expected
 
 
 def test_input_and_install_tools_always_pass_dash_s(monkeypatch):

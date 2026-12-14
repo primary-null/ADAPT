@@ -389,7 +389,8 @@ def test_uri_validation(uri, expected):
 
 @pytest.mark.parametrize("permission,expected", [
     ("android.permission.CAMERA", True), ("android.permission.POST_NOTIFICATIONS", True), ("android.permission.READ_MEDIA_IMAGES", True),
-    ("android.permission.health.READ_STEPS", True), (f"{PKG}.permission.SCAN", True),
+    ("android.permission.ACCESS_LOCAL_NETWORK", True), ("android.permission.health.READ_STEPS", True), (f"{PKG}.permission.SCAN", True),
+    ("android.permission.NOT_REAL", False),
     ("android.permission.SYSTEM_ALERT_WINDOW", False), ("android.permission.WRITE_SECURE_SETTINGS", False),
     ("android.permission.MANAGE_EXTERNAL_STORAGE", False), ("android.permission.INSTALL_PACKAGES", False),
     ("com.other.app.permission.SCAN", False), ("android.permission.CAMERA ", False), ("android.permission.CAMERA;id", False),
@@ -498,7 +499,10 @@ def test_app_state_answers_running_foreground_and_crash_without_logs(adb):
     adb.on("date", stdout="11-16_10:06:00.123456789\n")
     payload = ok("app_state", {"device": "SERIAL_A", "package": PKG})
     assert payload["running"] is False and payload["pids"] == [] and payload["foreground"] is True
-    assert payload["last_exit"] == {"at": "11-16 10:05:03.250", "pid": 4321, "reason": "CRASH", "crash": True, "anr": False, "description": "crash"}
+    assert payload["last_exit"] == {
+        "at": "11-16 10:05:03.250", "pid": 4321, "reason": "CRASH", "crash": True, "anr": False,
+        "memory_limited": False, "description": "crash",
+    }
     assert payload["device_time"] == "11-16 10:06:00.123" and payload["api_level"] == 34
     assert payload["sources"]["exit_info"] == "observed" and payload["content_trust"] == "untrusted_device_data"
     adb.on("pidof", stdout="4321 4400\n")
@@ -515,12 +519,97 @@ def test_app_state_exit_info_needs_api_30(adb):
 
 def test_exit_info_parser_picks_the_latest_record_and_cleans_text():
     info = agent_tools.parse_exit_info(EXIT_INFO, PKG)
-    assert info["reason"] == "CRASH" and info["crash"] and info["at"] == "11-16 10:05:03.250"
+    assert info["reason"] == "CRASH" and info["crash"] and not info["memory_limited"] and info["at"] == "11-16 10:05:03.250"
     assert agent_tools.parse_exit_info(EXIT_INFO, "com.other.app") is None
     anr = EXIT_INFO.replace("reason=4 (CRASH)", "reason=6 (ANR)").replace("description=crash", "description=\x1b[31mbad\x07 text")
     parsed = agent_tools.parse_exit_info(anr, PKG)
-    assert parsed["anr"] and not parsed["crash"] and "\x1b" not in parsed["description"] and "\x07" not in parsed["description"]
+    assert parsed["anr"] and not parsed["crash"] and not parsed["memory_limited"]
+    assert "\x1b" not in parsed["description"] and "\x07" not in parsed["description"]
     assert agent_tools.parse_exit_info("", PKG) is None
+
+
+def _exit_dump(reason_num: int, label: str, description: str) -> str:
+    return (
+        "ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)\n"
+        "  Historical Process Exit for uid=10123\n"
+        "    ApplicationExitInfo #0:\n"
+        "      timestamp=2026-11-16 10:05:03.250 pid=4321 realUid=10123 packageUid=10123 definingUid=10123 user=0\n"
+        f"      process={PKG} reason={reason_num} ({label}) subreason=0 (UNKNOWN) status=0\n"
+        f"      importance=100 pss=0.0MB rss=0.0MB description={description} state=empty trace=null\n"
+    )
+
+
+def test_exit_info_parser_handles_memory_limiter_anomaly_and_low_memory():
+    # SDK 37.2+ explicit reasons 17 (MEMORY_LIMITER) and 18 (ANOMALY).
+    mem_limit = agent_tools.parse_exit_info(_exit_dump(17, "MEMORY_LIMITER", "killed by limiter"), PKG)
+    assert mem_limit["reason"] == "MEMORY_LIMITER"
+    assert mem_limit["memory_limited"] is True and mem_limit["crash"] is False and mem_limit["anr"] is False
+
+    anomaly = agent_tools.parse_exit_info(_exit_dump(18, "ANOMALY", "process anomaly"), PKG)
+    assert anomaly["reason"] == "ANOMALY"
+    assert anomaly["memory_limited"] is False and anomaly["crash"] is False and anomaly["anr"] is False
+
+    # Android 17.0 reports memory limiter kills as OTHER (13) with MemoryLimiter in description.
+    other_marked = agent_tools.parse_exit_info(_exit_dump(13, "OTHER KILLS BY SYSTEM", "MemoryLimiter:AnonSwap"), PKG)
+    assert other_marked["reason"] == "OTHER"
+    assert other_marked["memory_limited"] is True and other_marked["crash"] is False and other_marked["anr"] is False
+
+    other_plain = agent_tools.parse_exit_info(_exit_dump(13, "OTHER KILLS BY SYSTEM", "proc_display_changed(1,2)"), PKG)
+    assert other_plain["reason"] == "OTHER"
+    assert other_plain["memory_limited"] is False and other_plain["crash"] is False and other_plain["anr"] is False
+
+    # Marker beyond the 160-character description cut must still set memory_limited=True.
+    long_desc = ("x" * 180) + " MemoryLimiter:AnonSwap"
+    other_long = agent_tools.parse_exit_info(_exit_dump(13, "OTHER", long_desc), PKG)
+    assert other_long["reason"] == "OTHER" and other_long["memory_limited"] is True
+    assert other_long["crash"] is False and other_long["anr"] is False
+    assert "MemoryLimiter" not in other_long["description"] and "[truncated" in other_long["description"]
+
+    # LOW_MEMORY (3) is system-wide pressure and must never set memory_limited.
+    low_mem = agent_tools.parse_exit_info(_exit_dump(3, "LOW_MEMORY", "lmk"), PKG)
+    assert low_mem["reason"] == "LOW_MEMORY" and low_mem["memory_limited"] is False
+    low_mem_tricky = agent_tools.parse_exit_info(_exit_dump(3, "LOW_MEMORY", "MemoryLimiter:AnonSwap"), PKG)
+    assert low_mem_tricky["reason"] == "LOW_MEMORY" and low_mem_tricky["memory_limited"] is False
+
+
+@pytest.mark.parametrize(
+    "dump,expected_reason",
+    [
+        (_exit_dump(17, "MEMORY_LIMITER", "MemoryLimiter:AnonSwap"), "MEMORY_LIMITER"),
+        (_exit_dump(13, "OTHER KILLS BY SYSTEM", "MemoryLimiter:AnonSwap"), "OTHER"),
+    ],
+)
+def test_app_state_reports_memory_limited_exit_and_plain_language_note(adb, dump, expected_reason):
+    adb.on("pidof", returncode=1)
+    adb.on("dumpsys activity activities", stdout=RESUMED)
+    adb.on("getprop ro.build.version.sdk", stdout="37\n")
+    adb.on("dumpsys activity exit-info", stdout=dump)
+    adb.on("date", stdout="11-16_10:06:00.123456789\n")
+    payload = ok("app_state", {"device": "SERIAL_A", "package": PKG})
+    assert payload["last_exit"]["reason"] == expected_reason
+    assert payload["last_exit"]["memory_limited"] is True
+    assert payload["last_exit"]["crash"] is False and payload["last_exit"]["anr"] is False
+    assert "system stopped the app for exceeding its memory limit" in payload["note"]
+
+
+@pytest.mark.parametrize(
+    "dump,expected_reason",
+    [
+        (_exit_dump(3, "LOW_MEMORY", "lmk"), "LOW_MEMORY"),
+        (_exit_dump(18, "ANOMALY", "process anomaly"), "ANOMALY"),
+    ],
+)
+def test_app_state_does_not_flag_low_memory_or_anomaly_as_memory_limited(adb, dump, expected_reason):
+    adb.on("pidof", returncode=1)
+    adb.on("dumpsys activity activities", stdout=RESUMED)
+    adb.on("getprop ro.build.version.sdk", stdout="37\n")
+    adb.on("dumpsys activity exit-info", stdout=dump)
+    adb.on("date", stdout="11-16_10:06:00.123456789\n")
+    payload = ok("app_state", {"device": "SERIAL_A", "package": PKG})
+    assert payload["last_exit"]["reason"] == expected_reason
+    assert payload["last_exit"]["memory_limited"] is False
+    assert payload["last_exit"]["crash"] is False and payload["last_exit"]["anr"] is False
+    assert "exceeding its memory limit" not in payload["note"]
 
 
 # --- log_mark and since --------------------------------------------------------------------------
@@ -609,6 +698,18 @@ def test_permission_grant_and_revoke_use_pm_with_runtime_permissions_only(adb):
     n = len(adb.calls)
     payload = err("permission_grant", {"device": "SERIAL_A", "package": PKG, "permission": "android.permission.SYSTEM_ALERT_WINDOW"})
     assert payload["error"] == "invalid_permission" and payload["failure"]["id"] == "app.permission_refused" and len(adb.calls) == n
+
+
+def test_local_network_permission_grant_revoke_and_unknown_refusal(adb):
+    perm = "android.permission.ACCESS_LOCAL_NETWORK"
+    ok("permission_grant", {"device": "SERIAL_A", "package": PKG, "permission": perm})
+    ok("permission_revoke", {"device": "SERIAL_A", "package": PKG, "permission": perm})
+    assert adb.commands() == [f"shell pm grant {PKG} {perm}", f"shell pm revoke {PKG} {perm}"]
+    n = len(adb.calls)
+    for tool_name in ("permission_grant", "permission_revoke"):
+        payload = err(tool_name, {"device": "SERIAL_A", "package": PKG, "permission": "android.permission.NOT_REAL"})
+        assert payload["error"] == "invalid_permission" and payload["failure"]["id"] == "app.permission_refused"
+    assert len(adb.calls) == n
 
 
 def test_permission_refusal_by_android_is_classified(adb):

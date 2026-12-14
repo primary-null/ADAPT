@@ -28,6 +28,7 @@ _CHECK_LABELS = {
     "android_home": "Android SDK",
     "windows_pnp": "Windows USB driver",
     "debian_usb_permissions": "Linux USB access",
+    "adb_server_status": "ADB server status",
     "devices_state": "Device transports",
 }
 

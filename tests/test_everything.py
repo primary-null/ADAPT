@@ -33,7 +33,7 @@ def test_dry_plan_covers_all_tools_without_execution(environment, monkeypatch):
     report = batch.run_everything(dry_run=True, devices=["exact target"], confirm=forbid)
     assert report["status"] == "dry_run" and report["writes"] is False and report["downloads"] is False
     assert {a["tool"] for a in report["automatic"]} | {m["tool"] for m in report["manual_tools"]} == {t["id"] for t in environment["tools"]}
-    assert len(report["android_versions"]["versions"]) == 9
+    assert len(report["android_versions"]["versions"]) == 10
 
 
 def test_decline_does_not_inspect_or_install(environment, monkeypatch):

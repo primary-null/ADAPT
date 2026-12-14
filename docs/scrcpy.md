@@ -18,41 +18,56 @@ adapt tools install scrcpy [--yes] [--dry-run] [--json]
 
 ## Pinned upstream evidence
 
-The provisioner pins scrcpy **5.0.1**, tag `v5.0.1`, tag commit
-`a60891aea193d92e7e5c3942700eca63f9d19a5f`, published
-`2026-10-08T06:44:27Z`. Research was refreshed on 2026-11-12.
+The provisioner pins scrcpy **5.1**, tag `v5.1`, tag commit
+`3d624f8bab1295f3e8afc104296024128f62189a`, published
+`2026-12-11T23:53:47Z`. Research was refreshed on 2026-12-13.
 
 The official tagged Windows documentation publishes these exact assets and
 SHA-256 values:
 
-- Windows x86-64: `scrcpy-win64-v5.0.1.zip`, 11,264,634 bytes,
-  `b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5`.
-- Windows x86: `scrcpy-win32-v5.0.1.zip`, 10,133,753 bytes,
-  `0cb65ebf1bce892fa4d1502d699af0c7a1a7f24d7febcb9ef72894e3f23fc2ad`.
-- Windows ARM64: `scrcpy-winarm64-v5.0.1.zip`, 9,825,739 bytes,
-  `16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b`.
+- Windows x86-64: `scrcpy-win64-v5.1.zip`, 11,573,911 bytes,
+  `c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4`.
+- Windows x86: `scrcpy-win32-v5.1.zip`, 10,444,872 bytes,
+  `cc2a110e7caa93f32aa2c9a0cc2d5e8158fabfb07e30e38a276f04839986b641`.
+- Windows ARM64: `scrcpy-winarm64-v5.1.zip`, 10,029,478 bytes,
+  `d8ef91552640f896fd79a8d09e0ed7b8dac7fc43263e26e4203b680c7a287ddc`.
 
 The official tagged Linux documentation publishes the x86-64 static asset
-`scrcpy-linux-x86_64-v5.0.1.tar.gz`, 17,883,742 bytes, SHA-256
-`9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e`.
+`scrcpy-linux-x86_64-v5.1.tar.gz`, 18,210,935 bytes, SHA-256
+`2baf9aa7ce484f23fea9acde48dc9d339a271c04ba36df301a6741ffa96e769e`.
 The sizes and hashes also matched the version-specific GitHub Releases API
-metadata at research time. ADAPT does not resolve or trust the mutable
-`releases/latest` URL.
+metadata and `SHA256SUMS.txt` at research time. ADAPT does not resolve or
+trust the mutable `releases/latest` URL.
 
 Authoritative upstream sources:
 
-- [scrcpy 5.0.1 release](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1)
-- [tagged Windows release instructions and hashes](https://github.com/Genymobile/scrcpy/blob/v5.0.1/doc/windows.md)
-- [tagged Linux release instructions and hash](https://github.com/Genymobile/scrcpy/blob/v5.0.1/doc/linux.md)
-- [tagged release-verification policy](https://github.com/Genymobile/scrcpy/blob/v5.0.1/doc/verify-release.md)
-- [tagged packaging script](https://github.com/Genymobile/scrcpy/blob/v5.0.1/release/package_client.sh)
-- [tagged Apache-2.0 scrcpy license](https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE)
+- [scrcpy 5.1 release](https://github.com/Genymobile/scrcpy/releases/tag/v5.1)
+- [tagged Windows release instructions and hashes](https://github.com/Genymobile/scrcpy/blob/v5.1/doc/windows.md)
+- [tagged Linux release instructions and hash](https://github.com/Genymobile/scrcpy/blob/v5.1/doc/linux.md)
+- [tagged release-verification policy](https://github.com/Genymobile/scrcpy/blob/v5.1/doc/verify-release.md)
+- [tagged packaging script](https://github.com/Genymobile/scrcpy/blob/v5.1/release/package_client.sh)
+- [tagged Apache-2.0 scrcpy license](https://github.com/Genymobile/scrcpy/blob/v5.1/LICENSE)
 
 The tagged packaging script establishes that each archive has one
-`scrcpy-<target>-v5.0.1` root and includes the matching `scrcpy-server`.
+`scrcpy-<target>-v5.1` root and includes the matching `scrcpy-server`.
 ADAPT additionally verifies the bundled server against upstream's published
 SHA-256
-`764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`.
+`7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`.
+
+### Upstream 5.1 notes
+
+Per upstream's scrcpy 5.1 release notes:
+
+- 5.1 fixes tapping apps in the launcher of a `--new-display` virtual display
+  on some Android 17 devices;
+- `--list-displays` shows display density, type, and name; and
+- window sizes are specified in physical pixels.
+
+ADAPT passes its own resolved `adb` to scrcpy through the `ADB` environment
+variable, so the `adb` 37.0.4 bundled inside the scrcpy 5.1 archives is not
+used for ADAPT's launches. ADAPT has not tested scrcpy 5.1 on a physical
+device; the notes above summarize upstream release documentation and offline
+archive inspection only.
 
 ## Host and architecture policy
 
@@ -70,8 +85,11 @@ asset. macOS is intentionally outside this provisioner's approved matrix.
 ## Confirmation and non-effects
 
 An already-found `scrcpy` is reused by default without running it or claiming a
-verified version or publisher. An intact ADAPT-managed 5.0.1 install is also
-reused after receipt and required-file hashes are checked.
+verified version or publisher. An intact ADAPT-managed 5.1 install is also
+reused after receipt and required-file hashes are checked. An intact previous
+ADAPT-managed 5.0.1 install is kept untouched and remains resolvable via
+`resolve_scrcpy_binary()`, while `plan_scrcpy()` reports that newer pinned
+version 5.1 is available to install alongside it.
 
 A new install requires an interactive `y`/`yes` confirmation. Automation must
 pass `--yes`, which maps to `yes=True`. A non-interactive invocation without
@@ -92,8 +110,8 @@ The provisioner never:
 
 Managed content is versioned under user scope:
 
-- Windows: `%LOCALAPPDATA%\ADAPT\tools\scrcpy\5.0.1\<package-root>`
-- Linux: `${XDG_DATA_HOME:-~/.local/share}/adapt/tools/scrcpy/5.0.1/<package-root>`
+- Windows: `%LOCALAPPDATA%\ADAPT\tools\scrcpy\5.1\<package-root>`
+- Linux: `${XDG_DATA_HOME:-~/.local/share}/adapt/tools/scrcpy/5.1/<package-root>`
 
 Downloads and extraction use same-filesystem temporary siblings. The package is
 validated while staged, receives its receipt, and is placed using an atomic
@@ -105,7 +123,7 @@ current API intentionally implements no upgrade option.
 ## Network and archive controls
 
 The initial URL must be the exact HTTPS
-`github.com/Genymobile/scrcpy/releases/download/v5.0.1/<asset>` URL, with no
+`github.com/Genymobile/scrcpy/releases/download/v5.1/<asset>` URL, with no
 credentials, non-default port, fragment, or query. Every redirect remains HTTPS
 and is limited to the exact GitHub URL or GitHub's narrowly documented release
 delivery host `release-assets.githubusercontent.com`. Redirect count is bounded.

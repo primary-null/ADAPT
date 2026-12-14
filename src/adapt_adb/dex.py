@@ -21,13 +21,14 @@ from typing import Any, Callable
 import typer
 
 from adapt_adb.adb import resolve_adb
+from adapt_adb.android_support import MAX_VERIFIED_API
 from adapt_adb.doctor import UnsafeAdbServerError, preflight_adb_server
 from adapt_adb.failure_report import FailureContext, attach_failure, classify, emit_failure
 
 
 SCHEMA_VERSION = 1
 MIN_WORKFLOW_API = 33
-MAX_RESEARCHED_API = 37
+MAX_RESEARCHED_API = MAX_VERIFIED_API
 ADB_TIMEOUT_SECONDS = 10
 HOST_TIMEOUT_SECONDS = 5
 MIN_SCRCPY_VERSION = (2, 0, 0)
@@ -1135,7 +1136,7 @@ def mirror_dual(
     if report["workflow"]["status"] != "eligible":
         raise DexError(
             "unverified_platform",
-            "Launch is limited to the researched Android 13-17 / API 33-37 range; inspect and plan remain available.",
+            f"Launch requires reported API {MIN_WORKFLOW_API}-{MAX_RESEARCHED_API}. Inspection and planning remain available.",
         )
     if not plan["runtime_dex_confirmed"]:
         raise DexError(

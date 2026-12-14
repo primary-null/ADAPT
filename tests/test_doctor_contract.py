@@ -110,6 +110,7 @@ def test_check_ordering_server_first_and_devices_last(tmp_path: Path) -> None:
     ids = [c["id"] for c in report["checks"]]
     assert ids == list(CHECK_IDS)
     assert ids[0] == "adb_server_5037"
+    assert ids[-2] == "adb_server_status"
     assert ids[-1] == "devices_state"
     assert report["exit_code"] == EXIT_OK
     assert report["status"] == "ok"
@@ -304,7 +305,7 @@ def test_cli_doctor_json_and_fix_flags(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert payload["command"] == "doctor"
     assert payload["exit_code"] == EXIT_MISSING_TOOLCHAIN
     assert payload["status"] == "missing_toolchain"
-    assert isinstance(payload["checks"], list) and len(payload["checks"]) == 9
+    assert isinstance(payload["checks"], list) and len(payload["checks"]) == 10
 
     res_fix = runner.invoke(app, ["doctor", "--fix"])
     assert res_fix.exit_code == EXIT_MISSING_TOOLCHAIN

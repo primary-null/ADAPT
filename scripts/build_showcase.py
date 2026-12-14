@@ -74,7 +74,7 @@ VERSION = "0.1.0"
 # --------------------------------------------------------------------------
 # Real source modules (public checkout only, imported via ./src)
 # --------------------------------------------------------------------------
-from adapt_adb import android_support, banner, console, dev_options, rapid, terminal_ui  # noqa: E402
+from adapt_adb import android_support, banner, console, dev_options, dev_profiles, rapid, terminal_ui  # noqa: E402
 from adapt_adb import tool_catalog  # noqa: E402
 
 
@@ -307,6 +307,7 @@ def view_doctor() -> View:
             {"id": "android_home", "status": "pass", "summary": "left untouched"},
             {"id": "windows_pnp", "status": "pass", "summary": "no USB driver problem reported"},
             {"id": "debian_usb_permissions", "status": "skip", "summary": "Linux-only check"},
+            {"id": "adb_server_status", "status": "skip", "summary": "no server was running; none started to ask"},
             {"id": "devices_state", "status": "warn", "summary": "1 transport is unauthorized"},
         ],
         "devices": {"by_state": {"device": 0, "unauthorized": 1, "offline": 0, "no_permissions": 0, "other": 0}},
@@ -342,19 +343,22 @@ def view_doctor() -> View:
 
 
 def view_dev_options() -> View:
-    values = dev_options._PROFILE_VALUES
+    profiles = dev_profiles.PROFILE_BY_NAME
+    values = {name: {step.entry: step.value or step.derive for step in profiles[name].steps}
+              for name in dev_profiles.LEGACY_PROFILE_NAMES}
     by_name = dev_options._SETTING_BY_NAME
     assert values["fast-ui"] == {k: "0" for k in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")}
     assert values["touches"] == {"show_touches": "1"}
-    assert values["stay-awake"] == {"stay_awake": "2"}
+    assert values["stay-awake"] == {"stay_awake": "stay_awake_usb"}
     assert values["desktop-testing"] == {"freeform_windows": "1", "force_desktop": "1"}
     assert by_name["stay_awake"].key == "stay_on_while_plugged_in"
     assert by_name["show_touches"].key == "show_touches"
     assert by_name["freeform_windows"].key == "enable_freeform_support"
     assert by_name["force_desktop"].key == "force_desktop_mode_on_external_displays"
     n_keys = len(dev_options.SETTINGS)
+    n_more = len(profiles) - len(values)
     rows = [
-        M(f"@w{{ADAPT / DEV-OPTIONS}}  |  4 bounded profiles"),
+        M(f"@w{{ADAPT / DEV-OPTIONS}}  |  {len(profiles)} bounded profiles"),
         T("-" * 64, "d"),
         M(f"Target  -s {DEMO_SERIAL}  @d{{(synthetic; serial always explicit)}}", "identity"),
         M("Bound   ro.serialno + build fingerprint + current Android user", "identity"),
@@ -365,6 +369,7 @@ def view_dev_options() -> View:
         M("stay-awake       stay_on_while_plugged_in |= 2 (keeps AC bits)", "profiles"),
         M("desktop-testing  enable_freeform_support -> 1", "profiles"),
         M("                 force_desktop_mode_on_external_displays -> 1", "profiles"),
+        M(f"@d{{+ {n_more} more: adapt dev-options profiles}}", "profiles"),
         BLANK,
         M("@pg{RECOVERY RECORD}  new file, created exclusively before 1st write", "snapshot"),
         M("  holds: identity, each original value (or 'absent'), intent", "snapshot"),
@@ -382,11 +387,11 @@ def view_dev_options() -> View:
     return View(
         3, "dev-options", "Developer profiles", "Developer Options profiles with recovery (illustrative)",
         "generated", "adapt dev-options apply --profile ...",
-        "Four fixed profiles and the snapshot lifecycle that makes each one reversible.",
+        f"{len(profiles)} fixed profiles and the snapshot lifecycle used to restore them.",
         rows,
         [
             ("profiles", "Fixed profiles only",
-             "Profile values are asserted against dev_options._PROFILE_VALUES at build time. ADAPT writes no other keys and no properties."),
+             "The four profiles shown are asserted against dev_profiles.PROFILES at build time. Some of the others also write properties or run fixed commands; docs/dev-options.md lists every step."),
             ("identity", "Exact target",
              "A serial is required and physical identity is read separately; a USB serial or wireless endpoint is never treated as identity."),
             ("snapshot", "Snapshot first",
@@ -394,7 +399,7 @@ def view_dev_options() -> View:
             ("restore", "Conflict-safe restore",
              "Restore refuses to overwrite a value changed by something else and retains the record (docs/dev-options.md)."),
         ],
-        ["src/adapt_adb/dev_options.py", "docs/dev-options.md", "docs/rapid-adapt.md"],
+        ["src/adapt_adb/dev_options.py", "src/adapt_adb/dev_profiles.py", "docs/dev-options.md", "docs/rapid-adapt.md"],
         "Illustration of the contract. OEM firmware may ignore a setting; readback shows the requested value, not effective behavior.",
     )
 
@@ -471,7 +476,7 @@ def view_android_matrix() -> View:
     }
     evals = {api: android_support.evaluate_capabilities(api)["capabilities"] for api in apis}
     glyph = {"version_eligible": ("E", "g"), "unknown_oem_dependent": ("?", "y"),
-             "unsupported_by_os": ("-", "d")}
+             "unsupported_by_os": ("-", "d"), "unknown_future_os": ("?", "y")}
     head_api = "".join(f"{a:>4}" for a in apis)
     head_and = "".join(f"{v['android']:>4}" for v in versions)
     rows = [
@@ -656,9 +661,11 @@ def view_mcp_ssh() -> View:
         T("  --device ID   device tools accept only that exact transport;", "t", "policy"),
         T("                host-wide doctor is hidden", "t", "policy"),
         BLANK,
-        M("@pg{hidden when read-only}  " + " ".join(mutating), "policy"),
-        M("@pg{observation tools}", "tools"),
+        M("@pg{hidden when read-only}", "policy"),
     ]
+    for chunk in textwrap.wrap(" ".join(mutating), width=COLS - 4):
+        rows.append(T("  " + chunk, "t", "policy"))
+    rows.append(M("@pg{observation tools}", "tools"))
     for chunk in textwrap.wrap(" ".join(observation), width=COLS - 4):
         rows.append(T("  " + chunk, "t", "tools"))
     rows += [
@@ -679,7 +686,7 @@ def view_mcp_ssh() -> View:
             ("policy", "Server-side policy",
              "Restrictions live in AccessPolicy, independent of a client's own prompts. Tool sets are read from mcp/access.py at build time."),
             ("tools", f"{len(observation)} observation tools",
-             "Counted from OBSERVATION_TOOLS. Resources and prompts are not implemented yet (docs/clients.md)."),
+             "Counted from OBSERVATION_TOOLS. MCP prompts are not implemented (docs/known-limitations.md)."),
             ("ssh", "Allowlisted SSH operations",
              "Seven read-only operations run on a chosen worker through existing OpenSSH configuration; there is no generic remote command."),
         ],
@@ -739,7 +746,7 @@ def view_cli(stdout_text: str, sha: str, exit_code: int) -> View:
     rows = []
     for i, line in enumerate(lines):
         tags = ["real"]
-        if 1 <= i <= 9:
+        if 1 <= i <= len(android_support.ANDROID_VERSIONS):
             tags.append("table")
         if i == len(lines) - 1:
             tags.append("caveat")
@@ -751,8 +758,8 @@ def view_cli(stdout_text: str, sha: str, exit_code: int) -> View:
         [
             ("real", "Real stdout",
              f"Captured by running the CLI from this checkout (exit {exit_code}, sha256 {sha[:12]}...). Not edited, not colored."),
-            ("table", "API 29 to 37",
-             "Nine released platform versions mapped to API levels. Android 12 appears twice: API 31 and 32 (12L)."),
+            ("table", "API 29 to 38",
+             "Nine released platform versions and the Android 18 beta mapped to API levels. Android 12 appears twice: API 31 and 32 (12L)."),
             ("caveat", "Planning data",
              "The matrix does not certify ADAPT on every Android version or OEM build."),
         ],
@@ -1546,7 +1553,7 @@ def build_html(views: list[View], nrows: int, prov: dict) -> str:
       <li>There are no Android screenshots here. The rendered capture image is drawn by <code>scripts/build_showcase.py</code>; it is not a Windows Terminal screenshot.</li>
       <li>Samsung DeX for PC is experimental. Fifteen native unit tests exist in source, one Android 13 reconnect was observed historically, and that is not support for every device or Android version. Receiver launch is not a shipped CLI backend.</li>
       <li>Direct Tailnet ADB is not confirmed end to end because the current live verifier has a gap; view 6 shows the documented stages only.</li>
-      <li>Android 10 to 17 rows are planning data from the CLI's own matrix, not certification on every OEM build.</li>
+      <li>Android 10 to 18 rows are planning data from the CLI's own matrix, not certification on every OEM build.</li>
     </ul>
   </section>
 </main>

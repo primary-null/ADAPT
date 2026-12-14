@@ -1,4 +1,4 @@
-"""Android 10-17 capability planning and bounded read-only inspection.
+"""Android capability planning and bounded read-only inspection.
 
 The version matrix is deliberately about eligibility, not certification.  A
 reported SDK integer never proves that an OEM build, a host tool, or a
@@ -23,7 +23,7 @@ from adapt_adb.failure_report import FailureContext, attach_failure, classify, e
 
 
 SCHEMA_VERSION = 1
-SOURCE_CHECKED_DATE = "2026-11-12"
+SOURCE_CHECKED_DATE = "2026-12-13"
 MIN_SUPPORTED_API = 29
 MAX_VERIFIED_API = 37
 ADB_TIMEOUT_SECONDS = 10
@@ -34,7 +34,7 @@ _SDK_RE = re.compile(r"^[0-9]{1,3}$")
 _RELEASE_MAJOR_RE = re.compile(r"^\s*([0-9]+)")
 _SCRCPY_VERSION_RE = re.compile(r"\bscrcpy\s+v?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\b", re.I)
 _DENIED_RE = re.compile(
-    r"permission denial|securityexception|security exception|not allowed|"
+    r"permission denial|permission denied|securityexception|security exception|not allowed|"
     r"operation not permitted|access denied",
     re.IGNORECASE,
 )
@@ -57,6 +57,7 @@ ANDROID_VERSIONS: tuple[dict[str, Any], ...] = (
     {"api": 35, "android": "15", "codename": "VANILLA_ICE_CREAM", "release_status": "released"},
     {"api": 36, "android": "16", "codename": "BAKLAVA", "release_status": "released"},
     {"api": 37, "android": "17", "codename": "CINNAMON_BUN", "release_status": "released"},
+    {"api": 38, "android": "18", "codename": "DEV", "release_status": "beta"},
 )
 _VERSION_BY_API = {item["api"]: item for item in ANDROID_VERSIONS}
 _EXPECTED_RELEASE_MAJOR = {
@@ -69,6 +70,7 @@ _EXPECTED_RELEASE_MAJOR = {
     35: 15,
     36: 16,
     37: 17,
+    38: 18,
 }
 
 _FEATURES: tuple[dict[str, Any], ...] = (
@@ -91,7 +93,7 @@ _FEATURES: tuple[dict[str, Any], ...] = (
         "label": "ADB Wi-Fi 2.0",
         "min_api": 37,
         "default": "version_eligible",
-        "boundary": "Requires Android 17, adb 37.0.0 or newer, and runtime mDNS service-version evidence.",
+        "boundary": 'Requires Android 17 and adb 37.0.0 or newer. Runtime evidence is the mDNS service version "2.0" in adb mdns track-services --proto-text.',
     },
     {
         "id": "legacy_tcp_adb",
@@ -192,6 +194,79 @@ def _clean_optional_identity(value: str | None) -> str | None:
     return stripped or None
 
 
+def classify_build(
+    sdk: int | str | None,
+    sdk_full: str | None = None,
+    codename: str | None = None,
+    preview_sdk: int | str | None = None,
+) -> dict[str, Any]:
+    """Classify optional build hints without changing the SDK used for gates."""
+    warnings: list[str] = []
+    try:
+        api = _parse_sdk(sdk) if sdk is not None else None
+    except AndroidSupportError:
+        api = None
+        warnings.append("Malformed SDK level. The target API is unknown.")
+
+    def clean(value: object, pattern: str, name: str) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return None
+            if re.fullmatch(pattern, text):
+                return text
+        warnings.append(f"Ignoring malformed {name}.")
+        return None
+
+    full = clean(sdk_full, r"[1-9][0-9]{0,2}\.[0-9]{1,3}", "sdk_full")
+    if full and api is not None and int(full.split(".")[0]) != api:
+        warnings.append("Ignoring sdk_full because it disagrees with the reported SDK.")
+        full = None
+    name = clean(codename, r"[A-Za-z][A-Za-z0-9_]{0,63}", "codename")
+    if type(preview_sdk) is int and 0 <= preview_sdk <= 999_999_999:
+        number = preview_sdk
+    else:
+        digits = clean(preview_sdk, r"[0-9]{1,9}", "preview_sdk")
+        number = int(digits) if digits else None
+
+    # A positive preview signal takes precedence over a conflicting release hint.
+    if name == "REL" and number:
+        warnings.append("Ignoring REL because preview_sdk is positive.")
+        name = None
+    elif name and name != "REL" and number == 0:
+        warnings.append("Ignoring zero preview_sdk because the codename indicates a preview.")
+        number = None
+
+    preview = None
+    target = basis = None
+    if (name and name != "REL") or number:
+        preview = True
+        # Inferred from 3801 (Android 18 Beta 1) and 3723 (Android 17 QPR).
+        # This is not a documented encoding, and older small numbers give no target.
+        if number is not None and number >= 1000 and api is not None:
+            candidate = number // 100
+            if candidate in (api, api + 1):
+                target, basis = candidate, "inferred_from_preview_sdk"
+            else:
+                warnings.append("preview_sdk is inconsistent with the reported SDK. The target API is unknown.")
+    elif name == "REL" or number == 0:
+        preview = False
+        if api is not None:
+            target, basis = api, "reported_sdk"
+
+    return {
+        "sdk_full": full,
+        "codename": name,
+        "preview_sdk": number,
+        "preview": preview,
+        "target_api": target,
+        "target_api_basis": basis,
+        "warnings": warnings,
+    }
+
+
 def _observed(evidence: Mapping[str, Any] | None, feature_id: str) -> tuple[bool | None, str | None]:
     if not evidence or feature_id not in evidence:
         return None, None
@@ -214,6 +289,9 @@ def evaluate_capabilities(
     manufacturer: str | None = None,
     model: str | None = None,
     *,
+    sdk_full: str | None = None,
+    codename: str | None = None,
+    preview_sdk: int | str | None = None,
     evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Purely evaluate version eligibility and optional runtime observations.
@@ -227,7 +305,17 @@ def evaluate_capabilities(
     manufacturer_value = _clean_optional_identity(manufacturer)
     model_value = _clean_optional_identity(model)
 
-    if api < MIN_SUPPORTED_API:
+    build = classify_build(api, sdk_full, codename, preview_sdk)
+    warnings = list(build["warnings"])
+    if build["preview"]:
+        coverage = "preview_build"
+        target = build["target_api"]
+        suffix = f" of API {target} (inferred from preview_sdk)" if target is not None else ""
+        warnings.append(
+            f"Preview build{suffix}. Version rules follow the reported SDK level {api}. "
+            "Behavior on this build is unverified."
+        )
+    elif api < MIN_SUPPORTED_API:
         coverage = "unsupported_baseline"
     elif api > MAX_VERIFIED_API:
         coverage = "unknown_future_os"
@@ -236,7 +324,6 @@ def evaluate_capabilities(
 
     version_row = _VERSION_BY_API.get(api)
     release_major_match: bool | None = None
-    warnings: list[str] = []
     if version_row is not None and release_value is not None:
         match = _RELEASE_MAJOR_RE.match(release_value)
         release_major_match = bool(
@@ -288,6 +375,7 @@ def evaluate_capabilities(
         "mode": "offline_evaluation",
         "platform": {
             "sdk": api,
+            "build": build,
             "reported_release": release_value,
             "android_version": version_row["android"] if version_row else None,
             "codename": version_row["codename"] if version_row else None,
@@ -310,7 +398,7 @@ def version_matrix() -> dict[str, Any]:
         "minimum_supported_api": MIN_SUPPORTED_API,
         "maximum_verified_api": MAX_VERIFIED_API,
         "versions": [dict(item) for item in ANDROID_VERSIONS],
-        "claim_boundary": "The matrix maps released platform versions to API levels; it does not certify ADAPT on every version or OEM build.",
+        "claim_boundary": "The matrix includes Android 18 beta for planning only. It does not certify ADAPT on any version or OEM build.",
     }
 
 
@@ -426,19 +514,30 @@ def inspect_capabilities(
             "unsafe_adb_server", "ADB server ownership/version could not be verified."
         ) from exc
 
-    properties = {
-        "sdk": _checked_adb_property(Path(resolved), target, "ro.build.version.sdk"),
-        "release": _checked_adb_property(Path(resolved), target, "ro.build.version.release"),
-        "manufacturer": _checked_adb_property(Path(resolved), target, "ro.product.manufacturer"),
-        "model": _checked_adb_property(Path(resolved), target, "ro.product.model"),
-    }
+    required = ("ro.build.version.sdk", "ro.build.version.release", "ro.product.manufacturer", "ro.product.model")
+    properties = {key: _checked_adb_property(resolved, target, key) for key in required}
+    api = _parse_sdk(properties["ro.build.version.sdk"])
+    read_warnings = []
+    for field in ("sdk_full", "codename", "preview_sdk"):
+        key = "ro.build.version." + field
+        try:
+            properties[key] = _checked_adb_property(resolved, target, key)
+        except UnicodeDecodeError:
+            read_warnings.append(f"Optional property {key} could not be decoded.")
+        except AndroidSupportError as exc:
+            read_warnings.append(f"Optional property {key} unavailable ({exc.kind}).")
+
     report = evaluate_capabilities(
-        properties["sdk"],
-        properties["release"],
-        properties["manufacturer"],
-        properties["model"],
+        api,
+        properties["ro.build.version.release"],
+        properties["ro.product.manufacturer"],
+        properties["ro.product.model"],
+        sdk_full=properties.get("ro.build.version.sdk_full"),
+        codename=properties.get("ro.build.version.codename"),
+        preview_sdk=properties.get("ro.build.version.preview_sdk"),
         evidence=evidence,
     )
+    report["warnings"].extend(read_warnings)
     report["command"] = "android capabilities"
     report["mode"] = "read_only_inspection"
     report["inspection"] = {
@@ -446,12 +545,7 @@ def inspect_capabilities(
         "target_value_returned": False,
         "transport_observed": "adb_target_reachable",
         "transport_kind": "unknown",
-        "properties_observed": [
-            "ro.build.version.sdk",
-            "ro.build.version.release",
-            "ro.product.manufacturer",
-            "ro.product.model",
-        ],
+        "properties_observed": [key for key, value in properties.items() if value],
         "mutations": [],
     }
     report["host"] = {"scrcpy": _probe_scrcpy()}
@@ -473,10 +567,17 @@ def _render_versions(report: dict[str, Any]) -> str:
 
 def _render_capabilities(report: dict[str, Any]) -> str:
     platform = report["platform"]
-    lines = [
-        f"Android {platform['android_version'] or 'unknown'} / API {platform['sdk']}",
-        f"Coverage: {platform['coverage']}",
-    ]
+    build = platform["build"]
+    title = f"Android {platform['android_version'] or 'unknown'} / API {platform['sdk']}"
+    if build["sdk_full"]:
+        title += f" ({build['sdk_full']})"
+    if build["preview"]:
+        title += ", preview build"
+        if build["target_api"] is not None:
+            title += f", target API {build['target_api']} (inferred)"
+    elif platform["release_status"] == "beta":
+        title += ", beta planning row"
+    lines = [title, f"Coverage: {platform['coverage']}"]
     for feature_id, feature in report["capabilities"].items():
         lines.append(f"  {feature_id}: {feature['status']}")
     for warning in report["warnings"]:
@@ -504,7 +605,7 @@ def _emit_error(exc: AndroidSupportError, *, json_output: bool, command: str = "
 
 android_app = typer.Typer(
     name="android",
-    help="Plan and inspect Android 10-17 capability eligibility.",
+    help="Inspect Android 10-17 eligibility and view the Android 18 beta planning row.",
     no_args_is_help=True,
 )
 
@@ -538,6 +639,7 @@ __all__ = [
     "MAX_VERIFIED_API",
     "MIN_SUPPORTED_API",
     "android_app",
+    "classify_build",
     "evaluate_capabilities",
     "inspect_capabilities",
     "version_matrix",

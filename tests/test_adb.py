@@ -6,12 +6,53 @@ from unittest.mock import MagicMock
 
 from adapt_adb.adb import (
     add_to_windows_user_path,
+    enrich_device_connections,
     get_adb_version,
     get_connected_devices,
     get_default_platform_tools_dir,
     get_search_locations,
     has_serial_flag,
 )
+
+
+def test_connection_snapshot_requires_unique_exact_serial_and_keeps_listing_order():
+    devices = [
+        {"serial": "SERIAL", "state": "device"},
+        {"serial": "DUPLICATE:1234", "state": "offline"},
+        {"serial": "MISSING", "state": "unauthorized"},
+        {"serial": "emulator-5554", "state": "device"},
+        {"serial": "UNKNOWN", "state": "device"},
+    ]
+    records = [
+        {"serial": "emulator-5554", "connection_type": "SOCKET"},
+        {"serial": "SERIAL", "connection_type": "SOCKET", "max_speed_mbps": 480},
+        {"serial": "DUPLICATE:1234", "connection_type": "USB"},
+        {"serial": "DUPLICATE:1234", "connection_type": "USB"},
+        {"serial": "missing", "connection_type": "SOCKET"},
+        {"serial": "MISSING ", "connection_type": "SOCKET"},
+        {"serial": "UNKNOWN", "connection_type": None, "negotiated_speed_mbps": 480},
+    ]
+    assert enrich_device_connections(devices, records) == [
+        {**devices[0], "transport": "tcp", "transport_source": "adb"},
+        {**devices[1], "transport": "tcp", "transport_source": "serial_guess"},
+        {**devices[2], "transport": "usb", "transport_source": "serial_guess"},
+        {**devices[3], "transport": "local", "transport_source": "adb"},
+        {**devices[4], "transport": "usb", "transport_source": "serial_guess"},
+    ]
+
+
+def test_usb_speeds_are_independent_and_only_reported_when_known():
+    devices = [{"serial": serial, "state": "device"} for serial in ("A", "B", "C")]
+    records = [
+        {"serial": "A", "connection_type": "USB", "max_speed_mbps": 5000, "negotiated_speed_mbps": None},
+        {"serial": "B", "connection_type": "USB", "max_speed_mbps": None, "negotiated_speed_mbps": 480},
+        {"serial": "C", "connection_type": "USB"},
+    ]
+    assert enrich_device_connections(devices, records) == [
+        {**devices[0], "transport": "usb", "transport_source": "adb", "usb_max_speed_mbps": 5000},
+        {**devices[1], "transport": "usb", "transport_source": "adb", "usb_negotiated_speed_mbps": 480},
+        {**devices[2], "transport": "usb", "transport_source": "adb"},
+    ]
 
 
 def test_has_serial_flag():
@@ -261,11 +302,22 @@ def test_is_host_only_adb_command():
     assert is_host_only_adb_command(["-P", "5037", "version"]) is True
     assert is_host_only_adb_command(["devices"]) is True
     assert is_host_only_adb_command(["start-server"]) is True
+    assert is_host_only_adb_command(["server-status"]) is True
+    assert is_host_only_adb_command(["host-features"]) is True
+    for command in ("keygen", "attach", "detach", "track-devices", "track-jdwp"):
+        assert is_host_only_adb_command([command]) is False
     assert is_host_only_adb_command(["help"]) is True
     assert is_host_only_adb_command(["shell", "getprop"]) is False
     assert is_host_only_adb_command(["logcat"]) is False
     assert is_host_only_adb_command([]) is False
 
+
+def test_one_device_is_not_an_adapt_global_option():
+    import pytest
+    from adapt_adb.adb import split_adb_prefix
+
+    with pytest.raises(ValueError, match="Unsupported ADB global option"):
+        split_adb_prefix(["--one-device", "SERIAL", "start-server"])
 
 
 def test_get_connected_devices_rejects_nondefault_endpoint(monkeypatch):

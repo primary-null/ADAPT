@@ -10,7 +10,7 @@
   },
   "android_screenshots": 0,
   "font": "CascadiaMono.ttf",
-  "pillow": "12.3.0",
+  "pillow": "13.0.0",
   "determinism": "Outputs are reproducible for the same source, Pillow version and monospace font; image hashes can differ across machines with different fonts.",
   "assets": [
     {
@@ -31,22 +31,22 @@
     },
     {
       "path": "docs/assets/showcase-overview.png",
-      "bytes": 529210,
-      "sha256": "97e1308ec8186ad8eed8b7a12620de648c0094fe28253c085d01c6674074dd51",
+      "bytes": 546559,
+      "sha256": "e8ffd94c6c4a9bcd26873a4a25b9203fef5cb810754126ea516da367d35140b2",
       "width": 1272,
-      "height": 3624
+      "height": 3824
     },
     {
       "path": "docs/assets/cli-android-versions-rendered.png",
-      "bytes": 62664,
-      "sha256": "548d5301daf72801848bb1f6d087dde93fb1bfd366e466e2627a85905c5a7d93",
-      "width": 1194,
-      "height": 476
+      "bytes": 65180,
+      "sha256": "59f4f1b5350e7cb2c3e5fa0c3ebd0d2ab4bfd1b82cbf595b368e1afe9fab4730",
+      "width": 1144,
+      "height": 502
     },
     {
       "path": "docs/showcase/index.html",
-      "bytes": 74040,
-      "sha256": "7e39bf83117ec809c3764d3005c09b93d5f303f3283882dd7ae4865cccb6de64"
+      "bytes": 75341,
+      "sha256": "f8cd3ab54020511fdc624d4e7ed52f42cba2811bf4bc6742bd4921f8ae18b57c"
     },
     {
       "path": "docs/showcase/README.md",
@@ -60,18 +60,18 @@
     },
     {
       "path": "docs/assets/cli-android-versions-rendered.svg",
-      "bytes": 4219,
-      "sha256": "0bb76d883e9fd923140367932da32a92a21248b1ab40accde41880b6c678e41a"
+      "bytes": 4417,
+      "sha256": "0bf6146c47fbecac0534ea48b0ce08ca4eb4355d92281852eaec2f2ad83767a2"
     },
     {
       "path": "docs/assets/cli-android-versions.txt",
-      "bytes": 614,
-      "sha256": "9c0d07d3e7a1e04fbf27df826865336f70c98eaadf462bf62e4a81b530b58470"
+      "bytes": 649,
+      "sha256": "09c1ba0cdfaa7cf7873c70b4c4215c6875123a2df8712b5622b390e7948bad05"
     },
     {
       "path": "docs/assets/cli-android-versions.provenance.json",
       "bytes": 2648,
-      "sha256": "f93c69db25f6604673b658378b6b1c372b7821b5e87e0d4b40bd1583a88f0d88"
+      "sha256": "e24e3162264546c04add8d2f6af3496f59fea85947328b89588ff00245a00c42"
     }
   ]
 }

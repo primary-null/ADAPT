@@ -59,6 +59,7 @@ from adapt_adb.adb import (
     resolve_adb_details,
     split_adb_prefix,
 )
+from adapt_adb.adb_proto import read_mdns_services, read_server_status
 from adapt_adb.failure_guide import doctor_remediation_text
 from adapt_adb.failure_report import tagged
 from adapt_adb.hints import find_udev_rules_file
@@ -102,6 +103,7 @@ CHECK_IDS: tuple[str, ...] = (
     "android_home",
     "windows_pnp",
     "debian_usb_permissions",
+    "adb_server_status",
     "devices_state",
 )
 
@@ -229,6 +231,10 @@ class DoctorEnv:
     debian_profile_texts: dict[Path, str] | None = None
     devices_l_output: str | None = None
     devices_l_invoked: list[Path] = field(default_factory=list)
+    server_status_output: dict[str, Any] | None = None
+    server_status_invoked: list[Path] = field(default_factory=list)
+    mdns_services_output: list[dict[str, Any]] | None = None
+    mdns_services_invoked: list[Path] = field(default_factory=list)
     commands_invoked: list[list[str]] = field(default_factory=list)
     # The adb ADAPT's commands use (adb.resolve_adb). When command_adb_source is None,
     # an injected environment uses a valid ADAPT_ADB / ADB_PATH override, else the PATH adb.
@@ -290,6 +296,165 @@ def parse_platform_tools_version(raw_output: str | None) -> dict[str, Any]:
         "installed_as": installed_as,
         "meets_minimum": meets_min,
     }
+
+
+_PLATFORM_TOOLS_RELEASE_NOTES_URL = "https://developer.android.com/tools/releases/platform-tools"
+
+
+@dataclass(frozen=True)
+class _KnownReleaseIssue:
+    versions: tuple[str, ...]
+    summary: str
+    source: str
+    host_os: frozenset[str] | None = None
+
+
+# Exact Platform-Tools releases with documented issues in Google's release notes.
+_KNOWN_PLATFORM_TOOLS_ISSUES: dict[str, _KnownReleaseIssue] = {
+    "36.0.0": _KnownReleaseIssue(
+        versions=("36.0.0",),
+        summary=(
+            "Platform-Tools 36.0.0 defaults to the libusb USB backend on Linux; "
+            "36.0.2 made the legacy USB backend the default on Linux again due to "
+            "instability reports (device disconnection, interface read failure, "
+            "and delayed netlink events preventing device detection)."
+        ),
+        source=_PLATFORM_TOOLS_RELEASE_NOTES_URL,
+        host_os=frozenset({"debian", "linux"}),
+    ),
+    "36.0.1": _KnownReleaseIssue(
+        versions=("36.0.1",),
+        summary=(
+            "Platform-Tools 36.0.1 was never released past Canary due to issue #439152273 "
+            "(last character of a file truncated when pulled or pushed on Windows; fixed in 36.0.2)."
+        ),
+        source=_PLATFORM_TOOLS_RELEASE_NOTES_URL,
+    ),
+    "37.0.2": _KnownReleaseIssue(
+        versions=("37.0.2",),
+        summary=(
+            "Platform-Tools 37.0.2 was never released past Canary due to issue #582407438."
+        ),
+        source=_PLATFORM_TOOLS_RELEASE_NOTES_URL,
+    ),
+}
+
+
+def _known_platform_tools_issue(
+    version_tuple: tuple[int, int, int] | None,
+    host_os: str,
+) -> dict[str, Any] | None:
+    """Return documented release-issue metadata for an exact listed version on this host OS, or None."""
+    if version_tuple is None:
+        return None
+    exact = f"{version_tuple[0]}.{version_tuple[1]}.{version_tuple[2]}"
+    issue = _KNOWN_PLATFORM_TOOLS_ISSUES.get(exact)
+    if issue is None:
+        return None
+    if issue.host_os is not None and host_os not in issue.host_os:
+        return None
+    return {
+        "versions": list(issue.versions),
+        "summary": issue.summary,
+        "source": issue.source,
+    }
+
+
+_SERVER_STATUS_FIELDS: tuple[str, ...] = (
+    "version",
+    "build",
+    "usb_backend",
+    "mdns_backend",
+    "mdns_enabled",
+    "burst_mode",
+    "trace_level",
+    "executable_absolute_path",
+    "log_absolute_path",
+)
+_WIRELESS_DEBUGGING_MAX_ITEMS = 20
+_WIRELESS_MODEL_MAX_CHARS = 64
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _sanitize_untrusted_text(value: Any, *, max_len: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = _CONTROL_CHARS_RE.sub("", value).strip()
+    return cleaned[:max_len] if cleaned else None
+
+
+def _normalize_server_status(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    return {key: raw.get(key) for key in _SERVER_STATUS_FIELDS}
+
+
+def _normalize_wireless_debugging(
+    services: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]] | None:
+    if services is None:
+        return None
+    entries: list[dict[str, Any]] = []
+    for item in services:
+        if not isinstance(item, dict) or item.get("kind") != "tls":
+            continue
+        known = item.get("known_device")
+        entries.append(
+            {
+                "model": _sanitize_untrusted_text(item.get("model"), max_len=_WIRELESS_MODEL_MAX_CHARS),
+                "protocol_version": _sanitize_untrusted_text(item.get("protocol_version"), max_len=32),
+                "sdk_full": _sanitize_untrusted_text(item.get("sdk_full"), max_len=32),
+                "known_device": known if isinstance(known, bool) else None,
+            }
+        )
+        if len(entries) >= _WIRELESS_DEBUGGING_MAX_ITEMS:
+            break
+    return entries
+
+
+def _format_server_status_summary(
+    server: dict[str, Any] | None,
+    wireless: list[dict[str, Any]] | None,
+) -> str:
+    sentences: list[str] = []
+    if server is not None:
+        version = _sanitize_untrusted_text(server.get("version"), max_len=64)
+        usb_backend = _sanitize_untrusted_text(server.get("usb_backend"), max_len=64)
+        mdns_backend = _sanitize_untrusted_text(server.get("mdns_backend"), max_len=64)
+        mdns_enabled = server.get("mdns_enabled") if isinstance(server.get("mdns_enabled"), bool) else None
+        burst_mode = server.get("burst_mode") if isinstance(server.get("burst_mode"), bool) else None
+        parts: list[str] = []
+        if usb_backend:
+            parts.append(f"USB backend {usb_backend}")
+        if mdns_backend and mdns_enabled is not None:
+            parts.append(f"mDNS {mdns_backend} ({'on' if mdns_enabled else 'off'})")
+        elif mdns_backend:
+            parts.append(f"mDNS {mdns_backend}")
+        elif mdns_enabled is not None:
+            parts.append(f"mDNS {'on' if mdns_enabled else 'off'}")
+        if burst_mode is not None:
+            parts.append(f"burst mode {'on' if burst_mode else 'off'}")
+        head = f"adb server {version}" if version else "adb server"
+        sentences.append(f"{head}: {', '.join(parts)}." if parts else f"{head}.")
+    if wireless is not None:
+        count = len(wireless)
+        if count == 0:
+            sentences.append(
+                "No wireless-debugging services were discovered "
+                "(this does not mean none exist; a sleeping phone stops advertising)."
+            )
+        else:
+            noun = "adb lists 1 phone with" if count == 1 else f"adb lists {count} phones with"
+            v2_count = sum(1 for item in wireless if item.get("protocol_version") == "2.0")
+            if v2_count > 0:
+                sentences.append(f"{noun} wireless debugging ({v2_count} on version 2.0); entries can outlast the phone going to sleep.")
+            else:
+                versions = sorted({item["protocol_version"] for item in wireless if item.get("protocol_version")})
+                if versions:
+                    sentences.append(f"{noun} wireless debugging (version {', '.join(versions)}); entries can outlast the phone going to sleep.")
+                else:
+                    sentences.append(f"{noun} wireless debugging; entries can outlast the phone going to sleep.")
+    return " ".join(sentences)
 
 
 def redact_serial(serial: str) -> str:
@@ -1524,7 +1689,7 @@ def run_doctor_checks(
     *,
     command_name: str = "doctor",
 ) -> dict[str, Any]:
-    """Execute all 9 diagnostic checks in safe order and build the contract payload."""
+    """Execute all 10 diagnostic checks in safe order and build the contract payload."""
     host_os = _detect_host_os(env)
     arch = _detect_arch(env)
     uid_is_root = _detect_uid_is_root(host_os, env)
@@ -1846,21 +2011,43 @@ def run_doctor_checks(
             }
         )
     elif parsed_ver.get("meets_minimum"):
-        checks.append(
-            {
-                "id": "adb_version",
-                "status": "pass",
-                "exit_code": EXIT_OK,
-                "summary": f"platform-tools version {pt_ver_str} meets minimum (>= 34.0.0){off_path_suffix}.",
-                "details": {
-                    "platform_tools_version": pt_ver_str,
-                    "bridge_version": parsed_ver.get("bridge_version"),
-                    "minimum_required": "34.0.0",
-                },
-                "remediation": None,
-                "failure_id": None,
-            }
-        )
+        known_issue = _known_platform_tools_issue(parsed_ver.get("version_tuple"), host_os)
+        if known_issue is not None:
+            checks.append(
+                {
+                    "id": "adb_version",
+                    "status": "warn",
+                    "exit_code": EXIT_OK,
+                    "summary": (
+                        f"platform-tools version {pt_ver_str} meets minimum (>= 34.0.0){off_path_suffix}, "
+                        f"but has a documented release issue: {known_issue['summary']}"
+                    ),
+                    "details": {
+                        "platform_tools_version": pt_ver_str,
+                        "bridge_version": parsed_ver.get("bridge_version"),
+                        "minimum_required": "34.0.0",
+                        "known_issue": known_issue,
+                    },
+                    "remediation": doctor_remediation_text("adb.release_known_issue"),
+                    "failure_id": "adb.release_known_issue",
+                }
+            )
+        else:
+            checks.append(
+                {
+                    "id": "adb_version",
+                    "status": "pass",
+                    "exit_code": EXIT_OK,
+                    "summary": f"platform-tools version {pt_ver_str} meets minimum (>= 34.0.0){off_path_suffix}.",
+                    "details": {
+                        "platform_tools_version": pt_ver_str,
+                        "bridge_version": parsed_ver.get("bridge_version"),
+                        "minimum_required": "34.0.0",
+                    },
+                    "remediation": None,
+                    "failure_id": None,
+                }
+            )
     else:
         checks.append(
             {
@@ -2319,8 +2506,9 @@ def run_doctor_checks(
         )
 
     # -------------------------------------------------------------------------
-    # Check 9 (MUST RUN LAST): devices_state
-    # Only run if toolchain is valid (>= 34.0.0) AND adb_server_5037 passed!
+    # Check 9: adb_server_status (informational; pass or skip only)
+    # Only run under the exact devices_state precondition AND when a server was
+    # already listening on port 5037 so this never starts or replaces a server.
     # -------------------------------------------------------------------------
     can_probe_devices = (
         default_endpoint
@@ -2328,6 +2516,73 @@ def run_doctor_checks(
         and probe_adb is not None
         and bool(probe_parsed.get("meets_minimum"))
     )
+    can_probe_server_status = can_probe_devices and srv.listening
+
+    if not can_probe_server_status:
+        status_skip_reason = (
+            "Skipped adb server status because ADB_SERVER_SOCKET / ANDROID_ADB_SERVER_PORT / "
+            "ADB_SERVER_PORT select a non-default ADB server."
+            if not default_endpoint
+            else
+            "Skipped adb server status to avoid contacting an unverified or mismatched server on port 5037."
+            if srv_code == EXIT_UNSAFE_SHARED_SERVER
+            else
+            "Skipped adb server status because valid adb (>= 34.0.0) is not available."
+            if probe_adb is None or not bool(probe_parsed.get("meets_minimum"))
+            else "Skipped adb server status because no adb server is listening on port 5037."
+        )
+        checks.append(
+            {
+                "id": "adb_server_status",
+                "status": "skip",
+                "exit_code": EXIT_OK,
+                "summary": status_skip_reason,
+                "details": {"skipped": True, "reason": status_skip_reason},
+                "remediation": None,
+                "failure_id": None,
+            }
+        )
+    else:
+        assert probe_adb is not None
+        raw_server_status = _query_adb_server_status(probe_adb, env)
+        raw_mdns_services = _query_adb_mdns_services(probe_adb, env)
+        norm_server = _normalize_server_status(raw_server_status)
+        norm_wireless = _normalize_wireless_debugging(raw_mdns_services)
+        if norm_server is None and norm_wireless is None:
+            unavail_reason = (
+                "Skipped adb server status because this adb did not report server status or mDNS services."
+            )
+            checks.append(
+                {
+                    "id": "adb_server_status",
+                    "status": "skip",
+                    "exit_code": EXIT_OK,
+                    "summary": unavail_reason,
+                    "details": {"skipped": True, "reason": unavail_reason},
+                    "remediation": None,
+                    "failure_id": None,
+                }
+            )
+        else:
+            checks.append(
+                {
+                    "id": "adb_server_status",
+                    "status": "pass",
+                    "exit_code": EXIT_OK,
+                    "summary": _format_server_status_summary(norm_server, norm_wireless),
+                    "details": {
+                        "server": norm_server,
+                        "wireless_debugging": norm_wireless,
+                    },
+                    "remediation": None,
+                    "failure_id": None,
+                }
+            )
+
+    # -------------------------------------------------------------------------
+    # Check 10 (MUST RUN LAST): devices_state
+    # Only run if toolchain is valid (>= 34.0.0) AND adb_server_5037 passed!
+    # -------------------------------------------------------------------------
 
     if not can_probe_devices:
         devices_summary_obj = {
@@ -2581,6 +2836,26 @@ def _probe_debian_usb_permissions(environ: dict[str, str]) -> DebianUsbState:
         seat=seat,
         has_adbusers_rule=has_adbusers_rule,
     )
+
+
+def _query_adb_server_status(adb_bin: Path, env: DoctorEnv | None = None) -> dict[str, Any] | None:
+    env_map = _get_env_map(env)
+    if not _uses_default_local_server(["server-status"], env_map):
+        return None
+    if env is not None:
+        env.server_status_invoked.append(adb_bin)
+        return dict(env.server_status_output) if env.server_status_output is not None else None
+    return read_server_status(adb_bin, environ=env_map)
+
+
+def _query_adb_mdns_services(adb_bin: Path, env: DoctorEnv | None = None) -> list[dict[str, Any]] | None:
+    env_map = _get_env_map(env)
+    if not _uses_default_local_server(["mdns", "track-services", "--proto-text"], env_map):
+        return None
+    if env is not None:
+        env.mdns_services_invoked.append(adb_bin)
+        return list(env.mdns_services_output) if env.mdns_services_output is not None else None
+    return read_mdns_services(adb_bin, environ=env_map)
 
 
 def _query_adb_devices_l(adb_bin: Path, env: DoctorEnv | None = None) -> str:

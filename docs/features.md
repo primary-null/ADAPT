@@ -15,7 +15,7 @@ Counts, flags and examples are taken from the development-tree source. See the [
 | Catalog tools / goals | **16** / **6** (2 with automatic acquisition, 14 manual guidance) |
 | Developer Options profiles / inspected settings | **14** / **13** |
 | Authored help topics | **79** |
-| Android baselines in the offline matrix | 9 (API 29-37 = Android 10-17, including 12L) |
+| Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
 | Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. Development tree: 2034 Python tests in 59 modules collected on 2026-11-14 (a collection count that is still changing; no full-suite result is recorded, see [validation](validation.md)) and 119 native `#[test]` functions. No CI job runs the native tests. Not a pass rate |
 | Failure guides (`adapt explain --list`) | **305** in the development tree, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
@@ -52,7 +52,7 @@ adapt setup --yes --isolated --no-path
 
 **`adapt doctor`** | MCP `doctor` | *Observed* (Windows 11 host with the two Samsung phones) and offline-tested
 
-Locates `adb` (PATH, `ANDROID_HOME`, user-scope directories, `ADAPT_ADB`), checks the version, origin and PATH configuration, inspects the **shared server on port 5037** (owner, root/system ownership, version match), checks Windows PnP USB driver state or Linux `udev`/`plugdev`, and lists transports. Exit codes: 3 unsafe server, 1 missing toolchain, 2 device unauthorized/permissions, 0 ok. `--json` emits a machine report; `--fix` prints remediation text only. The Linux path (`udev`/`plugdev`, distribution-package detection) is offline-tested only. 0.1.1 treats every Linux host as Debian. *Development tree:* doctor reports Debian-family hosts (from `/etc/os-release`) as `debian`, other Linux as `linux` with distribution-neutral advice, and macOS as unsupported; it reports the `adb` that ADAPT's commands use and says when it is not on `PATH`; a distribution-packaged `adb` at or above 34.0.0 is a warning rather than a failure; the Linux port-5037 check scans every listener in `/proc/net/tcp` and `/proc/net/tcp6`; on Windows, a driver problem on a USB device that is not confirmed as Android is a warning rather than a failure; and running as root or Administrator prints a warning.
+Locates `adb` (PATH, `ANDROID_HOME`, user-scope directories, `ADAPT_ADB`), checks the version, origin and PATH configuration, inspects the **shared server on port 5037** (owner, root/system ownership, version match), checks Windows PnP USB driver state or Linux `udev`/`plugdev`, and lists transports. Exit codes: 3 unsafe server, 1 missing toolchain, 2 device unauthorized/permissions, 0 ok. `--json` emits a machine report; `--fix` prints remediation text only. The Linux path (`udev`/`plugdev`, distribution-package detection) is offline-tested only. 0.1.1 treats every Linux host as Debian. *Development tree:* doctor reports Debian-family hosts (from `/etc/os-release`) as `debian`, other Linux as `linux` with distribution-neutral advice, and macOS as unsupported; it reports the `adb` that ADAPT's commands use and says when it is not on `PATH`; a distribution-packaged `adb` at or above 34.0.0 is a warning rather than a failure; the Linux port-5037 check scans every listener in `/proc/net/tcp` and `/proc/net/tcp6`; on Windows, a driver problem on a USB device that is not confirmed as Android is a warning rather than a failure; and running as root or Administrator prints a warning. It also warns on Platform-Tools releases with a problem Google documents, and reports the running server's USB and mDNS backends and the phones adb lists with wireless debugging, without ever starting a server to do so.
 
 Does not: repair drivers, kill the daemon, delete adb keys, or run `sudo` by itself. In an interactive terminal a `Next action` menu follows; its `udev` choice runs the udev-rule sudo commands and its `setup` choice runs setup, **only if you pick them**. Opening Device Manager on Windows is for manual driver work. In 0.1.1 the `udev` choice reads `packaging/linux/51-android.rules` from a source checkout, and the 0.1.1 wheel does not contain that file. *Development tree:* the wheel includes the rules file and doctor's advice names its installed path.
 
@@ -63,9 +63,12 @@ Does not: repair drivers, kill the daemon, delete adb keys, or run `sudo` by its
 - `devices` runs `adb devices -l` behind the shared-server preflight.
 - `adb` passes one command to the resolved adb after a safety check. Refused: `kill-server`, `sudo`, `uninstall`, `pm clear`, bare `shell`, unbounded `logcat`, and shell payloads ADAPT cannot inspect (unquoted `; | & < > $`, nested shells). Shell commands time out after 60 s. With exactly one ready device and no `-s`, it pins that device; with several you must pass `-s`. (The MCP tools that act on the phone do not pick a device this way in the development tree; see section 19.) Anything not refused runs as typed with no snapshot, including `adb root`, `adb reboot bootloader` and `adb sideload`. It is a guarded command runner, not a general shell.
 - `pair` and `connect` wrap `adb pair` and `adb connect` with bounded timeouts and result checks. **Pairing is not a connection**; Android 11+ uses two different, changing ports. Android 10 uses the legacy USB-first workflow.
+- `adapt pair --qr` shows adb's one-time QR code in your terminal (Platform-Tools 37.0.3 or newer). The code is a secret, so it works only in an interactive terminal and is never captured.
+- `list_devices` and `adapt detect scan --json` report the connection type adb gives (`transport_source: adb`), or a guess from the serial when adb cannot say (`serial_guess`), and USB speeds when adb reports them.
 
 ```text
 adapt devices
+adapt pair --qr
 adapt pair 192.0.2.10:PAIR_PORT
 adapt connect 192.0.2.10:CONNECT_PORT
 adapt adb -s SERIAL shell getprop ro.build.version.release
@@ -106,7 +109,7 @@ Aliases: `adb`, `fastboot` (platform-tools), `ssh` (openssh), `sdkmanager`, `pyt
 
 **`adapt tools install scrcpy`** | *Offline-tested*
 
-Installs the pinned scrcpy v5.0.1 into a managed user directory after confirmation: per-archive SHA-256, allowlisted GitHub hosts, bounded redirects, download size, expansion ratio and member count, zip-slip/tar-bomb protection, and a receipt. Managed assets: Windows x86-64, x86, ARM64 and Linux x86-64. Reuses an existing scrcpy instead of replacing it. Never edits `PATH` or launches scrcpy. `--dry-run` previews; `--json` requires `--yes`.
+Installs the pinned scrcpy v5.1 into a managed user directory after confirmation: per-archive SHA-256, allowlisted GitHub hosts, bounded redirects, download size, expansion ratio and member count, zip-slip/tar-bomb protection, and a receipt. Managed assets: Windows x86-64, x86, ARM64 and Linux x86-64. Reuses an existing scrcpy instead of replacing it. Never edits `PATH` or launches scrcpy. `--dry-run` previews; `--json` requires `--yes`.
 
 ## 8. Give Me Everything
 

@@ -36,15 +36,15 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Callable
 
 
-SCRCPY_VERSION = "5.0.1"
+SCRCPY_VERSION = "5.1"
 SCRCPY_RELEASE_TAG = f"v{SCRCPY_VERSION}"
-SCRCPY_RELEASED_AT = "2026-10-08T06:44:27Z"
-SCRCPY_TAG_COMMIT = "a60891aea193d92e7e5c3942700eca63f9d19a5f"
+SCRCPY_RELEASED_AT = "2026-12-11T23:53:47Z"
+SCRCPY_TAG_COMMIT = "3d624f8bab1295f3e8afc104296024128f62189a"
 SCRCPY_LICENSE_URL = (
-    "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE"
+    "https://github.com/Genymobile/scrcpy/blob/v5.1/LICENSE"
 )
 SCRCPY_RELEASE_URL = (
-    "https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1"
+    "https://github.com/Genymobile/scrcpy/releases/tag/v5.1"
 )
 
 _GITHUB_HOST = "github.com"
@@ -59,7 +59,7 @@ _DOWNLOAD_CHUNK_BYTES = 64 * 1024
 _HTTP_TIMEOUT_SECONDS = 30
 _RECEIPT_NAME = "adapt-install-receipt.json"
 _RECEIPT_SCHEMA = "1"
-_SERVER_SHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
+_SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
 
 _WINDOWS_RESERVED = frozenset(
     {"con", "prn", "aux", "nul", "clock$"}
@@ -135,49 +135,112 @@ for _artifact in (
     ScrcpyArtifact(
         "windows",
         "x86_64",
-        "scrcpy-win64-v5.0.1.zip",
+        "scrcpy-win64-v5.1.zip",
         "zip",
-        "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
-        11_264_634,
-        "scrcpy-win64-v5.0.1",
+        "c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
+        11_573_911,
+        "scrcpy-win64-v5.1",
         "scrcpy.exe",
         "LICENSE.txt",
     ),
     ScrcpyArtifact(
         "windows",
         "x86",
-        "scrcpy-win32-v5.0.1.zip",
+        "scrcpy-win32-v5.1.zip",
         "zip",
-        "0cb65ebf1bce892fa4d1502d699af0c7a1a7f24d7febcb9ef72894e3f23fc2ad",
-        10_133_753,
-        "scrcpy-win32-v5.0.1",
+        "cc2a110e7caa93f32aa2c9a0cc2d5e8158fabfb07e30e38a276f04839986b641",
+        10_444_872,
+        "scrcpy-win32-v5.1",
         "scrcpy.exe",
         "LICENSE.txt",
     ),
     ScrcpyArtifact(
         "windows",
         "arm64",
-        "scrcpy-winarm64-v5.0.1.zip",
+        "scrcpy-winarm64-v5.1.zip",
         "zip",
-        "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b",
-        9_825_739,
-        "scrcpy-winarm64-v5.0.1",
+        "d8ef91552640f896fd79a8d09e0ed7b8dac7fc43263e26e4203b680c7a287ddc",
+        10_029_478,
+        "scrcpy-winarm64-v5.1",
         "scrcpy.exe",
         "LICENSE.txt",
     ),
     ScrcpyArtifact(
         "linux",
         "x86_64",
-        "scrcpy-linux-x86_64-v5.0.1.tar.gz",
+        "scrcpy-linux-x86_64-v5.1.tar.gz",
         "tar.gz",
-        "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e",
-        17_883_742,
-        "scrcpy-linux-x86_64-v5.0.1",
+        "2baf9aa7ce484f23fea9acde48dc9d339a271c04ba36df301a6741ffa96e769e",
+        18_210_935,
+        "scrcpy-linux-x86_64-v5.1",
         "scrcpy",
         "LICENSE",
     ),
 ):
     _ARTIFACTS[(_artifact.host_os, _artifact.host_arch)] = _artifact
+
+
+@dataclass(frozen=True)
+class _PreviousScrcpyRelease:
+    """Previously pinned release that remains resolvable if already installed."""
+
+    version: str
+    server_sha256: str
+    artifacts: dict[tuple[str, str], ScrcpyArtifact]
+
+
+_PREVIOUS_RELEASES: tuple[_PreviousScrcpyRelease, ...] = (
+    _PreviousScrcpyRelease(
+        version="5.0.1",
+        server_sha256="764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
+        artifacts={
+            ("windows", "x86_64"): ScrcpyArtifact(
+                "windows",
+                "x86_64",
+                "scrcpy-win64-v5.0.1.zip",
+                "zip",
+                "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
+                11_264_634,
+                "scrcpy-win64-v5.0.1",
+                "scrcpy.exe",
+                "LICENSE.txt",
+            ),
+            ("windows", "x86"): ScrcpyArtifact(
+                "windows",
+                "x86",
+                "scrcpy-win32-v5.0.1.zip",
+                "zip",
+                "0cb65ebf1bce892fa4d1502d699af0c7a1a7f24d7febcb9ef72894e3f23fc2ad",
+                10_133_753,
+                "scrcpy-win32-v5.0.1",
+                "scrcpy.exe",
+                "LICENSE.txt",
+            ),
+            ("windows", "arm64"): ScrcpyArtifact(
+                "windows",
+                "arm64",
+                "scrcpy-winarm64-v5.0.1.zip",
+                "zip",
+                "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b",
+                9_825_739,
+                "scrcpy-winarm64-v5.0.1",
+                "scrcpy.exe",
+                "LICENSE.txt",
+            ),
+            ("linux", "x86_64"): ScrcpyArtifact(
+                "linux",
+                "x86_64",
+                "scrcpy-linux-x86_64-v5.0.1.tar.gz",
+                "tar.gz",
+                "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e",
+                17_883_742,
+                "scrcpy-linux-x86_64-v5.0.1",
+                "scrcpy",
+                "LICENSE",
+            ),
+        },
+    ),
+)
 
 
 def _normalize_host(platform_name: str, machine: str) -> tuple[str, str]:
@@ -256,8 +319,12 @@ def _is_link_or_reparse(path: Path) -> bool:
     return bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
-def _managed_paths(artifact: ScrcpyArtifact, install_root: Path) -> tuple[Path, Path]:
-    version_parent = install_root / SCRCPY_VERSION
+def _managed_paths(
+    artifact: ScrcpyArtifact,
+    install_root: Path,
+    version: str | None = None,
+) -> tuple[Path, Path]:
+    version_parent = install_root / (version if version is not None else SCRCPY_VERSION)
     return version_parent, version_parent / artifact.package_dir
 
 
@@ -285,7 +352,13 @@ def _hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _read_managed_receipt(target_dir: Path, artifact: ScrcpyArtifact) -> dict[str, Any] | None:
+def _read_managed_receipt(
+    target_dir: Path,
+    artifact: ScrcpyArtifact,
+    *,
+    expected_version: str | None = None,
+    expected_server_sha256: str | None = None,
+) -> dict[str, Any] | None:
     receipt_path = target_dir / _RECEIPT_NAME
     if _is_link_or_reparse(target_dir) or not target_dir.is_dir():
         return None
@@ -297,11 +370,15 @@ def _read_managed_receipt(target_dir: Path, artifact: ScrcpyArtifact) -> dict[st
         return None
     if not isinstance(receipt, dict):
         return None
+    version = expected_version if expected_version is not None else SCRCPY_VERSION
+    server_sha256 = (
+        expected_server_sha256 if expected_server_sha256 is not None else _SERVER_SHA256
+    )
     asset_record = receipt.get("asset")
     if (
         receipt.get("schema_version") != _RECEIPT_SCHEMA
         or receipt.get("tool") != "scrcpy"
-        or receipt.get("version") != SCRCPY_VERSION
+        or receipt.get("version") != version
         or not isinstance(asset_record, dict)
         or asset_record.get("name") != artifact.asset_name
         or asset_record.get("sha256") != artifact.sha256
@@ -362,9 +439,42 @@ def _read_managed_receipt(target_dir: Path, artifact: ScrcpyArtifact) -> dict[st
             or _is_link_or_reparse(candidate)
         ):
             return None
-    if not hmac.compare_digest(_hash_file(target_dir / "scrcpy-server"), _SERVER_SHA256):
+    if not hmac.compare_digest(_hash_file(target_dir / "scrcpy-server"), server_sha256):
         return None
     return receipt
+
+
+def _find_previous_managed_install(
+    host_os: str,
+    host_arch: str,
+    install_root: Path,
+) -> dict[str, str] | None:
+    if _is_link_or_reparse(install_root):
+        return None
+    for release in _PREVIOUS_RELEASES:
+        prev_artifact = release.artifacts.get((host_os, host_arch))
+        if prev_artifact is None:
+            continue
+        version_parent, prev_target_dir = _managed_paths(
+            prev_artifact, install_root, release.version
+        )
+        if _is_link_or_reparse(version_parent) or not prev_target_dir.exists():
+            continue
+        receipt = _read_managed_receipt(
+            prev_target_dir,
+            prev_artifact,
+            expected_version=release.version,
+            expected_server_sha256=release.server_sha256,
+        )
+        if receipt is not None:
+            return {
+                "existing_managed_version": release.version,
+                "existing_managed_binary_path": str(
+                    prev_target_dir / prev_artifact.executable_name
+                ),
+                "existing_managed_receipt_path": str(prev_target_dir / _RECEIPT_NAME),
+            }
+    return None
 
 
 def plan_scrcpy(
@@ -410,8 +520,9 @@ def plan_scrcpy(
             "downloads": False,
             "path_modified": False,
         }
+    previous = _find_previous_managed_install(artifact.host_os, artifact.host_arch, root)
     if target_dir.exists() or target_dir.is_symlink():
-        return {
+        report: dict[str, Any] = {
             "status": "conflict",
             "action": "refuse",
             "version": SCRCPY_VERSION,
@@ -421,39 +532,63 @@ def plan_scrcpy(
             "path_modified": False,
             "reason": "Target exists but is not this exact verified managed install.",
         }
-    return {
-        "status": "ready",
-        "action": "install",
-        "version": SCRCPY_VERSION,
-        "release_tag": SCRCPY_RELEASE_TAG,
-        "released_at": SCRCPY_RELEASED_AT,
-        "tag_commit": SCRCPY_TAG_COMMIT,
-        "host": {"os": artifact.host_os, "arch": artifact.host_arch},
-        "asset": {
-            "name": artifact.asset_name,
-            "url": artifact.source_url,
-            "sha256": artifact.sha256,
-            "bytes": artifact.size,
-        },
-        "target_dir": str(target_dir),
-        "binary_path": str(target_dir / artifact.executable_name),
-        "confirmation_required": True,
-        "writes": True,
-        "downloads": True,
-        "path_modified": False,
-        "launches_scrcpy": False,
-        "device_access": False,
-    }
+    else:
+        report = {
+            "status": "ready",
+            "action": "install",
+            "version": SCRCPY_VERSION,
+            "release_tag": SCRCPY_RELEASE_TAG,
+            "released_at": SCRCPY_RELEASED_AT,
+            "tag_commit": SCRCPY_TAG_COMMIT,
+            "host": {"os": artifact.host_os, "arch": artifact.host_arch},
+            "asset": {
+                "name": artifact.asset_name,
+                "url": artifact.source_url,
+                "sha256": artifact.sha256,
+                "bytes": artifact.size,
+            },
+            "target_dir": str(target_dir),
+            "binary_path": str(target_dir / artifact.executable_name),
+            "confirmation_required": True,
+            "writes": True,
+            "downloads": True,
+            "path_modified": False,
+            "launches_scrcpy": False,
+            "device_access": False,
+        }
+    if previous is not None:
+        report.update(previous)
+        report["newer_pinned_version_available"] = True
+        report["note"] = (
+            f"An intact ADAPT-managed scrcpy {previous['existing_managed_version']} is already "
+            f"installed and remains usable; a newer pinned version ({SCRCPY_VERSION}) is "
+            "available and can be installed alongside it without deleting the previous copy."
+        )
+    return report
 
 
-def resolve_scrcpy_binary() -> Path | None:
+def resolve_scrcpy_binary(
+    *,
+    platform_name: str | None = None,
+    machine: str | None = None,
+    install_root: Path | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> Path | None:
     """Locate an existing PATH or intact managed client, without installation."""
     try:
-        plan = plan_scrcpy()
+        plan = plan_scrcpy(
+            platform_name=platform_name,
+            machine=machine,
+            install_root=install_root,
+            which=which,
+        )
     except (ScrcpyInstallError, OSError):
         return None
     if plan["status"] in {"reuse_existing", "already_installed"}:
         return Path(plan["binary_path"])
+    existing_managed = plan.get("existing_managed_binary_path")
+    if isinstance(existing_managed, str) and existing_managed:
+        return Path(existing_managed)
     return None
 
 
@@ -891,9 +1026,15 @@ def install_scrcpy(
     if dry_run:
         return {**plan, "status": "dry_run", "writes": False, "downloads": False}
 
+    existing_note = ""
+    if plan.get("existing_managed_version"):
+        existing_note = (
+            f"Existing managed scrcpy {plan['existing_managed_version']} will remain intact.\n"
+        )
     prompt = (
         f"scrcpy {SCRCPY_VERSION} / Genymobile ({artifact.host_os}/{artifact.host_arch})\n"
         f"Source: {artifact.source_url}\nDestination: {plan['target_dir']}\n"
+        f"{existing_note}"
         f"License: Apache-2.0 for scrcpy; bundled dependencies retain separate licenses.\n"
         f"License text: {SCRCPY_LICENSE_URL}\n"
         "No PATH changes or device/mirror launch. Install this release?"

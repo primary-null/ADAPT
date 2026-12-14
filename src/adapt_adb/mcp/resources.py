@@ -34,7 +34,7 @@ TOPIC_RESOURCES: dict[str, tuple[str, str, str]] = {
     "ui-testing": ("adapt://workflows/ui-testing", "Workflow: UI testing",
                    "Observe, act, observe again: stale coordinates, the default display, bounded evidence."),
     "android-versions": ("adapt://guides/android-versions", "Guide: Android versions",
-                         "The offline Android 10-17 planning matrix; not a device certification."),
+                         "Offline Android 10-17 matrix with Android 18 beta for planning only."),
     "build-modes": ("adapt://guides/build-modes", "Guide: build modes",
                     "Debuggable, variants, R8, profiling and signing: what each flag does and does not prove."),
     "logging": ("adapt://guides/logging", "Guide: logging",

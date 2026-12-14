@@ -51,7 +51,7 @@ CATALOG_READ_SECONDS = 60
 _SERIAL_RE = re.compile(r"^[^\x00-\x1f\x7f-\x9f]{1,1024}$")
 _NUMBER_RE = ent.NUMBER_RE
 _DENIED_RE = re.compile(
-    r"permission denial|securityexception|not allowed|operation not permitted|access denied",
+    r"permission denial|permission denied|securityexception|not allowed|operation not permitted|access denied",
     re.IGNORECASE,
 )
 _ERROR_RE = re.compile(r"(?:^|\n)\s*(?:error|failure)\s*[:\[]", re.IGNORECASE)
@@ -223,6 +223,8 @@ def _reader(adb: Path, serial: str):
     def read(args: list[str]) -> tuple[bool, str]:
         try:
             return True, _run_checked(adb, serial, args)[: ent.MAX_READ_CHARS]
+        except UnicodeDecodeError:
+            return False, "malformed_value"
         except DevOptionsError as exc:
             return False, exc.kind
 
@@ -638,19 +640,23 @@ def profiles_report(
     _read_identity(adb, serial)  # an unreachable or unidentifiable device is an error, not an empty listing
     unread: list[dict[str, str]] = []
     transport = _transport(serial)
-    detection = dev_detect.detect_oem(
-        _reader(adb, serial), unread, transport=transport, emulator=serial.startswith("emulator-")
-    )
+    read = _reader(adb, serial)
+    detection = dev_detect.detect_oem(read, unread, transport=transport, emulator=serial.startswith("emulator-"))
     api, oem = detection["api_level"], detection["oem"]
+    build = dev_detect.detect_build(read, api, unread)
+    detection["build"] = build
     entries = []
     for profile in prof.PROFILES:
-        verdict = prof.evaluate(profile, api=api, oem=oem, transport=transport, package=package if profile.package != "none" else None)
+        verdict = prof.evaluate(
+            profile, api=api, oem=oem, transport=transport, preview=build["preview"],
+            package=package if profile.package != "none" else None,
+        )
         entries.append({**prof.registry_entry(profile), **verdict})
     return {
         "ok": True,
         "command": "dev-options profiles",
         "target_serial": serial,
-        "detection": {key: detection[key] for key in ("api_level", "oem", "transport", "emulator_hint", "samsung", "guidance")},
+        "detection": {key: detection[key] for key in ("api_level", "build", "oem", "transport", "emulator_hint", "samsung", "guidance")},
         "unread": unread,
         "profiles": entries,
         "note": "Eligibility comes from read-only facts; it does not prove the device honours a profile. No profile has been run on a device yet.",
@@ -874,7 +880,7 @@ def _rollback_apply(
 
 
 _LEGACY_API_MESSAGE = (
-    "Desktop testing settings require observed Android 10–17 / API 29–37; future OEM behavior is unverified."
+    f"Desktop testing settings require reported API 29–{prof.MAX_VERIFIED_API}. Android 18 beta is listed for planning only."
 )
 
 
@@ -1561,6 +1567,15 @@ def restore_snapshot(
 
 def _render_detection(detection: dict[str, Any]) -> list[str]:
     lines = [f"Detection (read-only): maker layer {detection['oem']}, API {detection['api_level']}, transport {detection['transport']}"]
+    build = detection.get("build") or {}
+    if build.get("sdk_full"):
+        lines.append(f"  Full SDK {build['sdk_full']}")
+    if build.get("preview"):
+        target = build["target_api"]
+        suffix = f", target API {target} (inferred)" if target is not None else ""
+        lines.append(f"  Preview build{suffix}. Behavior is unverified.")
+    for warning in build.get("warnings", []):
+        lines.append(f"  Warning: {warning}")
     if detection.get("manufacturer"):
         lines.append(f"  manufacturer {detection['manufacturer']}, brand {detection.get('brand')}")
     samsung = detection.get("samsung")
@@ -1616,6 +1631,11 @@ def _render_inspection(report: dict[str, Any]) -> str:
 def _render_profiles(report: dict[str, Any]) -> str:
     detection = report["detection"]
     lines = [f"Profiles for maker layer {detection['oem']}, API {detection['api_level']}, transport {detection['transport']} (read-only):"]
+    build = detection.get("build") or {}
+    if build.get("preview"):
+        lines.append(f"  Note: {prof.PREVIEW_WARNING}")
+    for warning in build.get("warnings", []):
+        lines.append(f"  Warning: {warning}")
     for item in report["profiles"]:
         low, high = item["min_api"], item["max_api"]
         span = "any API" if low is None else f"API {low}-{high}" if high else f"API {low}+"
@@ -1625,7 +1645,8 @@ def _render_profiles(report: dict[str, Any]) -> str:
         for reason in item["reasons"]:
             lines.append(f"      why not: {reason['text']}")
         for warning in item["warnings"]:
-            lines.append(f"      note: {warning}")
+            if warning != prof.PREVIEW_WARNING:
+                lines.append(f"      note: {warning}")
     lines.append(report["note"])
     return "\n".join(lines)
 

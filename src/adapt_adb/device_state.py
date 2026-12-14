@@ -14,7 +14,8 @@ from typing import Any
 
 import typer
 
-from adapt_adb.adb import get_search_locations, parse_devices_short, resolve_adb
+from adapt_adb import adb_proto
+from adapt_adb.adb import enrich_device_connections, get_search_locations, parse_devices_short, resolve_adb
 from adapt_adb.doctor import preflight_adb_server
 from adapt_adb.failure_report import (FailureContext, UNANSWERED_STATUSES, attach_failure, cause_failure_id, classify,
                                      current_command, emit_failure, emit_pointer, query_failure_id, tagged)
@@ -118,6 +119,8 @@ def scan(*, transport: str = "all") -> dict[str, Any]:
             if kind == "adb" and not any(line.startswith("List of devices attached") for line in result["value"].splitlines()):
                 raise tagged(DetectionError("ADB listing header was missing; device presence is unknown."), "detect.listing_malformed")
             devices = parse_devices_short(result["value"]) if kind == "adb" else parse_fastboot_devices(result["value"])
+            if kind == "adb" and devices:
+                devices = enrich_device_connections(devices, adb_proto.read_device_records(binary))
             reports[kind] = {"status": "observed", "devices": devices}
         except ValueError:
             reports[kind] = {"status": "malformed", "devices": []}

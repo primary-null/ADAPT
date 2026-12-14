@@ -15,11 +15,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from adapt_adb.android_support import MAX_VERIFIED_API
 from adapt_adb.dev_entries import COMMAND_BY_NAME, PROPERTY_BY_NAME, SETTING_BY_NAME
 
 OEM_LAYERS = ("pixel", "samsung", "other")
-MAX_VERIFIED_API = 37
 MIN_API = 29
+PREVIEW_WARNING = "Preview build. Eligibility uses the reported SDK level. Profile behavior is unverified."
 
 
 @dataclass(frozen=True)
@@ -255,6 +256,7 @@ def evaluate(
     transport: str,
     package: str | None = None,
     options: tuple[str, ...] = (),
+    preview: bool | None = None,
 ) -> dict[str, Any]:
     """Eligibility of one profile on one device, from facts already read.
 
@@ -288,6 +290,8 @@ def evaluate(
         caveat = dict(profile.oem_caveats).get(oem)
         if caveat:
             warnings.append(caveat)
+    if preview:
+        warnings.append(PREVIEW_WARNING)
     skipped = [
         {"entry": step.entry, "reason": why}
         for step in profile.steps

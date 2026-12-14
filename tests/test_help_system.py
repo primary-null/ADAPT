@@ -29,7 +29,14 @@ def test_how_to_and_unknown_topic_are_actionable_and_offline():
     runner = CliRunner()
     result = runner.invoke(app, ["help-me", "wireless"])
     assert result.exit_code == 0
+    assert "adapt pair --qr" in result.stdout
     assert "adapt pair IP:PAIR_PORT" in result.stdout and "adapt connect IP:CONNECT_PORT" in result.stdout
+    assert result.stdout.index("adapt pair --qr") < result.stdout.index("adapt pair IP:PAIR_PORT")
+    pair_result = runner.invoke(app, ["help-me", "pair"])
+    assert pair_result.exit_code == 0
+    assert "adapt pair --qr" in pair_result.stdout and "adapt pair IP:PAIR_PORT" in pair_result.stdout
+    assert pair_result.stdout.index("adapt pair --qr") < pair_result.stdout.index("adapt pair IP:PAIR_PORT")
+    assert len(help_mod.HOW_TO["wireless"]) == 3 and len(help_mod.HOW_TO["pair"]) == 3
     result = runner.invoke(app, ["help-me", "not-a-tool", "--json"])
     assert result.exit_code == 2 and result.stderr == ""
     assert json.loads(result.stdout)["error"] == "unknown_topic"

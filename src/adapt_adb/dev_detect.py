@@ -14,7 +14,9 @@ Samsung.
 from __future__ import annotations
 
 import re
-from typing import Callable
+from typing import Any, Callable
+
+from adapt_adb.android_support import classify_build
 
 Reader = Callable[[list[str]], tuple[bool, str]]
 
@@ -126,15 +128,21 @@ def _device_admin(text: str) -> dict[str, object]:
     }
 
 
-def detect_oem(read: Reader, unread: list[dict[str, str]], *, transport: str = "usb", emulator: bool = False) -> dict[str, object]:
-    """The maker layer and, for Samsung, the One UI block: the few reads gating and guidance need."""
-
+def _property_reader(read: Reader, unread: list[dict[str, str]]) -> Callable[[str], str | None]:
     def prop(name: str) -> str | None:
         ok, text = read(["shell", "getprop", name])
         if not ok:
             unread.append({"item": name, "status": text})
             return None
         return text.strip()
+
+    return prop
+
+
+def detect_oem(read: Reader, unread: list[dict[str, str]], *, transport: str = "usb", emulator: bool = False) -> dict[str, object]:
+    """The maker layer and, for Samsung, the One UI block: the few reads gating and guidance need."""
+
+    prop = _property_reader(read, unread)
 
     sdk_text = prop("ro.build.version.sdk")
     api = int(sdk_text) if sdk_text and re.fullmatch(r"[0-9]{1,3}", sdk_text) else None
@@ -163,18 +171,22 @@ def detect_oem(read: Reader, unread: list[dict[str, str]], *, transport: str = "
     return report
 
 
+def detect_build(read: Reader, api: int | None, unread: list[dict[str, str]]) -> dict[str, Any]:
+    """Reuse the SDK from detect_oem without adding reads to profile application."""
+    prop = _property_reader(read, unread)
+    return classify_build(
+        api, prop("ro.build.version.sdk_full"), prop("ro.build.version.codename"), prop("ro.build.version.preview_sdk")
+    )
+
+
 def detect(read: Reader, *, transport: str, emulator: bool = False) -> dict[str, object]:
     """Collect the detection block with read-only calls; every failed read is listed in ``unread``."""
     unread: list[dict[str, str]] = []
 
-    def prop(name: str) -> str | None:
-        ok, text = read(["shell", "getprop", name])
-        if not ok:
-            unread.append({"item": name, "status": text})
-            return None
-        return text.strip()
+    prop = _property_reader(read, unread)
 
     report = detect_oem(read, unread, transport=transport, emulator=emulator)
+    report["build"] = detect_build(read, report["api_level"], unread)
     oem = report["oem"]
     if oem == "pixel":
         report["pixel"] = {

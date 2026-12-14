@@ -285,6 +285,19 @@ def test_debugger_attach_selects_the_app_persistently_and_says_to_restore(dev, t
 # --- gates ----------------------------------------------------------------------------------------
 
 
+def test_preview_warning_never_changes_gate_or_adds_reads_to_apply(make, tmp_path):
+    profile = prof.PROFILE_BY_NAME["layout-debug"]
+    for api in (37, 38):
+        verdict = prof.evaluate(profile, api=api, oem="other", transport="usb", preview=True)
+        assert verdict["eligible"] is (api == 37)
+        assert "Preview build" in " ".join(verdict["warnings"])
+    device = make(sdk="37")
+    device.props.update({"ro.build.version.codename": "DEV", "ro.build.version.preview_sdk": "3801"})
+    assert apply("layout-debug", tmp_path)["ok"]
+    for key in ("sdk_full", "codename", "preview_sdk"):
+        assert ["shell", "getprop", "ro.build.version." + key] not in device.calls
+
+
 @pytest.mark.parametrize("sdk", ["28", "38", "unknown", ""])
 @pytest.mark.parametrize("profile", ["layout-debug", "lifecycle-stress", "battery-doze", "rtl-large-font", "accessibility-display"])
 def test_api_range_gate_refuses_before_any_write_or_snapshot(make, tmp_path, profile, sdk):

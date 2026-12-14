@@ -19,9 +19,10 @@ ADAPT/
 |   |                               everything, mcp, tips, help-me, explain, guide, console,
 |   |                               agent (primer)
 |   |-- adb.py                      adb discovery, Platform-Tools download/verify/extract
+|   |-- adb_proto.py                bounded reads of adb's structured device, server and mDNS status
 |   |-- doctor.py                   host checks, 5037 preflight, setup workflow, PATH edits
 |   |-- safety.py                   adb argv guard (kill-server, sudo, uninstall, shell, logcat)
-|   |-- android_support.py          Android 10-17 matrix and capability evaluation
+|   |-- android_support.py          Android 10-18 matrix, preview builds, capability evaluation
 |   |-- dev_options.py              13 inspected settings, 14 profiles, schema 2 snapshots, locks,
 |   |                               restore, detection and the profile listing
 |   |-- dev_entries.py              allowlisted settings, debug.* properties, command pairs, parsers
@@ -115,7 +116,7 @@ Human-only decoration (banner, `HOW TO` tips, the `adapting...` indicator) goes 
  [adapt setup]                                 [adapt tools install scrcpy]
      |                                                  |
      v                                                  v
- 5037 preflight -> healthy adb >= 34? --yes--> noop      pinned scrcpy v5.0.1 plan
+ 5037 preflight -> healthy adb >= 34? --yes--> noop      pinned scrcpy v5.1 plan
      | no                                                |
      v                                                  v
  dl.google.com (HTTPS only, allowlisted host)      github.com release asset (bounded
@@ -139,6 +140,7 @@ Human-only decoration (banner, `HOW TO` tips, the `adapting...` indicator) goes 
 
 ```text
    PC                                             Phone (Developer options > Wireless debugging)
+   adapt pair    --qr (Platform-Tools 37.0.3+, terminal) --> "Pair device with QR code"
    adapt pair    IP:PAIR_PORT  + 6-digit code --> "Pair device with pairing code" dialog
    (authorizes this PC's adb key; NOT a connection)        port A (changes each time)
 

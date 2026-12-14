@@ -72,6 +72,7 @@ also returns a `detection` block, read with allowlisted property reads:
 | `samsung.estimated_major` | Android API level | One UI major version estimated from the API level when the property is missing (also undocumented) |
 | `samsung.auto_blocker_applies` | One UI 6 or later | See [Samsung](#samsung-one-ui) |
 | `pixel.build_id`, `pixel.soc_model` | `ro.build.id`, `ro.soc.model` | Tells Pixel quarterly releases apart; they share an API level |
+| `build` | `ro.build.version.sdk_full`, `.codename`, `.preview_sdk` | Optional minor SDK and preview details. A preview target is [inferred](android-support.md#preview-builds-and-minor-sdk-versions) when the number is plausible |
 | `build_type` | `ro.build.type` | `user`, `userdebug` or `eng` |
 | `page_size` | `getconf PAGE_SIZE` | 4096 or 16384 |
 | `form_factor` | `ro.build.characteristics`, `pm list features` | Hints only: tablet, hinge sensor, freeform windows, secondary displays, picture-in-picture, TV, watch, automotive |
@@ -105,6 +106,12 @@ mechanisms and whether this phone is eligible, with the reason when it is not.
 Eligibility is computed from read-only facts (API level, maker layer, transport,
 the package you pass). The registry the listing reads (`dev_profiles.py`) is also
 what the MCP schema derives its profile enum from.
+
+The listing also returns `detection.build` and warns about preview builds.
+Profile eligibility uses the reported integer SDK. For example, an Android 18
+beta reporting API 37 follows API 37 rules even when the inferred target is 38.
+The Android 18 beta row is for planning only. Profiles capped at API 37 still
+refuse a reported API 38. Applying a profile performs no extra preview reads.
 
 | Profile | API | Package | Mechanisms | Needs after apply | Restore |
 |---|---|---|---|---|---|

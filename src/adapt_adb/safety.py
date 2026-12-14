@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapt_adb.adb import has_serial_flag, split_adb_prefix
+from adapt_adb.failure_report import tagged
 
 # Constant documenting arguments/subcommands that ADAPT forbids by default.
 FORBIDDEN_ADB_ARGS: tuple[str, ...] = (
@@ -448,6 +449,30 @@ def check_no_unbounded_logcat(args: Sequence[str]) -> None:
             )
 
 
+# Streaming adb client commands that never exit and would hang scripts or agents.
+_STREAMING_ADB_COMMANDS = frozenset({"track-devices", "track-app", "track-jdwp"})
+
+
+def check_no_streaming_adb_commands(args: Sequence[str]) -> None:
+    """Refuse streaming adb commands that never exit (`track-*`, `mdns track-services`)."""
+    _, command = _parsed_command(args)
+    if not command:
+        return
+    streaming: str | None = None
+    if command[0] in _STREAMING_ADB_COMMANDS:
+        streaming = command[0]
+    elif command[0] == "mdns" and len(command) >= 2 and command[1] == "track-services":
+        streaming = "mdns track-services"
+    if streaming is not None:
+        raise tagged(
+            ForbiddenArgv(
+                f"Forbidden streaming '{streaming}': this adb command never exits; "
+                "use a bounded snapshot such as 'adapt adb devices -l' or 'adapt adb mdns services'."
+            ),
+            "input.adb_args_refused",
+        )
+
+
 def validate_adb_args(
     args: Sequence[str],
     *,
@@ -463,6 +488,8 @@ def validate_adb_args(
       safety-checked: shell control syntax, indirection or command wrappers
     - interactive `shell` / `exec-out` / `exec-in` with no device command
     - `logcat` without `-d` and without `-t`
+    - streaming adb commands that never exit (`track-devices`, `track-app`,
+      `track-jdwp`, `mdns track-services`)
 
     Returns a copy of `args` as a `list[str]` when valid.
     """
@@ -475,6 +502,7 @@ def validate_adb_args(
     )
     check_no_interactive_shell(arg_list)
     check_no_unbounded_logcat(arg_list)
+    check_no_streaming_adb_commands(arg_list)
     return arg_list
 
 
@@ -520,6 +548,7 @@ RUNTIME_PERMISSIONS = frozenset(
         "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO",
         "READ_MEDIA_AUDIO", "READ_MEDIA_VISUAL_USER_SELECTED", "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN",
         "BLUETOOTH_ADVERTISE", "NEARBY_WIFI_DEVICES", "UWB_RANGING", "POST_NOTIFICATIONS",
+        "ACCESS_LOCAL_NETWORK",
     )
 ) | {"com.android.voicemail.permission.ADD_VOICEMAIL"}
 _HEALTH_PERMISSION_RE = re.compile(r"android\.permission\.health\.[A-Z][A-Z0-9_]{0,80}")
@@ -868,6 +897,7 @@ __all__ = [
     "check_no_sudo",
     "check_no_kill_server",
     "check_no_destructive_package_ops",
+    "check_no_streaming_adb_commands",
     "inspect_simple_shell",
     "remote_command_args",
     "AGENT_SHELL_SHAPES",

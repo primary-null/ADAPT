@@ -146,6 +146,36 @@ def test_detection_only_reads(make):
     assert device.writes() == [] and device.calls
 
 
+@pytest.mark.parametrize("command", ["inspect", "profiles"])
+def test_read_only_preview_detection_reuses_sdk_and_preserves_eligibility(make, command):
+    device = make(sdk="37", props={
+        "ro.build.version.sdk_full": "37.2", "ro.build.version.codename": "DEV",
+        "ro.build.version.preview_sdk": "3801",
+    })
+    result = runner.invoke(app, ["dev-options", command, "-s", SERIAL, "--json"])
+    assert result.exit_code == 0 and device.writes() == []
+    report = json.loads(result.stdout)
+    for key in ("sdk", "sdk_full", "codename", "preview_sdk"):
+        assert device.calls.count(["shell", "getprop", "ro.build.version." + key]) == 1
+    build = report["detection"]["build"]
+    assert build["preview"] is True and build["target_api"] == 38
+    assert build["target_api_basis"] == "inferred_from_preview_sdk"
+    if command == "profiles":
+        desktop = next(item for item in report["profiles"] if item["name"] == "desktop-testing")
+        assert desktop["eligible"] and "Preview build" in " ".join(desktop["warnings"])
+    text = runner.invoke(app, ["dev-options", command, "-s", SERIAL])
+    assert text.exit_code == 0 and text.stdout.count("Preview build") == 1
+
+
+def test_unread_preview_property_does_not_hide_other_evidence(make):
+    device = make(sdk="37", props={"ro.build.version.codename": "DEV"})
+    key = "ro.build.version.preview_sdk"
+    device.fail = lambda args: "Permission denied" if args[-1] == key else None
+    detection = dev_detect.detect(_detect(None), transport="usb")
+    assert detection["unread"] == [{"item": key, "status": "denied"}]
+    assert detection["build"]["preview"] is True and detection["build"]["target_api"] is None
+
+
 # --- inspect --------------------------------------------------------------------------------------
 
 

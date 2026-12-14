@@ -106,33 +106,40 @@ def _test_artifact_for_bytes(
 
 
 def test_pinned_release_matrix_and_hashes() -> None:
+    assert si.SCRCPY_VERSION == "5.1"
+    assert si.SCRCPY_RELEASE_TAG == "v5.1"
+    assert si.SCRCPY_RELEASED_AT == "2026-12-11T23:53:47Z"
+    assert si.SCRCPY_TAG_COMMIT == "3d624f8bab1295f3e8afc104296024128f62189a"
+    assert si.SCRCPY_LICENSE_URL == "https://github.com/Genymobile/scrcpy/blob/v5.1/LICENSE"
+    assert si.SCRCPY_RELEASE_URL == "https://github.com/Genymobile/scrcpy/releases/tag/v5.1"
+    assert si._SERVER_SHA256 == "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
     cases = {
         ("win32", "AMD64"): (
-            "scrcpy-win64-v5.0.1.zip",
-            "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
-            11_264_634,
+            "scrcpy-win64-v5.1.zip",
+            "c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
+            11_573_911,
         ),
         ("win32", "i686"): (
-            "scrcpy-win32-v5.0.1.zip",
-            "0cb65ebf1bce892fa4d1502d699af0c7a1a7f24d7febcb9ef72894e3f23fc2ad",
-            10_133_753,
+            "scrcpy-win32-v5.1.zip",
+            "cc2a110e7caa93f32aa2c9a0cc2d5e8158fabfb07e30e38a276f04839986b641",
+            10_444_872,
         ),
         ("win32", "ARM64"): (
-            "scrcpy-winarm64-v5.0.1.zip",
-            "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b",
-            9_825_739,
+            "scrcpy-winarm64-v5.1.zip",
+            "d8ef91552640f896fd79a8d09e0ed7b8dac7fc43263e26e4203b680c7a287ddc",
+            10_029_478,
         ),
         ("linux", "x86_64"): (
-            "scrcpy-linux-x86_64-v5.0.1.tar.gz",
-            "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e",
-            17_883_742,
+            "scrcpy-linux-x86_64-v5.1.tar.gz",
+            "2baf9aa7ce484f23fea9acde48dc9d339a271c04ba36df301a6741ffa96e769e",
+            18_210_935,
         ),
     }
     for host, expected in cases.items():
         artifact = si.detect_scrcpy_artifact(*host)
         assert (artifact.asset_name, artifact.sha256, artifact.size) == expected
         assert artifact.source_url.startswith(
-            "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/"
+            "https://github.com/Genymobile/scrcpy/releases/download/v5.1/"
         )
 
 
@@ -180,7 +187,7 @@ def test_plan_is_offline_and_reports_exact_target(tmp_path: Path) -> None:
     assert plan["status"] == "ready"
     assert plan["confirmation_required"] is True
     assert plan["asset"]["sha256"] == _artifact().sha256
-    assert Path(plan["target_dir"]).parts[-2:] == ("5.0.1", "scrcpy-win64-v5.0.1")
+    assert Path(plan["target_dir"]).parts[-2:] == ("5.1", "scrcpy-win64-v5.1")
     assert not (tmp_path / "managed").exists()
 
 
@@ -268,11 +275,12 @@ def test_existing_unmanaged_target_is_never_clobbered(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "http://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
-        "https://user:secret@github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
-        "https://github.com:444/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
-        "https://github.com/Genymobile/scrcpy/releases/latest/download/scrcpy-win64-v5.0.1.zip",
-        "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip?token=secret",
+        "http://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
+        "https://user:secret@github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
+        "https://github.com:444/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
+        "https://github.com/Genymobile/scrcpy/releases/latest/download/scrcpy-win64-v5.1.zip",
+        "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip?token=secret",
+        "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
         "https://example.invalid/asset.zip",
     ],
 )
@@ -508,3 +516,174 @@ def test_existing_binary_reuse_does_not_require_a_managed_host_asset():
     assert result["status"] == "reuse_existing"
     assert result["trusted"] is False
     assert result["writes"] is False and result["downloads"] is False
+
+
+
+def _seed_previous_managed_501(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
+    prev_release = si._PREVIOUS_RELEASES[0]
+    assert prev_release.version == "5.0.1"
+    prev_artifact = prev_release.artifacts[("windows", "x86_64")]
+    prev_dir = root / prev_release.version / prev_artifact.package_dir
+    prev_dir.mkdir(parents=True)
+
+    files_data = {
+        prev_artifact.executable_name: CLIENT_BYTES,
+        "scrcpy-server": SERVER_BYTES,
+        prev_artifact.license_name: LICENSE_TEXT,
+    }
+    file_records = []
+    for name, content in sorted(files_data.items()):
+        path = prev_dir / name
+        path.write_bytes(content)
+        file_records.append(
+            {
+                "path": name,
+                "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        )
+
+    receipt = {
+        "schema_version": si._RECEIPT_SCHEMA,
+        "tool": "scrcpy",
+        "version": prev_release.version,
+        "asset": {
+            "name": prev_artifact.asset_name,
+            "sha256": prev_artifact.sha256,
+            "bytes": prev_artifact.size,
+        },
+        "files": file_records,
+    }
+    (prev_dir / si._RECEIPT_NAME).write_text(json.dumps(receipt), encoding="utf-8")
+    monkeypatch.setattr(
+        si,
+        "_PREVIOUS_RELEASES",
+        (replace(prev_release, server_sha256=hashlib.sha256(SERVER_BYTES).hexdigest()),),
+    )
+    return prev_dir, prev_dir / prev_artifact.executable_name
+
+
+def test_previous_managed_501_remains_resolvable_and_reports_newer_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "managed"
+    prev_dir, prev_exe = _seed_previous_managed_501(root, monkeypatch)
+
+    resolved = si.resolve_scrcpy_binary(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert resolved == prev_exe
+
+    plan = si.plan_scrcpy(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert plan["status"] == "ready"
+    assert plan["version"] == "5.1"
+    assert plan["existing_managed_version"] == "5.0.1"
+    assert plan["existing_managed_binary_path"] == str(prev_exe)
+    assert plan["newer_pinned_version_available"] is True
+    assert "5.0.1" in plan["note"] and "5.1" in plan["note"]
+
+    dry_run = si.install_scrcpy(
+        dry_run=True,
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert dry_run["status"] == "dry_run"
+    assert dry_run["newer_pinned_version_available"] is True
+    assert dry_run["existing_managed_version"] == "5.0.1"
+    assert prev_exe.is_file()
+
+    # Installing 5.1 places it alongside 5.0.1 without deleting 5.0.1.
+    original = _artifact()
+    payload = _zip_payload(original)
+    artifact = _test_artifact_for_bytes(original, payload)
+    monkeypatch.setitem(si._ARTIFACTS, ("windows", "x86_64"), artifact)
+    monkeypatch.setattr(si, "_SERVER_SHA256", hashlib.sha256(SERVER_BYTES).hexdigest())
+
+    installed = si.install_scrcpy(
+        yes=True,
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+        open_asset=lambda _: (
+            FakeResponse(payload, artifact.source_url, content_length=len(payload)),
+            [],
+        ),
+    )
+    assert installed["status"] == "installed"
+    assert installed["version"] == "5.1"
+    assert prev_exe.is_file() and (prev_dir / si._RECEIPT_NAME).is_file()
+
+    resolved_after = si.resolve_scrcpy_binary(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert resolved_after == Path(installed["binary_path"])
+
+
+def test_tampered_previous_managed_501_is_not_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "managed"
+    _, prev_exe = _seed_previous_managed_501(root, monkeypatch)
+    prev_exe.write_bytes(b"tampered-501-client")
+
+    resolved = si.resolve_scrcpy_binary(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert resolved is None
+    plan = si.plan_scrcpy(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert plan["status"] == "ready"
+    assert "existing_managed_version" not in plan
+    assert "newer_pinned_version_available" not in plan
+
+
+def test_previous_managed_501_resolves_even_if_51_target_conflicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "managed"
+    _, prev_exe = _seed_previous_managed_501(root, monkeypatch)
+    conflict_dir = root / si.SCRCPY_VERSION / _artifact().package_dir
+    conflict_dir.mkdir(parents=True)
+    (conflict_dir / "foreign.txt").write_text("do-not-touch", encoding="utf-8")
+
+    plan = si.plan_scrcpy(
+        platform_name="win32",
+        machine="AMD64",
+        install_root=root,
+        which=lambda _: None,
+    )
+    assert plan["status"] == "conflict"
+    assert plan["existing_managed_version"] == "5.0.1"
+    assert plan["newer_pinned_version_available"] is True
+    assert (
+        si.resolve_scrcpy_binary(
+            platform_name="win32",
+            machine="AMD64",
+            install_root=root,
+            which=lambda _: None,
+        )
+        == prev_exe
+    )

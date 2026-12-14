@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import adapt_adb.adb as _adb_mod
+from adapt_adb import adb_proto
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
@@ -112,7 +113,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "list_devices",
-        "description": "List connected Android transports from `adb devices -l`.",
+        "description": "List Android devices with connection type, its source and USB speeds when reported by adb.",
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -245,7 +246,7 @@ TOOL_SCHEMAS.extend([
      "inputSchema": {"type": "object", "properties": {"device": _device_prop()}, "required": ["device"]}},
     {"name": "dex_displays", "description": "Read existing logical display IDs without creating a virtual display or launching mirrors.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop()}, "required": ["device"]}},
-    {"name": "android_versions", "description": "Read the offline Android 10-17 planning matrix; not a device certification.",
+    {"name": "android_versions", "description": "Read the offline Android 10-17 planning matrix, with Android 18 as a beta row; not a device certification.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "android_capabilities", "description": "Inspect version-dependent capabilities for one explicit transport without changing settings.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop()}, "required": ["device"]}},
@@ -597,42 +598,40 @@ def checked_stdout(proc: subprocess.CompletedProcess[Any], operation: str) -> st
     return proc.stdout or ""
 
 
-def list_connected_devices(adb_path: Path) -> list[dict[str, str]]:
-    """List connected transports via `adb devices -l` (or monkeypatched get_connected_devices)."""
+def list_connected_devices(adb_path: Path, *, read_connections: bool = False) -> list[dict[str, Any]]:
+    """Only list_devices opts into a stream snapshot. Target resolution uses the listings alone."""
+    records = None
+    long_output = ""
     if _adb_mod.get_connected_devices is not _ORIG_GET_CONNECTED_DEVICES:
-        raw_list = _adb_mod.get_connected_devices(adb_path)
-        normalized: list[dict[str, str]] = []
-        for item in raw_list:
-            serial = item.get("device") or item.get("serial") or ""
-            normalized.append(
-                {
-                    "device": serial,
-                    "state": item.get("state", "device"),
-                    "model": item.get("model", ""),
-                    "product": item.get("product", ""),
-                    "transport": item.get("transport", "usb"),
-                }
-            )
-        return normalized
+        identities = [
+            {
+                "serial": item.get("device") or item.get("serial") or "",
+                "state": item.get("state", "device"),
+                "model": item.get("model", ""),
+                "product": item.get("product", ""),
+            }
+            for item in _adb_mod.get_connected_devices(adb_path)
+        ]
+    else:
+        short_proc = run_adb(adb_path, ["devices"], timeout=10)
+        identities = _adb_mod.parse_devices_short(checked_stdout(short_proc, "device enumeration"))
+        long_proc = run_adb(adb_path, ["devices", "-l"], timeout=10)
+        long_output = checked_stdout(long_proc, "device metadata enumeration")
+        if read_connections and identities:
+            # Both run_adb calls above passed the shared-server preflight.
+            records = adb_proto.read_device_records(adb_path)
 
-    short_proc = run_adb(adb_path, ["devices"], timeout=10)
-    identities = _adb_mod.parse_devices_short(checked_stdout(short_proc, "device enumeration"))
-    long_proc = run_adb(adb_path, ["devices", "-l"], timeout=10)
-    long_output = checked_stdout(long_proc, "device metadata enumeration")
-    enriched = _adb_mod.enrich_devices_long(identities, long_output)
-    return [
-        {
-            "device": item["serial"],
-            "state": item["state"],
-            "model": item.get("model", ""),
-            "product": item.get("product", ""),
-            "transport": item.get("transport", "usb"),
-        }
-        for item in enriched
-    ]
+    devices = _adb_mod.enrich_device_connections(identities, records)
+    if long_output:
+        devices = _adb_mod.enrich_devices_long(devices, long_output)
+    for item in devices:
+        item["device"] = item.pop("serial")
+        item.setdefault("model", "")
+        item.setdefault("product", "")
+    return devices
 
 
-def _compact_device_list(devices: list[dict[str, str]]) -> list[dict[str, str]]:
+def _compact_device_list(devices: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [
         {
             "device": d["device"],
@@ -648,7 +647,7 @@ def resolve_target_device(
     requested_device: str | None = None,
     *,
     require_explicit: bool = False,
-) -> tuple[str | None, dict[str, Any] | None, list[dict[str, str]]]:
+) -> tuple[str | None, dict[str, Any] | None, list[dict[str, Any]]]:
     """Resolve target device serial according to MCP-V1 targeting rules.
 
     With `require_explicit=True` (tools that act on the phone) a call that names no device is
@@ -874,7 +873,7 @@ def tool_doctor() -> dict[str, Any]:
         if not unsafe_server:
             daemon = "ok"
 
-    devices: list[dict[str, str]] = []
+    devices: list[dict[str, Any]] = []
     if not unsafe_server and srv_exit_code != EXIT_UNSAFE_SHARED_SERVER and adb_path is not None:
         devices = list_connected_devices(adb_path)
 
@@ -950,7 +949,7 @@ def tool_list_devices() -> dict[str, Any]:
             "devices": [],
         }
     try:
-        devices = list_connected_devices(adb_path)
+        devices = list_connected_devices(adb_path, read_connections=True)
     except UnsafeAdbServerError as exc:
         return unsafe_server_error(exc)
     except (AdbProbeError, subprocess.TimeoutExpired, OSError, ValueError):
@@ -960,6 +959,20 @@ def tool_list_devices() -> dict[str, Any]:
             "devices": [],
         }
     return {"devices": devices}
+
+
+def _optional_version_property(adb_path: Path, serial: str, name: str, pattern: str) -> str | None:
+    """Keep a missing or failed optional getprop independent of the required probes."""
+    try:
+        proc = run_adb(adb_path, ["shell", "getprop", f"ro.build.version.{name}"], serial=serial, timeout=5)
+    except (UnsafeAdbServerError, SafetyError):
+        raise
+    except Exception:
+        return None
+    if proc.returncode != 0 or not isinstance(proc.stdout, str):
+        return None
+    value = proc.stdout.strip()
+    return value if len(value) <= 64 and re.fullmatch(pattern, value) else None
 
 
 def tool_device_info(device: str | None = None) -> dict[str, Any]:
@@ -1014,6 +1027,9 @@ def tool_device_info(device: str | None = None) -> dict[str, Any]:
     except ValueError:
         sdk = 0
     release = rel_prop.strip() or ""
+    sdk_full = _optional_version_property(adb_path, serial, "sdk_full", r"[0-9]+(?:\.[0-9]+)?")
+    codename = _optional_version_property(adb_path, serial, "codename", r"[A-Za-z0-9_]+")
+    preview = _optional_version_property(adb_path, serial, "preview_sdk", r"[0-9]+")
 
     # `wm` prints "Physical ..." and, when an override is active, "Override ...". The
     # override is what input coordinates are mapped against, so it wins.
@@ -1064,6 +1080,9 @@ def tool_device_info(device: str | None = None) -> dict[str, Any]:
         "device": serial,
         "model": model,
         "sdk": sdk,
+        "sdk_full": sdk_full,
+        "build_codename": codename,
+        "preview_sdk": int(preview) if preview is not None else None,
         "release": release,
         "screen": screen,
         "lock": lock,

@@ -176,7 +176,8 @@ Locate adb, inspect port 5037 safety, OS prerequisites, and device states.
 | `json_output` | `--json` | flag | no | off | Emit machine-checkable JSON diagnostic report on stdout. |
 | `fix` | `--fix` | flag | no | off | Print safe remediation commands only (never kills server, runs sudo, or wipes adbkey). |
 
-- Checks: `adb_path`, `adb_version` (>= 34.0.0), `adb_origin`, `path_config`, `adb_server_5037`, Windows PnP driver state or Linux udev/plugdev, `android_home`, `devices_state`.
+- Checks: `adb_path`, `adb_version` (>= 34.0.0), `adb_origin`, `path_config`, `adb_server_5037`, Windows PnP driver state or Linux udev/plugdev, `android_home`, `adb_server_status`, `devices_state`.
+- *(development tree)* `adb_version` warns, without failing, on Platform-Tools releases with a problem Google documents (36.0.1, 37.0.2, and 36.0.0 on Linux). `adb_server_status` is informational: it reports the running server's USB and mDNS backends and how many phones adb lists with wireless debugging (an entry can outlast the phone going to sleep), and it is skipped unless a verified server was already running.
 - *(development tree)* `host.os` is `windows`, `debian` (Debian family, from `/etc/os-release`), `linux` (other Linux, with distribution-neutral advice) or `macos` (reported as unsupported). The toolchain checks report the `adb` that ADAPT's commands use and say when it is not on `PATH`. A distribution-packaged `adb` at or above 34.0.0 is a `warn`. On Linux, every listener on port 5037 in `/proc/net/tcp` and `/proc/net/tcp6` is checked. On Windows, a driver problem only on USB devices not confirmed as Android is a `warn`. Running as root or in an elevated Administrator session prints a warning in human output. The udev advice names the installed path of the `51-android.rules` file that ships in the wheel. Details: [doctor](doctor.md).
 - Exit codes by precedence: **3** unsafe shared ADB server (not current-user-owned, root/system-owned, or version differs from the client), **1** missing/outdated toolchain, **2** device unauthorized/offline or missing USB permissions, **0** ok.
 - `--fix` prints remediation commands only; it never kills the server, runs sudo or deletes the adb key.
@@ -264,9 +265,9 @@ Takes the remaining arguments as the command to pass through (unknown options ar
 No parameters.
 
 - Everything after `adb` is passed through after safety validation. ADB global options accepted before the command: `-s`/`--serial`, `-d`, `-e`, `-t`, `-H`, `-P`, `-L`, `-a`, `--exit-on-write-error`. A `--` separator is optional.
-- Refused: `kill-server`, anything starting with `sudo`, `uninstall`, `shell pm clear|uninstall`, `shell cmd package clear|uninstall`, bare `shell` (interactive), `logcat` without `-d` or `-t`. There is no confirmation flag: use direct adb for deliberate destructive operations. Device commands sent with `shell`, `exec-out` or `exec-in` must be one plain command: shell operators, nested interpreters other than `sh -c`, and opaque command wrappers such as `env`, `xargs` or `find -exec` are refused, while `run-as`, `timeout N` and `su` are allowed and the command inside them is checked the same way.
+- Refused: `kill-server`, anything starting with `sudo`, `uninstall`, `shell pm clear|uninstall`, `shell cmd package clear|uninstall`, bare `shell` (interactive), `logcat` without `-d` or `-t`, and adb's own never-ending commands (`track-devices`, `track-app`, `track-jdwp`, `mdns track-services`). There is no confirmation flag: use direct adb for deliberate destructive operations. Device commands sent with `shell`, `exec-out` or `exec-in` must be one plain command: shell operators, nested interpreters other than `sh -c`, and opaque command wrappers such as `env`, `xargs` or `find -exec` are refused, while `run-as`, `timeout N` and `su` are allowed and the command inside them is checked the same way.
 - Shell payloads containing unquoted `; | & < > $` backtick or newlines, shell indirection (`sh`, `bash`, `eval`, `source`), or more than two nested `sh -c` are rejected because their effect cannot be inspected. Shell commands time out after 60 seconds.
-- Target selection for device commands: explicit `-s`/`--serial` (or `ANDROID_SERIAL`) must name a device in state `device`; with no selector exactly one ready device is required and is pinned with `-s`. Host-only commands (`version`, `help`, `start-server`, `devices`, `connect`, `disconnect`, `pair`, `mdns`) skip device selection.
+- Target selection for device commands: explicit `-s`/`--serial` (or `ANDROID_SERIAL`) must name a device in state `device`; with no selector exactly one ready device is required and is pinned with `-s`. Host-only commands (`version`, `help`, `start-server`, `devices`, `connect`, `disconnect`, `pair`, `mdns`, `server-status`, `host-features`) skip device selection.
 - Exit 1 on refusal/target errors, 3 if the shared-server preflight refuses (including a non-default server endpoint), otherwise adb's exit code.
 
 ```text
@@ -283,13 +284,16 @@ Pair with an Android device over Wi-Fi (official adb pair).
 
 | Parameter | Flags | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `endpoint` | `ENDPOINT` (argument) | text | yes |  | ip:pairing-port from Developer options -> Wireless debugging -> Pair with pairing code. |
+| `endpoint` | `ENDPOINT` (argument) | text | unless `--qr` |  | ip:pairing-port from Developer options -> Wireless debugging -> Pair with pairing code. |
 | `code` | `CODE` (argument) | text | no |  | Pairing code. If omitted in a terminal ADAPT prompts without echo. A code given here is visible in process listings. |
+| `qr` | `--qr` | flag | no | off | Pair by scanning a one-time QR code shown in this terminal. Needs Platform-Tools 37.0.3 or newer. |
 
 - Android 11+ only. The pairing endpoint (`IP:PAIR_PORT`) and the connection endpoint are different ports and both change.
 - ADAPT passes the code to adb on stdin, 30 second timeout, and treats the result as success only when adb prints `Successfully paired to`.
+- `--qr` runs adb's own `adb pair --qr` in an interactive terminal, for at most 180 seconds. The QR code holds a one-time pairing secret, so ADAPT neither captures nor stores it, and refuses scripts and redirected output. Because the output is not captured, ADAPT reports only that adb finished: confirm with `adapt devices`. It cannot be combined with an endpoint or code. Offline-tested; no phone has been paired this way through ADAPT yet.
 
 ```text
+adapt pair --qr
 adapt pair 192.0.2.10:PAIR_PORT
 ```
 
@@ -525,7 +529,7 @@ Reuse an existing scrcpy or install the verified pinned release after confirmati
 | `dry_run` | `--dry-run` | flag | no | off | Preview only; no download, writes, or confirmation. |
 | `json_output` | `--json` | flag | no | off | Emit JSON; a new installation requires --yes. |
 
-- Pinned scrcpy v5.0.1 with per-archive SHA-256 checks, bounded download size, redirect and archive-member limits, and an install receipt. Managed assets exist for Windows x86-64/x86/ARM64 and Linux x86-64; other hosts need upstream review.
+- Pinned scrcpy v5.1 with per-archive SHA-256 checks, bounded download size, redirect and archive-member limits, and an install receipt. Managed assets exist for Windows x86-64/x86/ARM64 and Linux x86-64; other hosts need upstream review.
 - Reuses an existing compatible scrcpy rather than replacing it. Exit 2 when refused (unsupported tool/host, JSON without `--yes`, conflict), 1 on failure.
 
 ```text
@@ -535,7 +539,7 @@ adapt tools install scrcpy --yes
 
 ## `adapt android`
 
-Android 10-17 planning matrix and per-device capability eligibility. 2 commands.
+Android 10-17 planning matrix (plus an Android 18 beta row) and per-device capability eligibility, including preview builds. 2 commands.
 
 ### `adapt android capabilities`
 

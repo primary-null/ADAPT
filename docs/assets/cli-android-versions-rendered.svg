@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 418" width="1080" height="418" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1035 440" width="1035" height="440" role="img" aria-labelledby="t d">
 <title id="t">Rendered capture: adapt --no-banner --no-tips android versions</title>
 <desc id="d">Rendered capture of the actual stdout of an offline ADAPT CLI command. Text is the real output; the drawing is not a terminal screenshot.</desc>
-<rect width="1080" height="418" fill="#0b110e"/>
-<rect width="1080" height="40" fill="#121b16"/>
+<rect width="1035" height="440" fill="#0b110e"/>
+<rect width="1035" height="40" fill="#121b16"/>
 <text x="18" y="25.0" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="14" fill="#c9d4ce">$ adapt --no-banner --no-tips android versions</text>
-<rect x="912" y="8.0" width="150" height="24" rx="12" fill="#1c8c4e"/>
-<text x="987" y="24.0" text-anchor="middle" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="11" font-weight="700" fill="#ffffff">ACTUAL CLI OUTPUT</text>
-<text xml:space="preserve" x="18" y="73" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce">ADAPT Android planning baseline (checked 2026-11-12)</text>
+<rect x="867" y="8.0" width="150" height="24" rx="12" fill="#1c8c4e"/>
+<text x="942" y="24.0" text-anchor="middle" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="11" font-weight="700" fill="#ffffff">ACTUAL CLI OUTPUT</text>
+<text xml:space="preserve" x="18" y="73" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce">ADAPT Android planning baseline (checked 2026-12-13)</text>
 <text xml:space="preserve" x="18" y="95" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce">API  Android  Codename             Release status</text>
 <text xml:space="preserve" x="18" y="117" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 29  10       Q                    released</text>
 <text xml:space="preserve" x="18" y="139" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 30  11       R                    released</text>
@@ -17,9 +17,10 @@
 <text xml:space="preserve" x="18" y="249" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 35  15       VANILLA_ICE_CREAM    released</text>
 <text xml:space="preserve" x="18" y="271" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 36  16       BAKLAVA              released</text>
 <text xml:space="preserve" x="18" y="293" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 37  17       CINNAMON_BUN         released</text>
-<text xml:space="preserve" x="18" y="315" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce">The matrix maps released platform versions to API levels; it does not certify ADAPT on every version or OEM build.</text>
-<rect y="340" width="1080" height="78" fill="#121b16"/>
-<text x="18" y="358" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">RENDERED CAPTURE: the real stdout above, drawn by scripts/build_showcase.py.</text>
-<text x="18" y="378" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">It is not a Windows Terminal (or any terminal) screenshot.</text>
-<text x="18" y="398" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">command: adapt --no-banner --no-tips android versions   exit: 0   stdout sha256: 9c0d07d3e7a1e04f...</text>
+<text xml:space="preserve" x="18" y="315" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce"> 38  18       DEV                  beta</text>
+<text xml:space="preserve" x="18" y="337" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="15" fill="#c9d4ce">The matrix includes Android 18 beta for planning only. It does not certify ADAPT on any version or OEM build.</text>
+<rect y="362" width="1035" height="78" fill="#121b16"/>
+<text x="18" y="380" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">RENDERED CAPTURE: the real stdout above, drawn by scripts/build_showcase.py.</text>
+<text x="18" y="400" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">It is not a Windows Terminal (or any terminal) screenshot.</text>
+<text x="18" y="420" font-family="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#7f8c85">command: adapt --no-banner --no-tips android versions   exit: 0   stdout sha256: 09c1ba0cdfaa7cf7...</text>
 </svg>

@@ -43,10 +43,10 @@
   "exit_code": 0,
   "stdout": {
     "file": "docs/assets/cli-android-versions.txt",
-    "sha256": "9c0d07d3e7a1e04fbf27df826865336f70c98eaadf462bf62e4a81b530b58470",
-    "bytes": 614,
-    "lines": 12,
-    "raw_sha256": "6f3f63d80b6e0dd299b72ce1acdc61612ce2b4b66bb5591dbde7037b47e8e970",
+    "sha256": "09c1ba0cdfaa7cf7873c70b4c4215c6875123a2df8712b5622b390e7948bad05",
+    "bytes": 649,
+    "lines": 13,
+    "raw_sha256": "22627320419088bc6945443da4cd488771de4e2578a046c8370e2677b00c850d",
     "normalization": "CRLF converted to LF; no other change"
   },
   "stderr": {
@@ -55,15 +55,15 @@
   },
   "source": {
     "tree": "src/adapt_adb/**/*.py",
-    "tree_sha256": "1f0cf2c9cb1c0454ca1002e156f45dd090e52ba71ccb1c80bec20fc47c4749ff",
+    "tree_sha256": "a27a0646d22eeac038a9c006cb470898ec37d8a882a7a7b413767364a060016b",
     "key_files": [
       {
         "path": "src/adapt_adb/android_support.py",
-        "sha256": "b728bfc029981775b9b4bc81c21f9d576bacabd62b1ef80465e0b42ea355aa40"
+        "sha256": "9260b9114f8b7ef410b29fccee789202dd37282e3be0d413e0d3c5c49bda27a6"
       },
       {
         "path": "src/adapt_adb/cli.py",
-        "sha256": "792a674de0193fb054ef99bf29b68b2759900389f72e8c35d36bf40d97f74c6f"
+        "sha256": "d4cb6bf7dbf1349b462547f9350640e2aead534f281442510fd29f2766fdbbc7"
       },
       {
         "path": "src/adapt_adb/__main__.py",
@@ -71,7 +71,7 @@
       },
       {
         "path": "pyproject.toml",
-        "sha256": "4f19520652f856c931cd4727fdaa7833aaccabe80ae22ab819feb1495a729b17"
+        "sha256": "8442dc9b4737fed4234ad5f2b1e7c527792ef745f2e7cdf840f8ce3431024ca7"
       }
     ]
   },
@@ -82,7 +82,7 @@
       "docs/assets/cli-android-versions-rendered.svg"
     ]
   },
-  "python": "3.13",
+  "python": "3.11",
   "generator": "scripts/build_showcase.py",
   "notes": [
     "Output was not edited; the .txt is exactly this stdout with LF line endings.",

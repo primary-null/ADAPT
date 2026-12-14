@@ -49,7 +49,9 @@ from adapt_adb.doctor import (
     UDEV_RULES_TARGET,
     _is_stdout_tty,
     _is_windows_admin,
+    _query_adb_version_raw,
     build_next_actions,
+    parse_platform_tools_version,
     privilege_warning,
     render_doctor_human,
     run_doctor_checks,
@@ -186,7 +188,7 @@ _FALLBACK_GUIDE: dict[str, str] = {
         "on-device GenAI -> ML Kit GenAI / Gemini Nano via AICore; custom models -> "
         "LiteRT (Play Services, GPU/NPU delegates). NNAPI is deprecated. Profile with Perfetto / dumpsys."
     ),
-    "wireless": "pair then connect; two ports; same Wi-Fi; platform-tools >= 34.",
+    "wireless": "pair (--qr on 37.0.3+, or pairing code) then connect; two ports; same Wi-Fi; platform-tools >= 34.",
 }
 
 FINITE_ADB_COMMANDS: frozenset[str] = frozenset(
@@ -325,6 +327,92 @@ def run_pair_command(
         return 0
     emit_failure("wireless.pair_failed", _ctx("pair", adb_symptom=failure_report.adb_symptom(result.stdout, result.stderr)))
     return result.returncode or 1
+
+
+_MIN_QR_PAIR_VERSION: tuple[int, int, int] = (37, 0, 3)
+_QR_PAIR_TIMEOUT_SECONDS = 180
+
+
+def _terminate_child(proc: subprocess.Popen[Any]) -> None:
+    """End a spawned child process cleanly without touching any other process."""
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+def run_pair_qr_command(adb_path: Path) -> int:
+    """Run guarded interactive `adb pair --qr` without capturing its secret QR output."""
+    if not _is_interactive_session():
+        sys.stderr.write("Error: QR pairing requires an interactive terminal (stdin and stdout must be TTYs).\n")
+        emit_failure("wireless.qr_no_terminal", _ctx("pair"))
+        return 1
+
+    raw_version = _query_adb_version_raw(adb_path)
+    parsed_version = parse_platform_tools_version(raw_version)
+    version_tuple = parsed_version.get("version_tuple")
+    if version_tuple is None or version_tuple < _MIN_QR_PAIR_VERSION:
+        detected = parsed_version.get("platform_tools_version") or "unknown"
+        sys.stderr.write(
+            f"Error: QR pairing requires Android Platform-Tools 37.0.3 or newer (detected: {detected}).\n"
+        )
+        emit_failure("wireless.qr_unsupported", _ctx("pair"))
+        return 1
+
+    try:
+        preflight_adb_server(adb_path, ["pair", "--qr"])
+    except UnsafeAdbServerError as exc:
+        sys.stderr.write("Error: ADB server preflight failed.\n")
+        emit_failure(failure_report.classify(exc), _ctx("pair", adb_server_option_set=False))
+        return 3
+
+    sys.stderr.write(
+        "On the phone, open Developer options > Wireless debugging > Pair device with QR code. "
+        "The QR code shown below is a one-time pairing secret; press Ctrl+C to cancel.\n"
+    )
+    sys.stderr.flush()
+
+    try:
+        proc = subprocess.Popen(
+            [str(adb_path), "pair", "--qr"],
+            shell=False,
+        )
+    except OSError:
+        sys.stderr.write("Error: Could not execute ADB pairing.\n")
+        emit_failure("adb.exec_failed", _ctx("pair"))
+        return 1
+
+    try:
+        rc = proc.wait(timeout=_QR_PAIR_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        _terminate_child(proc)
+        sys.stderr.write("Error: ADB QR pairing timed out.\n")
+        emit_failure("wireless.qr_failed", _ctx("pair"))
+        return 1
+    except KeyboardInterrupt:
+        _terminate_child(proc)
+        sys.stderr.write("Pairing cancelled.\n")
+        return 130
+
+    if rc != 0:
+        emit_failure("wireless.qr_failed", _ctx("pair"))
+        return rc or 1
+
+    sys.stderr.write(
+        "adb pair --qr finished. Run 'adapt devices' to confirm the connection.\n"
+    )
+    sys.stderr.flush()
+    return 0
 
 
 def _pair_with_code_prompt(adb_path: Path, endpoint: str, code: str | None) -> int:
@@ -1097,9 +1185,11 @@ def adb(ctx: typer.Context) -> None:
         # Never place a pairing code in adb's argv (visible in process listings):
         # use the protected `adapt pair` path, which sends the code on stdin.
         operands = parsed.command[1:]
-        if parsed.prefix or not 1 <= len(operands) <= 2:
+        if not parsed.prefix and operands == ["--qr"]:
+            raise typer.Exit(code=run_pair_qr_command(adb_path))
+        if parsed.prefix or "--qr" in operands or not 1 <= len(operands) <= 2:
             typer.secho(
-                "Error: use 'adapt adb pair ENDPOINT [CODE]' with no other ADB options or operands.",
+                "Error: use 'adapt adb pair --qr' or 'adapt adb pair ENDPOINT [CODE]' with no other ADB options or operands.",
                 fg=typer.colors.RED,
                 err=True,
             )
@@ -1216,16 +1306,33 @@ def _emit_no_ready_device(devices_list: list[dict[str, str]]) -> None:
 
 @app.command()
 def pair(
-    endpoint: str = typer.Argument(
-        ...,
+    endpoint: str | None = typer.Argument(
+        None,
         help="ip:pairing-port from Developer options -> Wireless debugging -> Pair with pairing code.",
     ),
     code: str | None = typer.Argument(
         None,
         help="Pairing code from Wireless debugging.",
     ),
+    qr: bool = typer.Option(
+        False,
+        "--qr",
+        help="Pair by scanning a one-time QR code printed in this terminal (requires Platform-Tools >= 37.0.3).",
+    ),
 ) -> None:
     """Pair with an Android device over Wi-Fi (official adb pair)."""
+    if qr and (endpoint is not None or code is not None):
+        typer.secho(
+            "Error: --qr cannot be combined with an endpoint or pairing code. Use 'adapt pair --qr' or 'adapt pair ENDPOINT [CODE]'.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    if not qr and endpoint is None:
+        sys.stderr.write("Error: pairing requires a valid host:port endpoint.\n")
+        emit_failure("wireless.endpoint_invalid", _ctx("pair"))
+        raise typer.Exit(code=1)
+
     adb_path = resolve_adb()
     if adb_path is None:
         typer.secho("Error: adb binary not found.", fg=typer.colors.RED, err=True)
@@ -1233,6 +1340,10 @@ def pair(
         emit_failure("adb.not_found", _ctx("pair", adb_resolved=False))
         raise typer.Exit(code=1)
 
+    if qr:
+        raise typer.Exit(code=run_pair_qr_command(adb_path))
+
+    assert endpoint is not None
     rc = _pair_with_code_prompt(adb_path, endpoint, code)
     raise typer.Exit(code=rc)
 

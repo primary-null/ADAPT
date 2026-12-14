@@ -12,6 +12,7 @@ import typer
 
 from adapt_adb import dev_options
 from adapt_adb.adb import resolve_adb
+from adapt_adb.android_support import MAX_VERIFIED_API
 from adapt_adb.device_state import DetectionError, probe, validate_target
 from adapt_adb.dex import DexError, parse_logical_displays, resolve_scrcpy
 from adapt_adb.doctor import preflight_adb_server
@@ -47,7 +48,7 @@ def inspect_device(serial: str) -> dict[str, Any]:
     flags = set((features["value"] or "").splitlines()) if features["status"] == "observed" else set()
     return {"schema_version": 1, "serial": serial, "api": api,
             "status": "observed" if api is not None else "partial",
-            "virtual_display_eligibility": "version_eligible_oem_unverified" if api is not None and 29 <= api <= 37 else "below_minimum" if api is not None and api < 29 else "unknown",
+            "virtual_display_eligibility": "version_eligible_oem_unverified" if api is not None and 29 <= api <= MAX_VERIFIED_API else "below_minimum" if api is not None and api < 29 else "unknown",
             "desktop_shell": "not_verified", "samsung_dex": "not_inferred",
             "advertised_features": {key: "advertised" if "feature:" + key in flags else "not_advertised" if features["status"] == "observed" else "unknown" for key in ("android.software.freeform_window_management", "android.software.activities_on_secondary_displays")},
             "settings": settings, "displays": parse_logical_displays(displays["value"]) if displays["status"] == "observed" else {"status": displays["status"], "items": []},
@@ -76,9 +77,9 @@ def start(serial: str, app: str, *, yes: bool = False, size: str = "1920x1080", 
         raise tagged(DetectionError("Starting the app/display requires explicit --yes. Review desktop plan first."), "desktop.confirmation_required")
     adb = _adb(serial)
     sdk = probe([str(adb), "-s", serial, "shell", "getprop", "ro.build.version.sdk"])
-    if sdk["status"] != "observed" or not re.fullmatch(r"[0-9]{1,3}", sdk["value"]) or not 29 <= int(sdk["value"]) <= 37:
+    if sdk["status"] != "observed" or not re.fullmatch(r"[0-9]{1,3}", sdk["value"]) or not 29 <= int(sdk["value"]) <= MAX_VERIFIED_API:
         api_seen = sdk["status"] == "observed" and re.fullmatch(r"[0-9]{1,3}", sdk["value"])
-        raise tagged(DetectionError("An observed Android 10–17 / API 29–37 target is required for this test workflow."),
+        raise tagged(DetectionError(f"This test requires reported API 29–{MAX_VERIFIED_API}. Android 18 beta is listed for planning only."),
                      "desktop.api_unsupported" if api_seen else query_failure_id(sdk["status"], "desktop.inspect_partial"))
     client = resolve_scrcpy()
     version = probe([str(client), "--version"])

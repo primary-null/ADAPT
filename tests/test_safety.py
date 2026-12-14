@@ -9,6 +9,7 @@ from adapt_adb.safety import (
     SafetyError,
     check_no_destructive_package_ops,
     check_no_kill_server,
+    check_no_streaming_adb_commands,
     check_no_sudo,
     is_version_mismatch_stderr,
     never_kill_server,
@@ -139,6 +140,65 @@ def test_forbid_unbounded_logcat():
     assert validate_adb_args(["logcat", "-t", "50"]) == ["logcat", "-t", "50"]
     assert validate_adb_args(["logcat", "-t50"]) == ["logcat", "-t50"]
     assert validate_adb_args(["shell", "logcat", "-d"]) == ["shell", "logcat", "-d"]
+
+
+@pytest.mark.parametrize(
+    "argv,expected_name",
+    [
+        (["track-devices"], "track-devices"),
+        (["track-devices", "--proto-text"], "track-devices"),
+        (["-s", "SERIAL", "track-devices"], "track-devices"),
+        (["-s", "SERIAL", "track-devices", "-l"], "track-devices"),
+        (["track-app"], "track-app"),
+        (["-s", "SERIAL", "track-app"], "track-app"),
+        (["track-jdwp"], "track-jdwp"),
+        (["-s", "SERIAL", "track-jdwp"], "track-jdwp"),
+        (["mdns", "track-services"], "mdns track-services"),
+        (["mdns", "track-services", "--proto-text"], "mdns track-services"),
+        (["-s", "SERIAL", "mdns", "track-services"], "mdns track-services"),
+    ],
+)
+def test_forbid_streaming_adb_commands(argv, expected_name):
+    """Streaming adb commands that never exit are refused with bounded alternatives."""
+    with pytest.raises(ForbiddenArgv) as exc_info:
+        validate_adb_args(argv)
+    msg = str(exc_info.value)
+    assert expected_name in msg
+    assert "never exits" in msg
+    assert "adapt adb devices -l" in msg
+    assert "adapt adb mdns services" in msg
+    assert getattr(exc_info.value, "failure_id", None) == "input.adb_args_refused"
+    with pytest.raises(ForbiddenArgv):
+        check_no_streaming_adb_commands(argv)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["mdns", "check"],
+        ["-s", "SERIAL", "mdns", "check"],
+        ["mdns", "services"],
+        ["-s", "SERIAL", "mdns", "services"],
+        ["jdwp"],
+        ["-s", "SERIAL", "jdwp"],
+        ["devices"],
+        ["devices", "-l"],
+        ["-s", "SERIAL", "devices", "-l"],
+        ["server-status"],
+        ["-s", "SERIAL", "server-status"],
+        ["host-features"],
+        ["-s", "SERIAL", "host-features"],
+        ["shell", "echo", "track-devices"],
+        ["-s", "SERIAL", "shell", "echo", "track-devices"],
+        ["shell", "ls", "track-app"],
+        ["push", "track-devices", "/sdcard/track-devices"],
+        ["-s", "SERIAL", "push", "track-devices", "/sdcard/track-devices"],
+        ["pull", "/sdcard/track-jdwp", "track-app"],
+    ],
+)
+def test_non_streaming_and_non_command_position_track_args_allowed(argv):
+    """Bounded adb commands and non-command occurrences of track-* remain allowed."""
+    assert validate_adb_args(argv) == argv
 
 
 def test_safe_adb_args_allowed():

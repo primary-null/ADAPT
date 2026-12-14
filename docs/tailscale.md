@@ -108,7 +108,7 @@ fall back to it after TLS failure. A legacy listener can also be reachable on
 the phone's other interfaces. Use the existing authorized USB workflow to
 decide whether to enable it, or choose an SSH USB worker instead.
 
-The Android 10-17 capability matrix describes version eligibility, not proof
+The Android 10-18 capability matrix describes version eligibility, not proof
 on every Samsung/OEM build. This mode verifies observed service behavior.
 
 ## Remote USB worker

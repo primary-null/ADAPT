@@ -28,6 +28,8 @@ from adapt_adb.doctor import (
 
 V35 = "Android Debug Bridge version 1.0.41\nVersion 35.0.2-12147458\n"
 V36 = "Android Debug Bridge version 1.0.41\nVersion 36.0.0-13206524\n"
+V36_0_1 = "Android Debug Bridge version 1.0.41\nVersion 36.0.1-13999999\n"
+V37_0_2 = "Android Debug Bridge version 1.0.41\nVersion 37.0.2-15000000\n"
 V33 = "Android Debug Bridge version 1.0.41\nVersion 33.0.3-8952118\n"
 V29_DEBIAN = "Android Debug Bridge version 1.0.41\nVersion 29.0.6-debian\n"
 V35_DISTRO = "Android Debug Bridge version 1.0.41\nVersion 35.0.2-debian\n"
@@ -190,6 +192,12 @@ SCENARIOS: dict[str, tuple] = {
                           "adb_origin": ("fail", "adb.origin_untrusted", INSTALL_OFFICIAL),
                           "path_config": ("fail", "adb.path_first_outdated",
                                           "Prepend user-scope Google platform-tools to PATH via `adapt setup`.")}),
+    "release_known_issue_36_0_1": (lambda: win_env(version_outputs={WIN_ADB: V36_0_1}),
+                                   {"adb_version": ("warn", "adb.release_known_issue", None)}),
+    "release_known_issue_37_0_2": (lambda: win_env(version_outputs={WIN_ADB: V37_0_2}),
+                                   {"adb_version": ("warn", "adb.release_known_issue", None)}),
+    "release_known_issue_36_0_0_linux": (lambda: linux_env(version_outputs={LNX_ADB: V36}),
+                                         {"adb_version": ("warn", "adb.release_known_issue", None)}),
     "distro_adb_meets_minimum": (lambda: linux_env(which_adb=DISTRO_ADB, path_executables=[DISTRO_ADB],
                                                    existing_paths={DISTRO_ADB}, version_outputs={DISTRO_ADB: V35_DISTRO}),
                                  {"adb_origin": ("warn", "adb.origin_distribution", FORCE)}),

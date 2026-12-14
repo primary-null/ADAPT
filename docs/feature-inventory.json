@@ -57,7 +57,7 @@
       "capability": "Toolchain detection, port 5037 shared-daemon safety check, USB driver/udev permission checks, and interactive Next action menu.",
       "maturity": "Live / partial",
       "evidence": "Windows 11 host observations on pre-release builds, and doctor --json with 0.1.1 on a Windows 11 host on 2026-11-14; offline diagnostics in tests/test_doctor.py. The Linux path is offline-tested only, and the development tree's doctor changes are offline-tested only.",
-      "boundary": "Device Manager opens for manual driver work on Windows; does not install OEM drivers automatically. On Linux provides udev commands. 0.1.1 treats every Linux host as Debian and reads the udev rules file from a source checkout only. Development tree: Debian-family, other Linux and macOS (unsupported) are told apart, the rules file ships in the wheel, a distribution-packaged adb at or above 34.0.0 is a warning, and running as root or Administrator prints a warning.",
+      "boundary": "Device Manager opens for manual driver work on Windows; does not install OEM drivers automatically. On Linux provides udev commands. 0.1.1 treats every Linux host as Debian and reads the udev rules file from a source checkout only. Development tree: Debian-family, other Linux and macOS (unsupported) are told apart, the rules file ships in the wheel, a distribution-packaged adb at or above 34.0.0 is a warning, running as root or Administrator prints a warning, Platform-Tools releases with a documented problem are a warning, and an informational check describes an adb server that is already running.",
       "mapped_cli_commands": [
         "adapt doctor"
       ],
@@ -160,7 +160,7 @@
       "id": "07",
       "area": "Confirmed scrcpy installation",
       "entry": "adapt tools install scrcpy",
-      "capability": "Pinned acquisition of scrcpy v5.0.1, SHA-256 archive validation, zip-slip / tar-bomb protections, and install receipt tracking.",
+      "capability": "Pinned acquisition of scrcpy v5.1, SHA-256 archive validation, zip-slip / tar-bomb protections, and install receipt tracking.",
       "maturity": "Offline-tested",
       "evidence": "Unit and integration testing of archive extraction and hash verification in tests/test_scrcpy_install.py.",
       "boundary": "Archive extraction and hash verification are tested offline against fixtures; no download of the real upstream archive is recorded, and native Debian validation is outstanding (docs/scrcpy.md).",
@@ -195,7 +195,7 @@
       "id": "09",
       "area": "Android capability matrix",
       "entry": "adapt android versions/capabilities",
-      "capability": "Mapping 9 API baselines (API 29-37, Android 10-17 including 12L) to supported features (USB, wireless pairing, Wi-Fi 2.0, legacy TCP, DeX).",
+      "capability": "Mapping 10 API rows (API 29-37, Android 10-17 including 12L, plus the API 38 Android 18 beta for planning only) to supported features (USB, wireless pairing, Wi-Fi 2.0, legacy TCP, DeX).",
       "maturity": "Live / partial",
       "evidence": "Physical phone verification on the Android 13 (API 33) and Android 17 (API 37) phones on pre-release builds; android capabilities with 0.1.1 on an API 33 phone, an API 37 phone and an API 36 tablet on 2026-11-14; remaining API levels covered by offline matrix fixtures.",
       "boundary": "API level reports OS eligibility, not hardware/OEM certification. Presence of an API does not guarantee OEM feature support.",

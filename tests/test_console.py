@@ -43,3 +43,15 @@ def test_no_color_removes_styles_without_changing_evidence(monkeypatch):
     plain = render_console_report(fixture_report(), [], color=True)
     assert "\x1b" not in plain
     assert re.sub(r"\x1b\[[0-9;]*m", "", styled) == plain
+
+
+def test_adb_server_status_uses_human_label():
+    report = fixture_report()
+    report["checks"].append({
+        "id": "adb_server_status",
+        "status": "pass",
+        "summary": "adb server 37.0.3: USB backend LIBADBUSB, mDNS LIBADBMDNS (on), burst mode off.",
+        "remediation": None,
+    })
+    rendered = render_console_report(report, [], width=120, color=False)
+    assert "ADB server status / adb server 37.0.3:" in rendered

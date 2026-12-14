@@ -440,7 +440,8 @@ def enrich_devices_long(
         item = by_serial[serial]
         item["model"] = meta.get("model", "").replace("_", " ")
         item["product"] = meta.get("product", "")
-        item["transport"] = meta.get("transport") or _transport_kind(serial)
+        if "transport" not in item:
+            item["transport"] = meta.get("transport") or _transport_kind(serial)
     return result
 
 
@@ -448,7 +449,7 @@ _NETWORK_SERIAL_RE = re.compile(r"^(?:\[[0-9A-Fa-f:.%]+\]|[^\s:]+):[0-9]{1,5}$")
 
 
 def _transport_kind(serial: str) -> str:
-    """Classify a transport from its serial: `local` (emulator), `tcp` (network) or `usb`.
+    """Fallback when adb cannot report the connection: `local` (emulator), `tcp` or `usb`.
 
     `adb devices -l` does not say how a device is attached on every host, so this
     reads the serial: a host:port endpoint or an mDNS service name (wireless
@@ -459,6 +460,36 @@ def _transport_kind(serial: str) -> str:
     if "._adb-tls-connect._tcp" in serial or "._adb._tcp" in serial or _NETWORK_SERIAL_RE.fullmatch(serial):
         return "tcp"
     return "usb"
+
+
+def enrich_device_connections(
+    devices: list[dict[str, str]], records: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Add connection details only for unique, exact matches in adb's later snapshot."""
+    by_serial: dict[str, dict[str, Any] | None] = {}
+    for record in records or ():
+        serial = record["serial"]
+        by_serial[serial] = record if serial not in by_serial else None
+
+    result: list[dict[str, Any]] = []
+    for device in devices:
+        item: dict[str, Any] = dict(device)
+        serial = item["serial"]
+        record = by_serial.get(serial)
+        if record is None or record.get("connection_type") not in {"USB", "SOCKET"}:
+            item["transport"] = _transport_kind(serial)
+            item["transport_source"] = "serial_guess"
+        else:
+            item["transport_source"] = "adb"
+            if record["connection_type"] == "USB":
+                item["transport"] = "usb"
+                for key in ("max_speed_mbps", "negotiated_speed_mbps"):
+                    if record.get(key) is not None:
+                        item[f"usb_{key}"] = record[key]
+            else:
+                item["transport"] = "local" if serial.startswith("emulator-") else "tcp"
+        result.append(item)
+    return result
 
 
 def get_connected_devices(adb_path: Path, *, server_checked: bool = False) -> list[dict[str, str]]:
@@ -504,6 +535,8 @@ _HOST_ONLY_ADB_COMMANDS = frozenset(
         "version",
         "help",
         "start-server",
+        "server-status",
+        "host-features",
         "devices",
         "connect",
         "disconnect",

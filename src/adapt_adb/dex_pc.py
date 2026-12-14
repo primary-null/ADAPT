@@ -23,7 +23,7 @@ import typer
 
 from adapt_adb import dev_options
 from adapt_adb import dex_receiver as _dex_receiver  # noqa: F401  (registers the receiver-* commands on dex_app)
-from adapt_adb.dex import dex_app, resolve_scrcpy, _check_scrcpy_version, _run_process, _stop_owned_process
+from adapt_adb.dex import MAX_RESEARCHED_API, MIN_WORKFLOW_API, dex_app, resolve_scrcpy, _check_scrcpy_version, _run_process, _stop_owned_process
 from adapt_adb.device_state import validate_target
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import (FailureContext, attach_failure, current_command, emit_failure, emit_pointer,
@@ -85,7 +85,7 @@ def plan(serial: str, *, method: str = "loopback", size: str = "1920x1080", dpi:
     return {"schema_version": 1, "status": "plan_only", "serial": serial, "method": method,
             "overlay_value": f"{size}/{dpi},hdmi", "view_only": view_only,
             "device_access": False, "helper_verified": bool(helper_path()),
-            "requirements": ["Observed Samsung Android 13–17 / API 33–37", "No active DeX, wireless or non-internal display", "Exact physical/build/user-bound recovery snapshot before activation", "Positive Samsung DeX enabled/dual-display evidence before scrcpy launch"],
+            "requirements": [f"Observed Samsung API {MIN_WORKFLOW_API}–{MAX_RESEARCHED_API}", "No active DeX, wireless or non-internal display", "Exact physical/build/user-bound recovery snapshot before activation", "Positive Samsung DeX enabled/dual-display evidence before scrcpy launch"],
             "effects": ["Push and run the bundled helper JAR as Android shell; no APK installation/root", "Loopback: request a local Samsung wireless display; requires vendor permission", "Overlay: change only overlay_display_devices and restore it if still invocation-owned", "Create one controllable scrcpy window; preserve existing mirrors and ADB daemon"],
             "claim_boundary": "Experimental firmware-dependent activation. API presence and an ordinary secondary display are not proof of DeX. Loopback size is firmware-negotiated; size/DPI configure the overlay backend."}
 
@@ -250,8 +250,8 @@ def runtime_probe(serial: str, *, yes: bool = False) -> dict[str, Any]:
     identity = dev_options._read_identity(adb, serial)
     manufacturer = _adb(adb, serial, ["shell", "getprop", "ro.product.manufacturer"])
     api = _adb(adb, serial, ["shell", "getprop", "ro.build.version.sdk"])
-    if manufacturer.lower() != "samsung" or not re.fullmatch(r"[0-9]{1,3}", api) or not 33 <= int(api) <= 37:
-        raise tagged(PcSessionError("Samsung API inspection is limited to observed Samsung API 33–37."), "dexpc.not_samsung_or_api")
+    if manufacturer.lower() != "samsung" or not re.fullmatch(r"[0-9]{1,3}", api) or not MIN_WORKFLOW_API <= int(api) <= MAX_RESEARCHED_API:
+        raise tagged(PcSessionError(f"Samsung API inspection is limited to observed Samsung API {MIN_WORKFLOW_API}–{MAX_RESEARCHED_API}."), "dexpc.not_samsung_or_api")
     state = {"serial": serial, "token": uuid.uuid4().hex, "identity": asdict(identity)}
     pushed = False
     try:
@@ -341,8 +341,8 @@ def start(serial: str, *, yes: bool = False, method: str = "loopback", size: str
     identity = dev_options._read_identity(adb, serial)
     manufacturer = _adb(adb, serial, ["shell", "getprop", "ro.product.manufacturer"])
     api = _adb(adb, serial, ["shell", "getprop", "ro.build.version.sdk"])
-    if manufacturer.lower() != "samsung" or not re.fullmatch(r"[0-9]{1,3}", api) or not 33 <= int(api) <= 37:
-        raise tagged(PcSessionError("Experimental PC activation requires observed Samsung Android 13–17 / API 33–37."), "dexpc.not_samsung_or_api")
+    if manufacturer.lower() != "samsung" or not re.fullmatch(r"[0-9]{1,3}", api) or not MIN_WORKFLOW_API <= int(api) <= MAX_RESEARCHED_API:
+        raise tagged(PcSessionError(f"Experimental PC activation requires observed Samsung API {MIN_WORKFLOW_API}–{MAX_RESEARCHED_API}."), "dexpc.not_samsung_or_api")
     original = _adb(adb, serial, ["shell", "settings", "get", "global", "overlay_display_devices"])
     if original not in {"null", "none"}:
         raise tagged(PcSessionError("An existing or unknown simulated-display setting will not be replaced."), "dexpc.display_in_use")

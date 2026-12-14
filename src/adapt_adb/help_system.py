@@ -102,8 +102,16 @@ HOW_TO: dict[str, tuple[str, ...]] = {
     "setup": ("Install Google's Platform-Tools in user scope. Preview the changes first.", "adapt setup --dry-run", "Normal interactive setup asks before installation; --yes is an explicit automation choice."),
     "devices": ("List ADB transports and their authorization state.", "adapt devices", "One phone can appear through USB and Wi-Fi. Choose the exact target for device commands."),
     "adb": ("Run one guarded ADB command against an explicit transport.", "adapt adb -- -s SERIAL shell getprop ro.build.version.release", "Complex shell programs are rejected; this interface is not an unrestricted remote shell."),
-    "wireless": ("On Android 11+, open Developer options > Wireless debugging and pair this PC.", "adapt pair IP:PAIR_PORT\nadapt connect IP:CONNECT_PORT", "The pairing and connection ports differ and can change. Android 10 does not provide this TLS pairing flow."),
-    "pair": ("Read the pairing endpoint from the phone's pairing-code dialog; the hidden prompt requests the code.", "adapt pair IP:PAIR_PORT", "Pairing authorizes a host. Connect afterward using the separate connection port."),
+    "wireless": (
+        "On Android 11+, open Developer options > Wireless debugging and pair this PC by QR code (Platform-Tools 37.0.3+) or pairing code.",
+        "adapt pair --qr\nadapt pair IP:PAIR_PORT\nadapt connect IP:CONNECT_PORT",
+        "QR pairing requires an interactive terminal and Platform-Tools 37.0.3+; otherwise use the pairing-code dialog. The pairing and connection ports differ and can change. Android 10 does not provide this TLS pairing flow.",
+    ),
+    "pair": (
+        "Pair by scanning a terminal QR code (Platform-Tools 37.0.3+, interactive terminal), or pass the pairing-code dialog's endpoint and enter the code at the hidden prompt.",
+        "adapt pair --qr\nadapt pair IP:PAIR_PORT",
+        "Pairing authorizes a host. QR codes contain a one-time pairing secret; for code pairing, connect afterward using the separate connection port.",
+    ),
     "connect": ("Use the connection endpoint on the main Wireless debugging screen.", "adapt connect IP:CONNECT_PORT", "A remembered port may be stale. Refresh the endpoint if connection fails."),
     "device_manager": ("Inspect the Android USB interface and its driver in Windows Device Manager.", "adapt doctor", "This option opens Device Manager, then rechecks when you return. It does not install or repair a driver."),
     "udev": ("Linux USB access depends on device rules and your group permissions.", "adapt doctor --fix", "The selected configuration action uses sudo for system rules; ADB itself stays unprivileged."),

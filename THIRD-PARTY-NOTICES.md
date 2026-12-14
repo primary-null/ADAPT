@@ -36,14 +36,14 @@ Transitive dependencies (for example the packages `typer` and `mcp` pull in) kee
 | Software | How ADAPT uses it | Terms |
 |---|---|---|
 | **Android SDK Platform-Tools** (`adb`, `fastboot`) | `adapt setup` downloads Google's official archive from `dl.google.com` into user scope | [Android SDK License Agreement](https://developer.android.com/studio/terms) |
-| **scrcpy** (Genymobile) | `adapt tools install scrcpy` fetches the pinned release (v5.0.1) from its GitHub releases with SHA-256 verification | Apache-2.0, [tagged license](https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE); bundled components keep their own licenses |
+| **scrcpy** (Genymobile) | `adapt tools install scrcpy` fetches the pinned release (v5.1) from its GitHub releases with SHA-256 verification | Apache-2.0, [tagged license](https://github.com/Genymobile/scrcpy/blob/v5.1/LICENSE); bundled components keep their own licenses |
 | OpenSSH client, Tailscale client | Detected and driven if you already installed them | Their own licenses and terms |
 | Microsoft Wireless Display optional feature | Described by `adapt dex pc-receiver-plan`; `scripts/install_windows_wireless_display.ps1` is an optional, reviewed, elevated installer you run yourself | Microsoft terms |
 | Other catalog tools (Git, repo, GnuPG, JDK, Python, ccache, Perfetto, SDK command-line tools, AOSP host tools, payload-dumper-go) | Guidance and PATH observation only; ADAPT does not download them | Each upstream's license |
 
 ## 4. Data and references
 
-The Android 10-17 / API 29-37 matrix and capability notes were compiled from Android's public documentation; the catalog links to each tool's upstream source and license page. Documentation links point to primary sources and were checked on the dates stated in the individual guides.
+The Android 10-18 / API 29-38 matrix and capability notes were compiled from Android's public documentation; the catalog links to each tool's upstream source and license page. Documentation links point to primary sources and were checked on the dates stated in the individual guides.
 
 ## 5. Trademarks
 

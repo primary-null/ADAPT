@@ -11,7 +11,7 @@ This document defines the machine-checkable behavioral, diagnostic, bootstrap, s
 
 | Command | Mode | Mutates Host State? | Purpose |
 |---|---|---|---|
-| `adapt doctor` | Read-only diagnostic | **No** (never installs, downloads, kills processes, or modifies env/files) | Inspects ADB toolchain, origin, `PATH`, `ANDROID_HOME`, OS USB/driver readiness, port `5037` ownership/parity, and `adb devices -l` states. |
+| `adapt doctor` | Read-only diagnostic | **No** (never installs, downloads, kills processes, or modifies env/files) | Inspects ADB toolchain, origin, `PATH`, `ANDROID_HOME`, OS USB/driver readiness, port `5037` ownership/parity, running server status / wireless debugging discovery, and `adb devices -l` states. |
 | `adapt setup` | User-scope bootstrap | **User scope only** (binary unpack + user `PATH`; never elevated/root, never touches `ANDROID_HOME`) | Downloads, verifies, and unpacks official Google `platform-tools` into a user-scope directory and registers it on user `PATH`. Emits non-destructive hints for drivers/`udev`. |
 
 Both commands MUST support `--json` to emit machine-checkable structured output on `stdout` (see [Section 4](#4-machine-checkable-json-contract)). In `--json` mode, `stdout` MUST contain strictly one valid JSON document and nothing else; diagnostic logs go to `stderr` (or bounded memory).
@@ -45,13 +45,14 @@ Exit codes are strictly ordered by precedence. When multiple failures exist simu
 | Check ID | Host OS | Failure Exit Code | Summary |
 |---|---|---|---|
 | `adb_path` | Windows, Linux | `1`; `warn` when only the copy ADAPT's commands use is found and it is `>= 34.0.0` | Locate `adb` on `PATH`, determine the `adb` ADAPT's commands use, and scan known user-scope / SDK fallback locations. |
-| `adb_version` | Windows, Linux | `1` | Parse `adb version`; require `platform-tools` version `>= 34.0.0`. |
+| `adb_version` | Windows, Linux | `1`; `warn` (exit `0`) for listed releases with documented issues | Parse `adb version`; require `platform-tools` version `>= 34.0.0`, and warn on exact listed releases with documented release-note issues (`adb.release_known_issue`). |
 | `adb_origin` | Windows, Linux | `1` (if `< 34`), `warn` if unverified or distribution-packaged `>= 34` | Classify binary origin: Google official (`source.properties` / user-scope dir) vs. distribution package (`debian_apt`: `/usr/bin/adb` / `dpkg -S`) vs. unknown. |
 | `path_config` | Windows, Linux | `1` (if missing from `PATH` with no usable command copy, or shadowed by `< 34`); `warn` when missing from `PATH` but the command copy is `>= 34` | Verify `PATH` resolution and detect shadowing by secondary `adb` binaries. |
 | `android_home` | Windows, Debian | `warn` (never mutates) | Inspect `ANDROID_HOME` and `ANDROID_SDK_ROOT` if set; guarantee present-but-untouched invariant. |
 | `windows_pnp` | Windows only (`skip` on Debian) | `2` (on Android-related PnP problem device; `warn` for other USB problem devices) | Inspect Windows PnP `USBDevice` / `AndroidDevice` status; provide safe driver hints. |
 | `debian_usb_permissions` | Debian and other Linux (`skip` on Windows and macOS) | `2` (on missing rules/group blocking access; `warn` if advisory) | Inspect Android-specific `udev` rules (`/etc/udev/rules.d/` / `/lib/udev/rules.d/`), the groups those rules grant (`plugdev` / `adbusers`), and `systemd-logind` seat status. |
 | `adb_server_5037` | Windows, Debian | `3` | Verify every listener on port `5037` (and `/tmp/5037` on Debian) belongs to one process owned by the current user, not `root`, and that the running server version matches client `adb` without killing. |
+| `adb_server_status` | Windows, Linux | `0` (informational; `pass` or `skip` only) | Query `adb server-status` and discovered TLS wireless-debugging services (only when `devices_state` probing is safe and a server is already listening on port `5037`). |
 | `devices_state` | Windows, Debian | `2` (on `unauthorized` / `no permissions`) | Run `adb devices -l` (only if `adb >= 34.0.0` and `adb_server_5037` is safe); report per-state counts. |
 
 ---
@@ -77,7 +78,12 @@ Exit codes are strictly ordered by precedence. When multiple failures exist simu
 #### 2. `adb_version`
 - **Probe:** Execute `<resolved_adb> version` with a bounded timeout (default `5s`). `<resolved_adb>` is the first `adb` on `PATH`; when `PATH` has none, it is the command adb (§3.2.1), and the summary says that this copy is not on `PATH`. `adb_version` and `adb_origin` fail as "missing" only when neither exists.
   - Parse both the ADB protocol/binary line (`Android Debug Bridge version X.Y.Z`) and the platform-tools version line (`Version MM.m.p-...`).
-- **Pass:** Parsed `Version` satisfies `tuple >= (34, 0, 0)`. (Version `>= 34.0.0` is required for modern USB descriptors, Openscreen mDNS, and Android 11+ TLS wireless pairing `adb pair`).
+- **Pass:** Parsed `Version` satisfies `tuple >= (34, 0, 0)` and is not in the known-issue release table below. (Version `>= 34.0.0` is required for modern USB descriptors, Openscreen mDNS, and Android 11+ TLS wireless pairing `adb pair`).
+- **Warn (`exit_code: 0`, `failure_id: "adb.release_known_issue"`):** Parsed `Version` satisfies `tuple >= (34, 0, 0)` and matches an exact listed release with a documented problem in Google's SDK Platform-Tools release notes (`https://developer.android.com/tools/releases/platform-tools`). `details.known_issue` carries `{versions, summary, source}` and `remediation` follows the failure-guide registry (`null` for this guide). Listed entries:
+  - `36.0.1` (all hosts): never released past Canary due to issue `#439152273` (on Windows the last character of a pushed or pulled file was cut off; fixed in `36.0.2`).
+  - `37.0.2` (all hosts): never released past Canary due to issue `#582407438`.
+  - `36.0.0` (Linux only — `host.os` `debian` or `linux`): defaulted to `libusb` on Linux; `36.0.2` made the legacy USB backend the default on Linux again due to instability reports (device disconnection, interface read failure, and delayed netlink events preventing device detection).
+  - **Deliberately left out:** older `>= 34.0.0` releases in general are not warned about, Canary builds are never recommended, `36.0.0` does not warn on Windows or macOS, and a `warn` with exit `0` still counts as a usable toolchain for `adapt setup` (`_setup_toolchain_usable`).
 - **Fail (`exit_code: 1`):** `adb version` fails, cannot be parsed, or reports `< 34.0.0` (such as Debian 12 Bookworm's `1:29.0.6-13`).
 
 #### 3. `adb_origin`
@@ -176,7 +182,17 @@ Exit codes are strictly ordered by precedence. When multiple failures exist simu
   - Running server version mismatches `<resolved_adb>` version.
 - **Strict Rule:** `adapt doctor` and `adapt setup` MUST report the conflicting PID, owner, and version mismatch and exit `3`. They MUST NOT invoke `adb kill-server` or terminate the running server.
 
-#### 9. `devices_state` (`adb devices -l`)
+#### 9. `adb_server_status` (Running Server Status & Wireless-Debugging Discovery)
+- **Role:** Informational check placed immediately before `devices_state` (10 doctor checks total). Status is only `pass` or `skip`, always with `exit_code: 0`, `failure_id: null`, and `remediation: null`; it never changes `adapt doctor`'s overall status or exit code.
+- **Precondition:** Runs **ONLY** when every `devices_state` precondition holds (default local server endpoint, `adb_server_5037` exit code `0`, and command `adb >= 34.0.0`) **AND** a server was already listening on port `5037` when `adb_server_5037` ran (`listening == true`). Both underlying commands are normal `adb` clients that would start a missing server or replace a mismatched one, so the check skips whenever port `5037` is idle, the server is unverified/unsafe, the endpoint is non-default, or `adb` is missing/`< 34.0.0`.
+- **Probe:** Run `adb server-status` and one bounded snapshot of `adb mdns track-services --proto-text` via `adapt_adb.adb_proto` (both fail soft to `null` when an older `adb` does not support them or does not answer in time).
+- **Pass (`exit_code: 0`):** At least one reader returned data.
+  - Summary reports the server version, USB backend, mDNS backend/enabled state, and burst mode (omitting fields not reported, and never printing `executable_absolute_path` or `log_absolute_path` in human output), plus a count of discovered TLS wireless-debugging services (including how many advertise protocol version `2.0`). When the TLS list is empty, the summary states that none were discovered and notes that this does not mean none exist (a sleeping phone stops advertising).
+  - `details.server`: the reported `server-status` fields (`version`, `build`, `usb_backend`, `mdns_backend`, `mdns_enabled`, `burst_mode`, `trace_level`, `executable_absolute_path`, `log_absolute_path`, or `null` if unavailable). Key-store and known-hosts paths are never returned.
+  - `details.wireless_debugging`: list built from `kind == "tls"` services only (capped at 20), each with `{model, protocol_version, sdk_full, known_device}` (or `null` if mDNS services were unavailable). Instance names are omitted because they contain device serials; `model` is treated as untrusted device text with control characters stripped and length capped at 64 characters.
+- **Skip (`exit_code: 0`):** Preconditions do not hold, or neither reader returned data (`this adb could not say`).
+
+#### 10. `devices_state` (`adb devices -l`)
 - **Precondition:** Run **ONLY** if the command adb used by `adb_server_5037` reports `>= 34.0.0` (whatever its origin, including a distribution package) AND `adb_server_5037` passed (same user, no version mismatch). If `adb_server_5037` failed, set `devices_state` status to `skip` (to avoid `adb` client auto-killing a mismatched shared server). The listing runs with that same command adb.
 - **Probe:** Run `<resolved_adb> devices -l` with a bounded timeout (default `10s`). Parse each device line into state categories:
   - `device` (ready)
@@ -260,6 +276,7 @@ When `--json` is passed to `adapt doctor` (or `adapt setup`), `stdout` MUST emit
               "windows_pnp",
               "debian_usb_permissions",
               "adb_server_5037",
+              "adb_server_status",
               "devices_state"
             ]
           },

@@ -174,12 +174,14 @@ EXIT_REASON_NAMES = {
     0: "UNKNOWN", 1: "EXIT_SELF", 2: "SIGNALED", 3: "LOW_MEMORY", 4: "CRASH", 5: "CRASH_NATIVE", 6: "ANR",
     7: "INITIALIZATION_FAILURE", 8: "PERMISSION_CHANGE", 9: "EXCESSIVE_RESOURCE_USAGE", 10: "USER_REQUESTED",
     11: "USER_STOPPED", 12: "DEPENDENCY_DIED", 13: "OTHER", 14: "FREEZER", 15: "PACKAGE_STATE_CHANGE",
-    16: "PACKAGE_UPDATED",
+    16: "PACKAGE_UPDATED", 17: "MEMORY_LIMITER", 18: "ANOMALY",
 }
 _EXIT_DESC_RE = re.compile(r"description=(.*?)(?: state=\S*| trace=\S*|$)", re.MULTILINE)
 _MARK_OUTPUT_RE = re.compile(r"(\d{2}-\d{2})_(\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}|%N|N)?)?")
 CRASH_REASONS = frozenset({"CRASH", "CRASH_NATIVE"})
 ANR_REASON = "ANR"
+MEMORY_LIMITER_REASON = "MEMORY_LIMITER"
+_MEMORY_LIMITER_MARKER = "MemoryLimiter"
 
 
 def parse_am_start(text: str) -> dict[str, Any]:
@@ -223,7 +225,7 @@ def parse_exit_info(dump: str, package: str) -> dict[str, Any] | None:
     chunks = _EXIT_BLOCK_RE.split(dump or "")[1:]
     best: dict[str, Any] | None = None
     for chunk in chunks:
-        head = chunk[:1500]
+        head = chunk[:4096]
         owner = re.search(r"process=(\S+)", head)
         if owner and owner.group(1) != package and not owner.group(1).startswith(package + ":"):
             continue
@@ -235,6 +237,11 @@ def parse_exit_info(dump: str, package: str) -> dict[str, Any] | None:
         desc = _EXIT_DESC_RE.search(head)
         label = re.sub(r"[^A-Z0-9]+", "_", (reason.group(2) or "").upper()).strip("_")
         name = EXIT_REASON_NAMES.get(int(reason.group(1))) or label or "UNKNOWN"
+        raw_desc = desc.group(1) if desc else ""
+        # Untrusted device text: only check for the marker before truncation, never interpret it.
+        memory_limited = name == MEMORY_LIMITER_REASON or (
+            name == "OTHER" and _MEMORY_LIMITER_MARKER in raw_desc
+        )
         record = {
             "at": stamp.group(2),
             "year": int(stamp.group(1)),
@@ -242,7 +249,8 @@ def parse_exit_info(dump: str, package: str) -> dict[str, Any] | None:
             "reason": name,
             "crash": name in CRASH_REASONS,
             "anr": name == ANR_REASON,
-            "description": _clean(desc.group(1), 160) if desc else "",
+            "memory_limited": memory_limited,
+            "description": _clean(raw_desc, 160) if desc else "",
         }
         if best is None or (record["year"], record["at"]) > (best["year"], best["at"]):
             best = record
@@ -491,6 +499,16 @@ def tool_app_state(device: str | None, package: str) -> dict[str, Any]:
     now = parse_device_time(clock.stdout or "") if not isinstance(clock, dict) and not _failed(clock) else None
     if last_exit is not None:
         last_exit = {k: v for k, v in last_exit.items() if k != "year"}
+    note = (
+        "`last_exit` is the most recent recorded process exit (Android 11+), which can predate your launch: compare "
+        "`last_exit.at` with `device_time` or a `log_mark`. `crash` is true for a Java or native crash. Running processes "
+        "named `package:suffix` are not counted. An empty result is not proof the app works."
+    )
+    if last_exit and last_exit["memory_limited"]:
+        note = (
+            "Last recorded exit: the system stopped the app for exceeding its memory limit (`memory_limited` is true). "
+            + note
+        )
     return {
         "package": package,
         "running": None if pids is None else bool(pids),
@@ -501,9 +519,7 @@ def tool_app_state(device: str | None, package: str) -> dict[str, Any]:
         "last_exit": last_exit,
         "device_time": now[0] if now else None,
         "sources": sources,
-        "note": ("`last_exit` is the most recent recorded process exit (Android 11+), which can predate your launch: compare "
-                 "`last_exit.at` with `device_time` or a `log_mark`. `crash` is true for a Java or native crash. Running processes "
-                 "named `package:suffix` are not counted. An empty result is not proof the app works."),
+        "note": note,
     }
 
 

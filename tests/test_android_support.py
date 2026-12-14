@@ -1,4 +1,4 @@
-"""Android 10-17 capability matrix and bounded-inspection tests."""
+"""Android capability matrix and bounded-inspection tests."""
 
 from __future__ import annotations
 
@@ -86,8 +86,11 @@ def test_older_and_future_sdk_levels_fail_closed_without_guessing():
     assert older["capabilities"]["wireless_pairing"]["status"] == "unsupported_by_os"
     assert older["capabilities"]["screenshot"]["status"] == "unsupported_by_baseline"
     assert future["platform"]["coverage"] == "unknown_future_os"
-    assert future["platform"]["android_version"] is None
-    assert future["platform"]["release_status"] is None
+    assert future["platform"]["android_version"] == "18"
+    assert future["platform"]["release_status"] == "beta"
+    assert future["platform"]["release_major_matches_api"] is True
+    unmapped = android_support.evaluate_capabilities(39)["platform"]
+    assert unmapped["android_version"] is None and unmapped["release_status"] is None
     assert {
         item["status"] for item in future["capabilities"].values()
     } == {"unknown_future_os"}
@@ -144,6 +147,9 @@ def _fake_getprops(
         "ro.build.version.release": release,
         "ro.product.manufacturer": manufacturer,
         "ro.product.model": model,
+        "ro.build.version.sdk_full": "",
+        "ro.build.version.codename": "REL",
+        "ro.build.version.preview_sdk": "0",
     }
     calls: list[list[str]] = []
 
@@ -182,7 +188,7 @@ def test_inspection_with_all_adb_and_host_probes_mocked_for_api_29_through_37(
     assert report["platform"]["sdk"] == api
     assert report["platform"]["android_version"] == android_version
     assert report["host"]["scrcpy"]["available"] is True
-    assert len(calls) == 4
+    assert len(calls) == 7
 
 
 def test_inspection_preserves_spaced_mdns_target_and_never_enumerates(monkeypatch):
@@ -199,7 +205,7 @@ def test_inspection_preserves_spaced_mdns_target_and_never_enumerates(monkeypatc
 
     report = android_support.inspect_capabilities(serial, adb_path=Path("mock-adb"))
 
-    assert len(calls) == 4
+    assert len(calls) == 7
     assert all(call[2] == serial for call in calls)
     assert all("devices" not in call for call in calls)
     assert gate_calls[0][1][0:2] == ["-s", serial]
@@ -346,7 +352,9 @@ def test_versions_cli_is_offline_clean_json(monkeypatch):
     payload = json.loads(result.stdout)
     assert payload["minimum_supported_api"] == 29
     assert payload["maximum_verified_api"] == 37
-    assert [item["api"] for item in payload["versions"]] == list(range(29, 38))
+    assert [item["api"] for item in payload["versions"]] == list(range(29, 39))
+    assert payload["versions"][-1] == {"api": 38, "android": "18", "codename": "DEV", "release_status": "beta"}
+    assert payload["source_checked"] == "2026-12-13"
     assert "\x1b[" not in result.stdout
 
 

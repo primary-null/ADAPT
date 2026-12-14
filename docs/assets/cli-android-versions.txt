@@ -1,4 +1,4 @@
-ADAPT Android planning baseline (checked 2026-11-12)
+ADAPT Android planning baseline (checked 2026-12-13)
 API  Android  Codename             Release status
  29  10       Q                    released
  30  11       R                    released
@@ -9,4 +9,5 @@ API  Android  Codename             Release status
  35  15       VANILLA_ICE_CREAM    released
  36  16       BAKLAVA              released
  37  17       CINNAMON_BUN         released
-The matrix maps released platform versions to API levels; it does not certify ADAPT on every version or OEM build.
+ 38  18       DEV                  beta
+The matrix includes Android 18 beta for planning only. It does not certify ADAPT on any version or OEM build.

@@ -105,10 +105,10 @@ Samsung's current desktop API state and logical IDs, then removes its own JAR.
 It requires `--yes` even though it changes no display settings. Its output
 includes each display's unique ID; with 0.1.1, on one Android 13 phone, the
 Wi-Fi display's ID contained a hardware (MAC) address, so review it before
-sharing. The development tree (unreleased) replaces MAC-style addresses in the
+sharing. 0.2.0 replaces MAC-style addresses in the
 report with `<hardware-address>`; that has offline tests only. On one Android 17
 phone (One UI 9) it refused with "unrecognized state" during an active wireless
-DeX session, with 0.1.1 and with the development tree. `pc-attach`
+DeX session, with 0.1.1 and with pre-0.2.0 development code. `pc-attach`
 requires the caller-selected nonzero ID to match an observed active Samsung
 dual DeX session. It accepts either a sole external physical/Wi-Fi display, or
 the live-verified API 33 layout: one system-owned `virtual:android,1000,Desktop,N`
@@ -153,8 +153,7 @@ holds its security posture, status contract and recorded observations.
 
 ### Driving the native receiver from ADAPT
 
-These commands are unreleased changes in this repository and are not in the
-0.1.1 download.
+These commands are new in 0.2.0.
 ADAPT does not build, bundle, download or search for the receiver, and it is not
 in the Python wheel. Build it yourself from a source checkout
 (`scripts/build_receiver.ps1`, or the commands in the
@@ -271,7 +270,7 @@ not the published source, was found holding one session with an Android 13
 phone that had lasted about a day and a half. The 0.1.1 source (debug build,
 admission restricted by name) held one session of about four minutes with that
 phone: every stage through the first decoded frame within about four seconds,
-1920x1080 at 30 FPS, the desktop drawn without corruption. The development-tree
+1920x1080 at 30 FPS, the desktop drawn without corruption. The pre-0.2.0
 source with audio on, admission restricted by name, held a session of about 90
 seconds with that phone, one of about 48 minutes with an Android 17 phone (One
 UI 9) and a short one with an Android 16 tablet (One UI 8); on both newer
@@ -291,7 +290,7 @@ with no phone (start refused without `--yes` and refused a second start, and
 status and stop worked), and later `receiver-status` reported the Android 17
 phone and the tablet streaming, `receiver-stop --yes` ended both sessions, and
 `receiver-start --expect-name … --audio --yes` started the tablet session.
-During those sessions the development tree's `dex inspect` confirmed DeX from
+During those sessions `dex inspect` from pre-0.2.0 development code confirmed DeX from
 display flags on both newer devices ([DeX](dex.md#display-flag-evidence-service-absent)),
 while `pc-probe` was still refused on the Android 17 phone.
 

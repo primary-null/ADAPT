@@ -1,2 +1,4 @@
 include scripts/check_distribution.py
+include CHANGELOG.md
+include scripts/release_notes.py
 include docs/releasing.md

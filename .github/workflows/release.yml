@@ -39,10 +39,19 @@ jobs:
           else
             python scripts/check_distribution.py dist
           fi
+      - name: Write the release notes from CHANGELOG.md
+        run: |
+          python scripts/release_notes.py "$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")" --output release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: python-distributions
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-notes
+          path: release-notes.md
           if-no-files-found: error
 
   install:
@@ -100,6 +109,10 @@ jobs:
         with:
           name: python-distributions
           path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-notes
+          path: notes
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: dist/*
@@ -111,4 +124,4 @@ jobs:
         run: |
           gh release create "$RELEASE_TAG" dist/* --repo "$REPOSITORY" --verify-tag --prerelease \
             --title "ADAPT ${RELEASE_TAG#v} (alpha)" \
-            --notes "Install the wheel with pipx. Python 3.11+ is required; see the README for Windows/Linux and MCP instructions. The source archive is for developers. SHA256SUMS.txt and GitHub build attestations are included. This is an alpha CLI release; the experimental native Windows receiver is not part of this package."
+            --notes-file notes/release-notes.md

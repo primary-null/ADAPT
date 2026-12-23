@@ -4,7 +4,7 @@ ADAPT is a single Python package (`adapt_adb`, command `adapt`) that wraps Googl
 
 ## Design rules
 
-1. **Explicit target.** Device commands take an exact transport identifier. Nothing picks "the" phone for you, except the single-ready-device convenience in `adapt adb` and in the read-only MCP tools of a session started without `--device`. In the development tree (unreleased) the MCP tools that act on the phone never pick one: a call names `device`, or the session was started with exactly one `--device`. In 0.1.1 those tools also use the only ready device.
+1. **Explicit target.** Device commands take an exact transport identifier. Nothing picks "the" phone for you, except the single-ready-device convenience in `adapt adb` and in the read-only MCP tools of a session started without `--device`. In 0.2.0 the MCP tools that act on the phone never pick one: a call names `device`, or the session was started with exactly one `--device`. In 0.1.1 those tools also use the only ready device.
 2. **Observe, then plan, then act.** Inspection commands change nothing; `plan` commands are offline; mutating commands need `--yes` (or an interactive confirmation) and say what they touch. The raw `adapt adb` and `adapt tailscale adb` passthroughs are the exception: they apply the argv safety guard and the port-5037 preflight, then run the command you typed without a confirmation prompt or a recovery snapshot.
 3. **Recoverable writes.** Anything that edits device settings first writes an identity-bound recovery snapshot, reads values back, and restores only what it still owns.
 4. **Shared-daemon safety.** Port 5037 is shared with IDEs and other agents. ADAPT never runs `adb kill-server`, never uses `sudo adb`, and refuses to talk to a server that is root-owned, owned by someone else, on a non-default endpoint, or version-mismatched.
@@ -43,7 +43,7 @@ ADAPT/
 |   |-- rapid.py                    Rapid ADAPT plan generator
 |   |-- help_system.py, hints.py,   69 help topics, tips, udev/driver hints, guide topics
 |   |   insights.py
-|   |-- failure_guide.py,           failure guide registry (data only; 305 guides, including the
+|   |-- failure_guide.py,           failure guide registry (data only; 320 guides, including the
 |   |   failure_report.py           receiver's reason codes and receiver-* outcomes) and its
 |   |                               runtime: classify, context, Why/Try/More, JSON/MCP `failure`
 |   |-- banner.py, console.py,      stderr banner, home screen (9 screens), progress dots
@@ -75,7 +75,7 @@ ADAPT/
 `-- docs/                           this documentation
 ```
 
-The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, in the development tree, `data/51-android.rules`. `native/`, `scripts/`, `packaging/` and `examples/` live in the repository only. With 0.1.1, whose wheel lacks the rules file, `doctor`'s udev menu choice needs a **checkout**; the native receiver always has to be built from a checkout.
+The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since 0.2.0, `data/51-android.rules`. `native/`, `scripts/`, `packaging/` and `examples/` live in the repository only. With 0.1.1, whose wheel lacks the rules file, `doctor`'s udev menu choice needs a **checkout**; the native receiver always has to be built from a checkout.
 
 ## 1. Local CLI, MCP and device
 
@@ -132,7 +132,7 @@ Human-only decoration (banner, `HOW TO` tips, the `adapting...` indicator) goes 
      v  PATH: Windows HKCU user Path / Linux ~/.profile block   (skip with --no-path)
 ```
 
-`adapt everything` composes exactly these two paths plus read-only checks; the other 14 catalog tools are guidance only. In the development tree, `adapt setup` refuses before the preflight on an unsupported host (macOS), and when its own install folder already holds a healthy `adb` that is not on `PATH` it registers that folder on `PATH` instead of downloading again.
+`adapt everything` composes exactly these two paths plus read-only checks; the other 14 catalog tools are guidance only. In 0.2.0, `adapt setup` refuses before the preflight on an unsupported host (macOS), and when its own install folder already holds a healthy `adb` that is not on `PATH` it registers that folder on `PATH` instead of downloading again.
 
 ## 3. Wireless and routed ADB
 
@@ -239,9 +239,9 @@ SSH carries the command, not USB. The worker needs ADAPT, its own safe ADB serve
 | A. `desktop` | A second, app-scoped display and control window | Samsung DeX, desktop shell proof |
 | B. `dex mirror` | Phone and DeX windows via scrcpy | Activation of DeX; works only when DeX is already active |
 | C. `dex pc-*` | Trial activation with owned cleanup | A guarantee: loopback may be denied; overlay is not DeX |
-| D2. native receiver | PC-side wireless-display sink for DeX (manual build); in the development tree, start, status and stop through `adapt dex receiver-*` | Cryptographic phone identity, Wi-Fi Direct on every radio, a build, download or bundle by ADAPT |
+| D2. native receiver | PC-side wireless-display sink for DeX (manual build); in 0.2.0, start, status and stop through `adapt dex receiver-*` | Cryptographic phone identity, Wi-Fi Direct on every radio, a build, download or bundle by ADAPT |
 
-The native receiver is **not** launched by `adapt dex pc-start` and is not in the wheel. In the development tree, `adapt dex receiver-start --exe PATH --yes` starts a copy you built, `receiver-status` reads the `status.json` it writes, and `receiver-stop --yes` asks it to stop through a `stop.request` file; none of these contacts the phone. See [native/windows-receiver](../native/windows-receiver/README.md) and [DeX for PC](dex-pc.md).
+The native receiver is **not** launched by `adapt dex pc-start` and is not in the wheel. In 0.2.0, `adapt dex receiver-start --exe PATH --yes` starts a copy you built, `receiver-status` reads the `status.json` it writes, and `receiver-stop --yes` asks it to stop through a `stop.request` file; none of these contacts the phone. See [native/windows-receiver](../native/windows-receiver/README.md) and [DeX for PC](dex-pc.md).
 
 ## State, files and recovery
 

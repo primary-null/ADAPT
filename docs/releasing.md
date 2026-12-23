@@ -7,7 +7,11 @@ included as a runnable desktop program in the Python package.
 
 ## Release procedure
 
-1. Update the matching versions in `pyproject.toml` and `src/adapt_adb/__init__.py` for a new release.
+1. Update the matching versions in `pyproject.toml`, `src/adapt_adb/__init__.py` and `uv.lock`, the install
+   links in the README, `docs/clients.md`, `docs/mcp-access.md` and `examples/README.md`, and add a
+   `## VERSION` section to `CHANGELOG.md`. The workflow publishes that section as the release notes and stops
+   if it is missing. Regenerate the showcase and overview (`scripts/build_showcase.py`,
+   `scripts/build_public_overview.py`), which carry the version.
 2. Run offline tests, build with `python -m build`, check metadata with `python -m twine check dist/*`,
    and run `python scripts/check_distribution.py dist --tag vVERSION`.
 3. Review and commit only intended public files. Tag `vVERSION` and push that tag to this repository.

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "package": "dev.adapt.fixture",
+  "min_sdk": 29,
+  "target_sdk": 35,
+  "build_tools": "36.0.0",
+  "platform": "android-36",
+  "signing": "ephemeral debug key (not kept); uninstall the old copy before installing a rebuild",
+  "source_files": [
+    "AndroidManifest.xml",
+    "res/layout/main.xml",
+    "res/values/strings.xml",
+    "src/dev/adapt/fixture/MainActivity.java"
+  ],
+  "source_sha256": "1dedefee85f395ed40272d2fd65cb37ab3790218763d554d5e9653e8fdf9454a",
+  "apk": "adapt-fixture.apk",
+  "apk_sha256": "ba36c5a868caeb940ed24a439db39e9769bc1eb572b421ae9acf597b2c166471"
+}

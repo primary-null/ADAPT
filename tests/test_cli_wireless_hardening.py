@@ -177,7 +177,8 @@ def test_devices_command_bounded_timeout(monkeypatch: pytest.MonkeyPatch) -> Non
 
     result = runner.invoke(app, ["devices"])
     assert result.exit_code == 0
-    mock_run.assert_called_once_with([str(fake_path), "devices", "-l"], timeout=10)
+    # The listing itself; later calls only group transports of the same phone (stderr note).
+    assert mock_run.call_args_list[0] == (([str(fake_path), "devices", "-l"],), {"timeout": 10})
 
 
 def test_devices_command_timeout_expired_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:

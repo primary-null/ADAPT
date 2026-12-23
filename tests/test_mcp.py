@@ -46,6 +46,14 @@ from adapt_adb.mcp.tools import (
 from adapt_adb.render.screenshot import scale_png_to_jpeg
 from adapt_adb.render.ui_summary import parse_ui_summary
 
+
+@pytest.fixture(autouse=True)
+def _uiautomator_backend(monkeypatch):
+    """These tests script `uiautomator dump` output; keep ADAPT's own screen reader
+    (tests/test_ui_bridge.py) out of them so their adb calls stay exactly as written."""
+    monkeypatch.setenv("ADAPT_UI_BACKEND", "uiautomator")
+
+
 runner = CliRunner()
 
 

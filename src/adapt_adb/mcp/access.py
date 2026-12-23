@@ -22,6 +22,9 @@ DEVICE_TOOLS |= frozenset({
 })
 # Offline guidance (resource twin): an observation that touches no device.
 OBSERVATION_TOOLS |= frozenset({"help"})
+# Tools that act on a phone: each takes that phone's lease first (`adapt_adb.mcp.leases`), so two
+# MCP sessions cannot interleave input on one phone. Read-only tools never take or check a lease.
+LEASED_TOOLS = DEVICE_TOOLS - OBSERVATION_TOOLS
 # Successful results of these tools carry text produced by the device and its apps
 # (UI labels, log lines, model names, settings values). `screenshot` is marked in its
 # JSON metadata block separately because its result is not a single JSON payload.
@@ -88,8 +91,10 @@ def tool_annotation_hints(name: str) -> dict[str, bool]:
     phone. A new acting tool is therefore covered conservatively without an entry here.
     Repeating an identical call changes nothing further for `IDEMPOTENT_ACTING_TOOLS` (see there).
     `openWorldHint` is true for `OPEN_WORLD_TOOLS`, whose results or input involve content
-    ADAPT does not control. `ui_summary` counts as read-only: its unrestricted-session
-    fallback writes and then removes one temporary file, and leaves nothing behind.
+    ADAPT does not control. `ui_summary` counts as read-only: it changes nothing on the screen
+    or in any app. In an unrestricted session it may keep one small file of ADAPT's own under
+    `/data/local/tmp` (the screen-reader helper jar, reused across calls), and its dump fallback
+    writes and then removes one temporary file. Read-only sessions write nothing to the device.
     """
     if name in OBSERVATION_TOOLS:
         return {

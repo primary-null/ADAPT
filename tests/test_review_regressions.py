@@ -39,6 +39,14 @@ from adapt_adb.render.ui_summary import capture_ui_summary
 from adapt_adb.safety import ForbiddenArgv, validate_adb_args
 
 
+@pytest.fixture(autouse=True)
+def _uiautomator_backend(monkeypatch):
+    """These tests script `uiautomator dump` output; keep ADAPT's own screen reader
+    (tests/test_ui_bridge.py) out of them so their adb calls stay exactly as written."""
+    monkeypatch.setenv("ADAPT_UI_BACKEND", "uiautomator")
+
+
+
 def _payload(result: object) -> dict[str, object]:
     return json.loads(result.content[0].text)  # type: ignore[attr-defined]
 

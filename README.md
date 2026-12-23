@@ -32,7 +32,7 @@ ADAPT wraps Google's official Platform-Tools (`adb`) in a command-line toolkit a
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then:
 
 ```text
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.3.0/adapt_adb-0.3.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -40,10 +40,10 @@ adapt --help
 For the MCP server, install with the `mcp` extra instead:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.3.0/adapt_adb-0.3.0-py3-none-any.whl"
 ```
 
-ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.2.0) and [Release process](docs/releasing.md).
+ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.3.0) and [Release process](docs/releasing.md).
 
 What changed in each version is in the [changelog](CHANGELOG.md). To upgrade, close any AI client that is running `adapt mcp`, then run the same command with `pipx install --force`.
 
@@ -56,6 +56,20 @@ python -m venv .venv
 # PowerShell: .\.venv\Scripts\Activate.ps1      bash/zsh: source .venv/bin/activate
 python -m pip install -e ".[mcp]"
 ```
+
+### Upgrading
+
+`adapt --version` prints `adapt 0.3.0` for a release; a build from a checkout adds its commit, for example `adapt 0.3.0 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
+
+If you installed ADAPT with [uv](https://docs.astral.sh/uv/) (`uv tool install "adapt-adb[mcp] @ PATH_OR_RELEASE_URL"`), upgrade with `adapt upgrade` rather than running `uv tool install --force` again. While an AI client has ADAPT's MCP server running, `uv tool install --force` can fail half-way on Windows and leave no working `adapt`. `adapt upgrade` names the running servers and the apps that started them, and refuses unless you close them or add `--stop-servers`. If the new build fails its checks, it puts the old install back. *(since 0.3.0)*
+
+```text
+adapt upgrade --dry-run                     # show the plan and the running servers; change nothing
+adapt upgrade --from PATH_TO_CHECKOUT       # or a wheel file
+adapt upgrade --version X.Y.Z --stop-servers
+```
+
+With pipx, close the AI clients that run `adapt mcp` first, then run the `pipx install --force` command again with the new release URL.
 
 ## Quick start
 

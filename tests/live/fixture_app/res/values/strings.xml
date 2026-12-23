@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ADAPT Fixture</string>
+    <string name="tap_me">Tap me</string>
+    <string name="clear">Clear</string>
+    <string name="count_zero">Count: 0</string>
+    <string name="busy_start">Busy: off</string>
+    <string name="input_hint">Type here</string>
+    <string name="link_none">No link yet</string>
+</resources>

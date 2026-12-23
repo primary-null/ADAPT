@@ -1,0 +1,2390 @@
+{
+  "api_version": "1.1",
+  "meta_key": "adapt/api_version",
+  "resource_templates": [
+    "adapt://failures/{id}",
+    "adapt://guides/{topic}"
+  ],
+  "resources": [
+    "adapt://guides/android-versions",
+    "adapt://guides/build-modes",
+    "adapt://guides/dev-options",
+    "adapt://guides/logging",
+    "adapt://guides/tool-catalog",
+    "adapt://primer",
+    "adapt://reference/errors",
+    "adapt://safety",
+    "adapt://session",
+    "adapt://workflows/build-install-test",
+    "adapt://workflows/ui-testing"
+  ],
+  "tools": {
+    "android_capabilities": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "missing_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "capabilities",
+            "claim_boundary",
+            "command",
+            "content_notice",
+            "content_trust",
+            "device",
+            "host",
+            "inspection",
+            "mode",
+            "platform",
+            "schema_version",
+            "source_checked",
+            "warnings"
+          ]
+        }
+      }
+    },
+    "android_versions": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "claim_boundary",
+            "maximum_verified_api",
+            "minimum_supported_api",
+            "schema_version",
+            "source_checked",
+            "versions"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "claim_boundary",
+            "maximum_verified_api",
+            "minimum_supported_api",
+            "schema_version",
+            "source_checked",
+            "versions"
+          ]
+        }
+      }
+    },
+    "app_launch": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          },
+          "wait": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "package",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "component",
+            "content_notice",
+            "content_trust",
+            "foreground",
+            "launch_state",
+            "note",
+            "ok",
+            "package",
+            "resumed_activity",
+            "total_time_ms",
+            "wait_time_ms",
+            "waited"
+          ]
+        }
+      }
+    },
+    "app_logs": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "buffer": {
+            "enum": [
+              "main",
+              "crash",
+              "main,crash"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "V",
+              "D",
+              "I",
+              "W",
+              "E",
+              "F"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "lines": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "since": {
+            "maxLength": 18,
+            "minLength": 18,
+            "pattern": "^\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "package"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "development_inspection_failed",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "android_user",
+            "app_snapshot",
+            "buffers",
+            "captured_at_utc",
+            "claim_boundary",
+            "content_notice",
+            "content_trust",
+            "lines",
+            "max_bytes",
+            "minimum_level",
+            "mutations",
+            "package",
+            "privacy",
+            "requested_lines",
+            "schema_version",
+            "serial",
+            "status",
+            "truncated",
+            "uid"
+          ]
+        }
+      }
+    },
+    "app_open_link": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          },
+          "uri": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "note",
+            "ok",
+            "package",
+            "uri"
+          ]
+        }
+      }
+    },
+    "app_state": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "package"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "api_level",
+            "content_notice",
+            "content_trust",
+            "device_time",
+            "foreground",
+            "last_exit",
+            "note",
+            "package",
+            "pids",
+            "resumed_activity",
+            "running",
+            "sources"
+          ]
+        }
+      }
+    },
+    "app_stop": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "note",
+            "ok",
+            "package",
+            "still_running"
+          ]
+        }
+      }
+    },
+    "app_validate": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "expected_debuggable": {
+            "type": "boolean"
+          },
+          "expected_version_code": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "package"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "development_inspection_failed",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "android_user",
+            "apk_paths",
+            "build_evidence",
+            "checks",
+            "claim_boundary",
+            "content_notice",
+            "content_trust",
+            "exit_code",
+            "installation",
+            "listing_status",
+            "metadata",
+            "mutations",
+            "note",
+            "observed_at_utc",
+            "package",
+            "package_uid",
+            "schema_version",
+            "serial",
+            "status"
+          ]
+        }
+      }
+    },
+    "build_modes": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ai_workflow",
+            "dimensions",
+            "schema_version",
+            "sources",
+            "status"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ai_workflow",
+            "dimensions",
+            "schema_version",
+            "sources",
+            "status"
+          ]
+        }
+      }
+    },
+    "debug_app_inspect": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "development_inspection_failed",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "error": "incomplete_evidence",
+          "isError": true,
+          "keys": [
+            "debugger_attached",
+            "error",
+            "failure",
+            "mutations",
+            "note",
+            "persisted_configuration",
+            "runtime_effective_selection",
+            "schema_version",
+            "serial",
+            "status"
+          ]
+        }
+      }
+    },
+    "dev_options_apply": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "enum": [
+                "airplane-mode",
+                "daltonizer",
+                "force-dark",
+                "pointer-location"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "fast-ui",
+              "touches",
+              "stay-awake",
+              "desktop-testing",
+              "layout-debug",
+              "lifecycle-stress",
+              "performance-capture",
+              "battery-doze",
+              "rtl-large-font",
+              "accessibility-display",
+              "input-visualization",
+              "network-degraded",
+              "background-restricted",
+              "debugger-attach"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "error": "apply_failed",
+          "isError": true,
+          "keys": [
+            "device",
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        }
+      }
+    },
+    "dev_options_restore": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "fast-ui",
+              "touches",
+              "stay-awake",
+              "desktop-testing",
+              "layout-debug",
+              "lifecycle-stress",
+              "performance-capture",
+              "battery-doze",
+              "rtl-large-font",
+              "accessibility-display",
+              "input-visualization",
+              "network-degraded",
+              "background-restricted",
+              "debugger-attach"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "note",
+            "ok",
+            "pending",
+            "pending_before",
+            "results"
+          ]
+        }
+      }
+    },
+    "developer_options_inspect": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "missing_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "command",
+            "content_notice",
+            "content_trust",
+            "detection",
+            "device",
+            "note",
+            "ok",
+            "settings",
+            "target_serial"
+          ]
+        }
+      }
+    },
+    "device_info": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "build_codename",
+            "content_notice",
+            "content_trust",
+            "device",
+            "lock",
+            "model",
+            "preview_sdk",
+            "release",
+            "screen",
+            "sdk",
+            "sdk_full"
+          ]
+        }
+      }
+    },
+    "dex_displays": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "missing_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "command",
+            "confirmed_dex_display_id",
+            "content_notice",
+            "content_trust",
+            "displays",
+            "note",
+            "reason",
+            "schema_version",
+            "serial",
+            "status"
+          ]
+        }
+      }
+    },
+    "dex_inspect": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "missing_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "claim_boundary",
+            "command",
+            "content_notice",
+            "content_trust",
+            "device",
+            "dex",
+            "displays",
+            "mutations",
+            "schema_version",
+            "serial",
+            "workflow"
+          ]
+        }
+      }
+    },
+    "diagnostic_logs": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "V",
+              "D",
+              "I",
+              "W",
+              "E",
+              "F"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "lines": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minutes": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "topic": {
+            "enum": [
+              "window",
+              "dex",
+              "print"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "topic"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "development_inspection_failed",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "error": "development_inspection_failed",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        }
+      }
+    },
+    "doctor": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "adb_path",
+            "adb_version",
+            "daemon",
+            "daemon_reason",
+            "devices",
+            "driver_hint",
+            "managed",
+            "os",
+            "plugdev",
+            "udev"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "adb_path",
+            "adb_version",
+            "daemon",
+            "daemon_reason",
+            "devices",
+            "driver_hint",
+            "managed",
+            "os",
+            "plugdev",
+            "udev"
+          ]
+        }
+      }
+    },
+    "help": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "primer",
+              "session",
+              "safety",
+              "build-install-test",
+              "ui-testing",
+              "android-versions",
+              "build-modes",
+              "logging",
+              "tool-catalog",
+              "dev-options",
+              "errors",
+              "failure"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "mime_type",
+            "text",
+            "topic",
+            "uri"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "mime_type",
+            "text",
+            "topic",
+            "uri"
+          ]
+        }
+      }
+    },
+    "install_apk": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "apk": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "grant": {
+            "default": false,
+            "type": "boolean"
+          },
+          "reinstall": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apk",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "apk",
+            "ok",
+            "reinstall"
+          ]
+        }
+      }
+    },
+    "key": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "BACK",
+              "HOME",
+              "ENTER",
+              "APP_SWITCH",
+              "POWER",
+              "DEL"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "key",
+            "ok"
+          ]
+        }
+      }
+    },
+    "list_devices": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "devices"
+          ]
+        }
+      }
+    },
+    "log_mark": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "mark",
+            "note",
+            "precision"
+          ]
+        }
+      }
+    },
+    "logcat_tail": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "V",
+              "D",
+              "I",
+              "W",
+              "E",
+              "F"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "lines": {
+            "default": 100,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "since": {
+            "maxLength": 18,
+            "minLength": 18,
+            "pattern": "^\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}$",
+            "type": "string"
+          },
+          "tag": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "lines"
+          ]
+        }
+      }
+    },
+    "logging_guide": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "topic": {
+            "enum": [
+              "all",
+              "samsung",
+              "vendor",
+              "window",
+              "dex",
+              "print",
+              "wifi",
+              "app"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ai_workflow",
+            "cost",
+            "device_access",
+            "effects",
+            "schema_version",
+            "status",
+            "topics"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ai_workflow",
+            "cost",
+            "device_access",
+            "effects",
+            "schema_version",
+            "status",
+            "topics"
+          ]
+        }
+      }
+    },
+    "permission_grant": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          },
+          "permission": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "permission",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "action",
+            "note",
+            "ok",
+            "package",
+            "permission"
+          ]
+        }
+      }
+    },
+    "permission_revoke": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "package": {
+            "maxLength": 255,
+            "minLength": 3,
+            "type": "string"
+          },
+          "permission": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "permission",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "action",
+            "note",
+            "ok",
+            "package",
+            "permission"
+          ]
+        }
+      }
+    },
+    "screenshot": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "max_dimension": {
+            "default": 1024,
+            "maximum": 1280,
+            "minimum": 256,
+            "type": "integer"
+          },
+          "quality": {
+            "default": 80,
+            "maximum": 90,
+            "minimum": 40,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "image",
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "height",
+            "max_dimension",
+            "width"
+          ]
+        }
+      }
+    },
+    "setup_status": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "adb_path",
+            "distribution_package",
+            "installed",
+            "os_hints",
+            "would_download",
+            "would_path"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "adb_path",
+            "distribution_package",
+            "installed",
+            "os_hints",
+            "would_download",
+            "would_path"
+          ]
+        }
+      }
+    },
+    "swipe": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "duration_ms": {
+            "default": 300,
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "x1": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "x2": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y1": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y2": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ok"
+          ]
+        }
+      }
+    },
+    "tap": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "x": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 20000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "ok",
+            "tapped"
+          ]
+        }
+      }
+    },
+    "test_run": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "method": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "runner": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "test_package": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 50,
+            "maximum": 55,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "test_package",
+          "runner",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "claim_boundary",
+            "cleanup",
+            "content_notice",
+            "content_trust",
+            "counts",
+            "device",
+            "elapsed_s",
+            "failures",
+            "failures_omitted",
+            "passed",
+            "progress",
+            "reason",
+            "run_id",
+            "status",
+            "test_package"
+          ]
+        }
+      }
+    },
+    "test_status": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "maxLength": 12,
+            "minLength": 12,
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "unknown_run",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "claim_boundary",
+            "cleanup",
+            "content_notice",
+            "content_trust",
+            "counts",
+            "device",
+            "elapsed_s",
+            "failures",
+            "failures_omitted",
+            "passed",
+            "progress",
+            "reason",
+            "run_id",
+            "status",
+            "test_package"
+          ]
+        }
+      }
+    },
+    "tool_catalog": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "enum": [
+              "testing",
+              "mirroring",
+              "aosp-build",
+              "lineage-build",
+              "image-inspection",
+              "remote-worker"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "command",
+            "detection_policy",
+            "exit_code",
+            "goal",
+            "goal_description",
+            "host",
+            "schema_version",
+            "status",
+            "tools"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "command",
+            "detection_policy",
+            "exit_code",
+            "goal",
+            "goal_description",
+            "host",
+            "schema_version",
+            "status",
+            "tools"
+          ]
+        }
+      }
+    },
+    "type": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "char_delay_ms": {
+            "default": 0,
+            "maximum": 2000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "n",
+            "ok"
+          ]
+        }
+      }
+    },
+    "ui_summary": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "nodes",
+            "source"
+          ]
+        }
+      }
+    },
+    "ui_tap_text": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "index": {
+            "maximum": 499,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resource_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "match_count",
+            "matched",
+            "note",
+            "ok",
+            "tapped"
+          ]
+        }
+      }
+    },
+    "ui_wait": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "gone": {
+            "default": false,
+            "type": "boolean"
+          },
+          "resource_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 10,
+            "maximum": 55,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "condition",
+            "content_notice",
+            "content_trust",
+            "first_match",
+            "match_count",
+            "met",
+            "note",
+            "polls",
+            "selector",
+            "timed_out",
+            "timeout_s",
+            "waited_s"
+          ]
+        }
+      }
+    }
+  }
+}

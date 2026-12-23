@@ -13,8 +13,19 @@ CHECK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECK)
 
 
-def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_version=None, missing_rules=False):
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+RELEASE_INFO = {"RELEASE": True, "COMMIT": COMMIT, "DIRTY": False, "BUILD_DATE": "2026-01-01T00:00:00Z", "SOURCE": None}
+
+
+def info_text(**changes):
+    values = {**RELEASE_INFO, **changes}
+    return "".join(f"{key} = {value!r}\n" for key, value in values.items())
+
+
+def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_version=None, missing_rules=False,
+             build_info=None, source_build_info=None, missing_build_info=False):
     version = CHECK.version()
+    build_info = info_text() if build_info is None else build_info
     info = f"adapt_adb-{version}.dist-info"
     members = {
         info + "/METADATA": f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\nRequires-Python: >=3.11\n",
@@ -24,7 +35,11 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         "adapt_adb/__main__.py": "",
         "adapt_adb/__init__.py": "__version__ = " + repr(cli_version or version),
         "adapt_adb/resources/dex_bridge/build.json": "{}",
+        "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar": "synthetic ui helper fixture",
+        "adapt_adb/resources/ui_bridge/build.json": "{}",
     }
+    if not missing_build_info:
+        members["adapt_adb/_build_info.py"] = build_info
     if not missing_bridge:
         members["adapt_adb/resources/dex_bridge/adapt-dex-bridge.jar"] = "synthetic bridge fixture"
     if not missing_rules:
@@ -38,9 +53,12 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         for path, data in members.items():
             archive.writestr(path, data)
     with tarfile.open(folder / f"adapt_adb-{version}.tar.gz", "w:gz") as archive:
-        member = tarfile.TarInfo(f"adapt_adb-{version}/pyproject.toml")
-        content = b"[project]";member.size = len(content)
-        archive.addfile(member, io.BytesIO(content))
+        files = {"pyproject.toml": "[project]",
+                 "src/adapt_adb/_build_info.py": build_info if source_build_info is None else source_build_info}
+        for path, text in files.items():
+            member = tarfile.TarInfo(f"adapt_adb-{version}/{path}")
+            content = text.encode();member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
 
 
 def test_correct_packages_have_hashed_records(tmp_path):
@@ -90,4 +108,35 @@ def test_wrong_package_identity_cannot_ship(tmp_path):
 def test_wrong_installed_cli_version_cannot_ship(tmp_path):
     packages(tmp_path, cli_version="999.0.0")
     with pytest.raises(ValueError, match="Installed CLI version"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_missing_build_provenance_is_not_a_complete_package(tmp_path):
+    packages(tmp_path, missing_build_info=True)
+    with pytest.raises(ValueError, match="_build_info.py"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_a_dev_build_passes_without_a_tag_but_cannot_publish(tmp_path):
+    packages(tmp_path, build_info=info_text(RELEASE=False, DIRTY=True, SOURCE="~/src/ADAPT"))
+    assert len(CHECK.check_dist(tmp_path)) == 2
+    with pytest.raises(ValueError, match="release build"):
+        CHECK.check_dist(tmp_path, "v" + CHECK.version())
+
+
+def test_a_release_build_must_not_record_its_build_folder(tmp_path):
+    packages(tmp_path, build_info=info_text(SOURCE="/home/runner/work/ADAPT/ADAPT"))
+    with pytest.raises(ValueError, match="build folder"):
+        CHECK.check_dist(tmp_path, "v" + CHECK.version())
+
+
+def test_wheel_and_source_archive_must_record_the_same_build(tmp_path):
+    packages(tmp_path, source_build_info=info_text(COMMIT="f" * 40))
+    with pytest.raises(ValueError, match="different builds"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_malformed_build_provenance_is_rejected(tmp_path):
+    packages(tmp_path, build_info=info_text(COMMIT="not-a-commit"))
+    with pytest.raises(ValueError, match="commit"):
         CHECK.check_dist(tmp_path)

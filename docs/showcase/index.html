@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>ADAPT Showcase</title>
-<meta name="description" content="Interactive visual tour of ADAPT 0.2.0: nine generated, source-derived terminal illustrations and one actual offline CLI capture.">
+<meta name="description" content="Interactive visual tour of ADAPT 0.3.0: nine generated, source-derived terminal illustrations and one actual offline CLI capture.">
 <style>
 :root{
   --fb-fg:#14201a; --fb-muted:#4d5d55; --fb-card:#ffffff; --fb-border:#c9d5ce; --fb-soft:#eef3f0;
@@ -156,7 +156,7 @@ button{font:inherit;color:inherit;cursor:pointer}
       <p class="subtitle">ANDROID DEVICE AGENT PROVISIONING TOOLKIT</p>
     </div>
     <div>
-      <p class="lede"><strong>ADAPT 0.2.0</strong> &middot; MIT &middot; Python 3.11+. A visual tour of ten terminal views.
+      <p class="lede"><strong>ADAPT 0.3.0</strong> &middot; MIT &middot; Python 3.11+. A visual tour of ten terminal views.
         Nine are <strong>generated illustrations</strong> built from the source with synthetic values; nothing was run on a host or device to make them.
         One is the <strong>actual output</strong> of an offline CLI command, rendered to an image.</p>
       <div class="meter" role="img" aria-label="Nine of ten views generated, one actual"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="real"></i><span>9 generated + 1 actual</span></div>
@@ -426,7 +426,7 @@ button{font:inherit;color:inherit;cursor:pointer}
       <p class="kind"><strong>Actual.</strong> Real output of an offline CLI command, rendered below. Not a Windows Terminal screenshot.</p>
       <h3>Highlights <span class="hint">(press one to light its lines)</span></h3>
       <ul class="hls"><li><button type="button" class="hl" data-h="real" aria-pressed="false">Real stdout</button><span>Captured by running the CLI from this checkout (exit 0, sha256 09c1ba0cdfaa...). Not edited, not colored.</span></li><li><button type="button" class="hl" data-h="table" aria-pressed="false">API 29 to 38</button><span>Nine released platform versions and the Android 18 beta mapped to API levels. Android 12 appears twice: API 31 and 32 (12L).</span></li><li><button type="button" class="hl" data-h="caveat" aria-pressed="false">Planning data</button><span>The matrix does not certify ADAPT on every Android version or OEM build.</span></li></ul>
-      <div class="prov"><h3>Provenance</h3><dl><dt>Command</dt><dd><code>adapt --no-banner --no-tips android versions</code></dd><dt>Exit code</dt><dd>0</dd><dt>stdout sha256</dt><dd><code>09c1ba0cdfaa7cf7873c70b4c4215c6875123a2df8712b5622b390e7948bad05</code></dd><dt>Source tree sha256</dt><dd><code>1015ae9d8dd8d8e64a7caf6afd9238718e8ba1d75d97e29f44150595da2406d8</code></dd></dl><p class="links">Files: <a href="../assets/cli-android-versions.txt">stdout .txt</a> &middot; <a href="../assets/cli-android-versions.provenance.json">provenance .json</a> &middot; <a href="../assets/cli-android-versions-rendered.png">rendered .png</a> &middot; <a href="../assets/cli-android-versions-rendered.svg">rendered .svg</a></p></div>
+      <div class="prov"><h3>Provenance</h3><dl><dt>Command</dt><dd><code>adapt --no-banner --no-tips android versions</code></dd><dt>Exit code</dt><dd>0</dd><dt>stdout sha256</dt><dd><code>09c1ba0cdfaa7cf7873c70b4c4215c6875123a2df8712b5622b390e7948bad05</code></dd><dt>Source tree sha256</dt><dd><code>1067d2bdcd73b917980205fed9fe0b597c63c65f50997e640137930b90f39f04</code></dd></dl><p class="links">Files: <a href="../assets/cli-android-versions.txt">stdout .txt</a> &middot; <a href="../assets/cli-android-versions.provenance.json">provenance .json</a> &middot; <a href="../assets/cli-android-versions-rendered.png">rendered .png</a> &middot; <a href="../assets/cli-android-versions-rendered.svg">rendered .svg</a></p></div>
       <details class="src"><summary>Sources and boundary</summary>
         <ul><li><code>src/adapt_adb/android_support.py</code></li><li><code>src/adapt_adb/cli.py</code></li><li><code>docs/android-support.md</code></li></ul>
         <p>Offline and read-only: no device, host probe or network. The image is a rendered capture, not a Windows Terminal screenshot.</p>

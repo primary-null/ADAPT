@@ -31,6 +31,9 @@ jobs:
         with:
           python-version: '3.11'
       - name: Test and build wheel and source archive
+        env:
+          # setup.py marks the build as a release (plain `adapt --version`) only for this exact tag.
+          ADAPT_BUILD_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           python -m pip install build twine pytest '.[mcp]'
           python -m pytest -q
@@ -102,6 +105,16 @@ jobs:
           python -m pipx runpip adapt-adb check
           python -m pipx run --spec "$wheel" adapt --help
           python -m pipx run --spec "$wheel" adapt android versions
+      - name: Version line is plain for a release
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          wheel=$(python -c "from pathlib import Path; print(next(Path('dist').glob('*.whl')).resolve())")
+          line=$(python -m pipx run --spec "$wheel" adapt --version)
+          echo "$line"
+          if [ "$REF_TYPE" = tag ]; then test "$line" = "adapt ${RELEASE_TAG#v}"; fi
       - name: Validate the MCP optional installation
         shell: bash
         run: |

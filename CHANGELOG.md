@@ -4,6 +4,39 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.3.0
+
+### Check before you upgrade
+
+- **Two AI sessions can no longer act on one phone at once.** The first session to act holds the phone
+  until 60 seconds after its last action. Another session gets `device_busy`, which names the holder.
+  Reading the screen or logs is never blocked. `ADAPT_DEVICE_LEASES=0` turns this off.
+- **ADAPT now copies a small screen reader to `/data/local/tmp`** on the phone, once per version.
+  `--read-only` sessions never do. `ADAPT_UI_BACKEND=uiautomator` keeps the old method.
+- **The MCP server keeps a log of its tool calls on your computer.** It holds the tool name, result,
+  duration and phone model, never arguments, screen text, serials or addresses, and is never sent
+  anywhere. `ADAPT_METRICS=0` turns it off.
+
+### Added
+
+- **A faster screen reader.** `ui_summary`, `ui_tap_text` and `ui_wait` can read screens with constant
+  animation and both apps in split screen. ADAPT falls back to `uiautomator` when needed.
+- **`adapt upgrade`** for installs made with uv. It names the ADAPT servers that are still running,
+  checks the new version, and puts the old one back if the checks fail.
+- **`adapt stats`** summarises the tool-call log: calls, failures and timing for each tool.
+- **`adapt input text`** types into the focused field, with an optional delay between characters. The
+  MCP `type` tool has the same option.
+- **Cancelling a tool call** in your AI client now stops the work on the phone.
+- **A versioned MCP tool interface.** Every result names the version, and
+  `docs/mcp-changelog.md` lists each change.
+- `adapt --version` names the commit for a build made from a checkout.
+
+### Fixed
+
+- Quotes, `$`, `;`, backslashes and a literal `%s` are typed exactly as written.
+- A phone connected under two wireless names is shown as one phone, and either name works.
+- A failed screen read now says why, for example a locked screen or another tool using the phone.
+
 ## 0.2.0
 
 The first release since 0.1.1 (2026-11-13).

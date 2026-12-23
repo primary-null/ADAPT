@@ -1,0 +1,30 @@
+name: Release notes
+# When the changelog changes on main, the newest release page gets the same text.
+# Only the description changes: never the tag, the files or the pre-release flag.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md, scripts/release_notes.py, .github/workflows/release-notes.yml]
+permissions:
+  contents: read
+concurrency:
+  group: release-notes
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Update the newest release description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list --repo "$REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          python3 scripts/release_notes.py "${tag#v}" --output "$RUNNER_TEMP/notes.md"
+          gh release edit "$tag" --repo "$REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"

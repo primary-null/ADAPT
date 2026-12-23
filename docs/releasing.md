@@ -24,6 +24,8 @@ included as a runnable desktop program in the Python package.
    an asset in a published release; fix it in a new version.
 6. Download the wheel from the public release without a GitHub login. Check SHA256SUMS.txt and test
    the exact README pipx commands from a clean temporary pipx home before claiming delivery.
+7. To correct the notes of the newest release, change its `CHANGELOG.md` section on `main`.
+   `.github/workflows/release-notes.yml` then updates the release page. It never changes the tag or files.
 
 Alpha releases are marked pre-release on GitHub. `/releases/latest` excludes pre-releases, so README
 download links use a specific published tag and versioned asset URL. Update those links each release.

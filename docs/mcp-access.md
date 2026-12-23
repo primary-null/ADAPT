@@ -95,7 +95,7 @@ Clients see the rule in the advertised schema: for these 14 tools `device` is li
 
 ### Sharing a phone between sessions
 
-*Offline-tested (`tests/test_mcp_leases.py`, `tests/test_mcp_cancellation.py`); not yet verified with two live sessions.*
+*Offline-tested (`tests/test_mcp_leases.py`, `tests/test_mcp_cancellation.py`), and checked with two live sessions on two phones ([validation](validation.md)). Cancellation is offline-tested only.*
 
 Each AI session (Claude Code, Claude Desktop, an editor, another agent) starts its own `adapt mcp`, so two sessions can reach one phone. So that their taps do not interleave, the 14 tools that act on the phone take that phone's **lease** first:
 

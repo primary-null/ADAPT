@@ -172,8 +172,10 @@ def _no_process(*args: Any, **kwargs: Any) -> Any:
 def _scenario(name: str, state: Path) -> Iterator[None]:
     """Fake the host for one scenario: no adb at all, or one ready fake device."""
     import adapt_adb.adb as adb_mod
+    import adapt_adb.android_support
     import adapt_adb.cli as cli_mod
     import adapt_adb.desktop
+    import adapt_adb.dev_options
     import adapt_adb.development
     import adapt_adb.device_state
     import adapt_adb.dex
@@ -189,7 +191,6 @@ def _scenario(name: str, state: Path) -> Iterator[None]:
         mock.patch.dict(os.environ, env, clear=True),
         mock.patch.object(tools, "resolve_adb", lambda: adb_path),
         mock.patch.object(adb_mod, "_real_managed_registration", lambda override_var: None),
-        mock.patch.object(doctor_mod, "preflight_adb_server", lambda *a, **k: None),
         mock.patch.object(doctor_mod, "_is_windows_admin", lambda: False),
         mock.patch.object(cli_mod, "_is_windows_admin", lambda: False),
         mock.patch.object(agent_tools, "state_dir", lambda: state / "dev-options-snapshots"),
@@ -199,10 +200,13 @@ def _scenario(name: str, state: Path) -> Iterator[None]:
         mock.patch("subprocess.run", _no_process if adb_path is None else _fake_run(_png_bytes())),
         mock.patch("subprocess.Popen", _no_process if adb_path is None else _FakeProc),
     ]
-    # Every module that imported `adapt_adb.adb.resolve_adb` by name finds the same fake.
-    patches += [mock.patch.object(module, "resolve_adb", lambda: adb_path)
-                for module_name, module in sorted(sys.modules.items())
-                if module_name.startswith("adapt_adb") and getattr(module, "resolve_adb", None) is adb_mod.resolve_adb]
+    # Every module that imported these by name finds the same fake; otherwise the snapshot would
+    # depend on the adb server that happens to run on this computer.
+    for attribute, real, fake in (("resolve_adb", adb_mod.resolve_adb, lambda: adb_path),
+                                  ("preflight_adb_server", doctor_mod.preflight_adb_server, lambda *a, **k: None)):
+        patches += [mock.patch.object(module, attribute, fake)
+                    for module_name, module in sorted(sys.modules.items())
+                    if module_name.startswith("adapt_adb") and getattr(module, attribute, None) is real]
     with contextlib.ExitStack() as stack:
         for patch in patches:
             stack.enter_context(patch)

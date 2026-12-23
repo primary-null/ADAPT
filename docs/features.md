@@ -17,7 +17,7 @@ Counts, flags and examples are taken from the 0.3.0 source. See the [command ref
 | Authored help topics | **82** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.0: 3,698 Python tests in 95 modules (see [validation](validation.md)) and 119 native `#[test]` functions. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.0: 3,699 Python tests in 95 modules (see [validation](validation.md)) and 119 native `#[test]` functions. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
 | Failure guides (`adapt explain --list`) | **325** in 0.3.0, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
 These counts are for 0.3.0, which adds `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.

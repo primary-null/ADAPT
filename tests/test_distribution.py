@@ -2,6 +2,10 @@
 import importlib.util
 from pathlib import Path
 import io
+import os
+import shutil
+import subprocess
+import sys
 import tarfile
 import zipfile
 
@@ -140,3 +144,24 @@ def test_malformed_build_provenance_is_rejected(tmp_path):
     packages(tmp_path, build_info=info_text(COMMIT="not-a-commit"))
     with pytest.raises(ValueError, match="commit"):
         CHECK.check_dist(tmp_path)
+
+
+def test_a_source_archive_from_a_clean_tagged_checkout_is_a_release(tmp_path):
+    """setuptools builds the archive's folder inside the checkout, which must not count as a change."""
+    pytest.importorskip("setuptools")
+    root = tmp_path / "checkout"
+    (root / "src/adapt_adb").mkdir(parents=True)
+    for name in ("setup.py", "src/adapt_adb/build_info.py", ".gitignore"):
+        shutil.copy2(ROOT / name, root / name)
+    (root / "pyproject.toml").write_text('[project]\nname = "adapt-adb"\nversion = "9.9.9"\n'
+                                         '[tool.setuptools.packages.find]\nwhere = ["src"]\n', encoding="utf-8")
+    (root / "src/adapt_adb/__init__.py").write_text("", encoding="utf-8")
+    env = {**os.environ, **{f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER")
+                            for key, value in (("NAME", "t"), ("EMAIL", "t@example.invalid"))}}
+    env.pop("ADAPT_BUILD_RELEASE_TAG", None)
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"], ["tag", "v9.9.9"]):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    subprocess.run([sys.executable, "setup.py", "-q", "sdist"], cwd=root, env=env, check=True, capture_output=True)
+    with tarfile.open(root / "dist/adapt_adb-9.9.9.tar.gz") as archive:
+        text = archive.extractfile("adapt_adb-9.9.9/src/adapt_adb/_build_info.py").read().decode()
+    assert "RELEASE = True" in text and "DIRTY = False" in text

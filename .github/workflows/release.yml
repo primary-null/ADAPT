@@ -32,23 +32,18 @@ jobs:
           python-version: '3.11'
       - name: Test and build wheel and source archive
         env:
-          # setup.py marks the build as a release (plain `adapt --version`) only for this exact tag.
-          ADAPT_BUILD_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
+          # setup.py marks the build as a release (plain `adapt --version`) only for this exact tag.
+          # A rehearsal uses the tag this version would get, so it meets the same checks.
+          export ADAPT_BUILD_RELEASE_TAG="${TAG:-v$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")}"
+          echo "RELEASE_TAG=$ADAPT_BUILD_RELEASE_TAG" >> "$GITHUB_ENV"
           python -m pip install build twine pytest '.[mcp]'
           python -m pytest -q
           python -m build
           python -m twine check dist/*
       - name: Validate packages and write checksums
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          if [ "$REF_TYPE" = tag ]; then
-            python scripts/check_distribution.py dist --tag "$RELEASE_TAG"
-          else
-            python scripts/check_distribution.py dist
-          fi
+        run: python scripts/check_distribution.py dist --tag "$RELEASE_TAG"
       - name: Write the release notes from CHANGELOG.md
         run: |
           python scripts/release_notes.py "$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")" --output release-notes.md
@@ -107,14 +102,11 @@ jobs:
           python -m pipx run --spec "$wheel" adapt android versions
       - name: Version line is plain for a release
         shell: bash
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           wheel=$(python -c "from pathlib import Path; print(next(Path('dist').glob('*.whl')).resolve())")
-          line=$(python -m pipx run --spec "$wheel" adapt --version)
+          line=$(python -m pipx run --spec "$wheel" adapt --version | tr -d '\r')
           echo "$line"
-          if [ "$REF_TYPE" = tag ]; then test "$line" = "adapt ${RELEASE_TAG#v}"; fi
+          python -c "import sys; from pathlib import Path; sys.exit(sys.argv[1] != 'adapt ' + Path(sys.argv[2]).name.split('-')[1])" "$line" "$wheel"
       - name: Validate the MCP optional installation
         shell: bash
         run: |

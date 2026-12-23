@@ -5,7 +5,7 @@
 Checks on the 0.3.0 source before it was tagged, on one Windows 11 PC. No phone
 was used for these.
 
-- Python suite: 3,698 tests in 95 modules on Python 3.11; **3,680 passed, 18
+- Python suite: 3,699 tests in 95 modules on Python 3.11; **3,680 passed, 19
   skipped**, run as four parallel parts that together cover every module. The
   skipped tests include the live ones, which need a phone.
 

@@ -56,9 +56,10 @@ class BuildPyWithInfo(build_py):
 
 class SdistWithInfo(sdist):
     def make_release_tree(self, base_dir, files):
+        # Ask Git first: the release tree is created inside the checkout and would make it look dirty.
+        text = _module_text(ROOT / "src" / Path(*TARGET))
         super().make_release_tree(base_dir, files)
         target = Path(base_dir, "src").joinpath(*TARGET)
-        text = _module_text(ROOT / "src" / Path(*TARGET))
         if text is not None:
             if target.exists():
                 target.unlink()  # may be a hard link to the source tree's file; never write through it

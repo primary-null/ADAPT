@@ -3,6 +3,13 @@ name: Release Python CLI
 on:
   push:
     tags: ['v*']
+  # Rehearse the build and installs when the release setup changes. Only a tag publishes.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - pyproject.toml
+      - scripts/check_distribution.py
+      - scripts/release_notes.py
   workflow_dispatch:
 
 permissions:
@@ -71,14 +78,21 @@ jobs:
         with:
           name: python-distributions
           path: dist
-      - name: Give pipx private folders
-        # The Linux image points pipx at /opt/pipx, which other accounts can change, so pipx refuses it.
+      - name: Give pipx private folders and a private Python
+        # pipx refuses paths that other accounts can change. The Linux image points it at /opt/pipx and
+        # keeps Python under /opt, and both are writable by everyone.
         if: runner.os == 'Linux'
         run: |
           install -d -m 700 "$RUNNER_TEMP/pipx" "$RUNNER_TEMP/pipx-bin"
           echo "PIPX_HOME=$RUNNER_TEMP/pipx" >> "$GITHUB_ENV"
           echo "PIPX_BIN_DIR=$RUNNER_TEMP/pipx-bin" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/pipx-bin" >> "$GITHUB_PATH"
+          path=$(readlink -f "$(command -v python)")
+          while [ "$path" != / ]; do
+            sudo chown "$(id -u)" "$path"
+            sudo chmod go-w "$path"
+            path=$(dirname "$path")
+          done
       - name: Install the wheel into an isolated CLI environment
         shell: bash
         run: |

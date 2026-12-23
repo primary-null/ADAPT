@@ -20,7 +20,7 @@ included as a runnable desktop program in the Python package.
    It checks base CLI and optional MCP installation without contacting a device. The source archive
    is separately installed on Linux.
 5. Only after every gate passes, the workflow attests all files and publishes the complete alpha
-   pre-release. A manual workflow run tests packaging but does not publish anything. Never replace
+   pre-release. A manual run, or a pull request that changes the release setup, tests packaging but does not publish anything. Never replace
    an asset in a published release; fix it in a new version.
 6. Download the wheel from the public release without a GitHub login. Check SHA256SUMS.txt and test
    the exact README pipx commands from a clean temporary pipx home before claiming delivery.

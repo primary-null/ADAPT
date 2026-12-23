@@ -71,6 +71,14 @@ jobs:
         with:
           name: python-distributions
           path: dist
+      - name: Give pipx private folders
+        # The Linux image points pipx at /opt/pipx, which other accounts can change, so pipx refuses it.
+        if: runner.os == 'Linux'
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/pipx" "$RUNNER_TEMP/pipx-bin"
+          echo "PIPX_HOME=$RUNNER_TEMP/pipx" >> "$GITHUB_ENV"
+          echo "PIPX_BIN_DIR=$RUNNER_TEMP/pipx-bin" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/pipx-bin" >> "$GITHUB_PATH"
       - name: Install the wheel into an isolated CLI environment
         shell: bash
         run: |

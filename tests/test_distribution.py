@@ -148,7 +148,7 @@ def test_malformed_build_provenance_is_rejected(tmp_path):
 
 def test_a_source_archive_from_a_clean_tagged_checkout_is_a_release(tmp_path):
     """setuptools builds the archive's folder inside the checkout, which must not count as a change."""
-    pytest.importorskip("setuptools")
+    pytest.importorskip("setuptools", minversion="77.0.0")  # what pyproject.toml builds with
     root = tmp_path / "checkout"
     (root / "src/adapt_adb").mkdir(parents=True)
     for name in ("setup.py", "src/adapt_adb/build_info.py", ".gitignore"):

@@ -46,17 +46,6 @@ The first release since 0.1.1 (2026-11-13).
 - `list_devices` reports adb's own connection type when adb provides it.
 - The wheel includes the Linux udev rules file.
 
-### Known limits
-
-- Most new features are tested offline only. Not yet tried on a real phone: QR pairing through to a
-  paired phone, the pinned scrcpy 5.1, seven of the ten new profiles, and several of the new MCP
-  tools, including `test_run`, `app_open_link` and the permission tools.
-- No AI client registration written by `adapt agent install` has been checked in the real client.
-- The native Windows receiver is experimental source and is not part of this package.
-
-See [known limitations](https://github.com/primary-null/ADAPT/blob/v0.2.0/docs/known-limitations.md)
-and [validation](https://github.com/primary-null/ADAPT/blob/v0.2.0/docs/validation.md) for details.
-
 ## 0.1.1
 
 2026-11-13. The first published release.

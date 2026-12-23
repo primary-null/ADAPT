@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 import re
-import shlex
+import time
 import subprocess
 import sys
 from pathlib import Path
@@ -18,8 +20,16 @@ from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import UNSAFE_SHARED_SERVER_MESSAGE, classify, tag_payload
 from adapt_adb.mcp.access import MAX_DEVICE_LENGTH
 from adapt_adb.render.screenshot import capture_screenshot_jpeg
-from adapt_adb.render.ui_summary import UiDumpUnavailableError, capture_ui_summary
+from adapt_adb.render.ui_summary import UiDumpError, UiDumpUnavailableError, capture_ui_summary
 from adapt_adb.safety import is_log_mark
+from adapt_adb import device_groups
+from adapt_adb.input_text import (  # noqa: F401  (re-exported for callers and tests)
+    MAX_PACED_TYPE_CHARS,
+    MAX_TYPE_CHAR_DELAY_MS,
+    escape_adb_input_text,
+    input_text_chunks,
+    plan_input_text,
+)
 
 _ORIG_GET_CONNECTED_DEVICES = _adb_mod.get_connected_devices
 
@@ -143,7 +153,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "ui_summary",
-        "description": "Dump UI hierarchy and return compact interactive/labeled nodes with bounds and centers (no raw XML).",
+        "description": "Read the screen and return compact interactive/labeled nodes with bounds and centers (no raw XML). "
+                       "`source` says which reader answered: ADAPT's own helper (does not wait for an idle screen, reads every "
+                       "app window, lists them in `windows`) or `uiautomator` dump.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -197,12 +209,19 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "type",
-        "description": "Type text on the target device using escaped `adb shell input text`." + ACTS_ON_PHONE_NOTE,
+        "description": (
+            "Type text into the focused field with `adb shell input text`. Any printable single-line text works, "
+            "including quotes, `$`, `;`, `&`, `|`, backslashes and a literal `%s`: ADAPT quotes it for the device "
+            "shell, so never pre-escape it. Set `char_delay_ms` (for example 250) to send one character per call "
+            "with that pause, for terminal or IME-heavy apps that drop or double characters typed in one burst."
+            + ACTS_ON_PHONE_NOTE
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(explicit=True),
                 "text": {"type": "string", "maxLength": 2000},
+                "char_delay_ms": {"type": "integer", "minimum": 0, "maximum": MAX_TYPE_CHAR_DELAY_MS, "default": 0},
             },
             "required": ["text"],
         },
@@ -255,7 +274,7 @@ TOOL_SCHEMAS.extend([
     {"name": "tool_catalog", "description": "Read official tool acquisition guidance and PATH observations; never installs or executes discovered tools.",
      "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "enum": ["testing", "mirroring", "aosp-build", "lineage-build", "image-inspection", "remote-worker"]}}}},
     {"name": "app_validate", "description": "Check exact current-user package installation and optional version/debuggable expectations. Does not infer R8/signing or launch the app.",
-     "inputSchema": {"type": "object", "properties": {"device": _device_prop(), "package": {"type": "string", "minLength": 1, "maxLength": 255}, "expected_version_code": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807}, "expected_debuggable": {"type": "boolean"}}, "required": ["device", "package"]}},
+     "inputSchema": {"type": "object", "properties": {"device": _device_prop(), "package": {"type": "string", "minLength": 1, "maxLength": 255}, "expected_version_code": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "expected_debuggable": {"type": "boolean"}}, "required": ["device", "package"]}},
     {"name": "app_logs", "description": "Read an app's own logs (UID-filtered main and crash buffers; finite, result cut to about 20 KB). For one step's logs, call log_mark first and pass its mark as `since`; buffers are never cleared. Empty logs do not prove no crash: check app_state too.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop(), "package": {"type": "string", "minLength": 1, "maxLength": 255}, "lines": {"type": "integer", "minimum": 1, "maximum": 500}, "buffer": {"type": "string", "enum": ["main", "crash", "main,crash"]}, "level": {"type": "string", "enum": list(ALLOWED_LOG_LEVELS)}, "since": _since_prop()}, "required": ["device", "package"]}},
     {"name": "debug_app_inspect", "description": "Read persisted debug-app/wait settings on an exact device; transient runtime selection and debugger attachment remain unverified.",
@@ -523,6 +542,161 @@ def refused_command_error() -> dict[str, Any]:
     return tag_payload(payload, guide)
 
 
+# ---------------------------------------------------------------------------
+# Cooperative cancellation (MCP `notifications/cancelled`)
+# ---------------------------------------------------------------------------
+# A tool runs in a worker thread, which cannot be interrupted. The MCP dispatcher sets this event
+# when the client cancels the call; long tools check it between steps (`pause`), and adb commands
+# started while it is set are refused (`run_adb`) or, if already running, killed.
+_CANCEL_EVENT: contextvars.ContextVar[Any] = contextvars.ContextVar("adapt_cancel_event", default=None)
+_REAL_SUBPROCESS_RUN = subprocess.run
+_REAL_SLEEP = time.sleep
+_CANCEL_POLL_SECONDS = 0.1
+
+
+class CallCancelled(Exception):
+    """The MCP client cancelled this tool call; the tool stopped without finishing.
+
+    The SDK never sends a cancelled call's result, so this guide is only a fallback.
+    """
+
+    failure_id = "internal.unclassified"
+
+
+def set_cancel_event(event: Any) -> contextvars.Token:
+    return _CANCEL_EVENT.set(event)
+
+
+def reset_cancel_event(token: contextvars.Token) -> None:
+    _CANCEL_EVENT.reset(token)
+
+
+def call_cancelled() -> bool:
+    event = _CANCEL_EVENT.get()
+    return bool(event is not None and event.is_set())
+
+
+def raise_if_cancelled() -> None:
+    if call_cancelled():
+        raise CallCancelled()
+
+
+@contextlib.contextmanager
+def uncancellable() -> Any:
+    """Run cleanup (stopping what a cancelled call started) even though the call was cancelled."""
+    token = _CANCEL_EVENT.set(None)
+    try:
+        yield
+    finally:
+        _CANCEL_EVENT.reset(token)
+
+
+def pause(seconds: float, sleeper: Any = None) -> bool:
+    """Sleep `seconds` (with `sleeper`, default `time.sleep`); True when the call was cancelled.
+
+    With the real sleep and a cancel event, the wait ends as soon as the call is cancelled.
+    """
+    sleeper = _REAL_SLEEP if sleeper is None else sleeper
+    event = _CANCEL_EVENT.get()
+    if event is None:
+        sleeper(seconds)
+        return False
+    if sleeper is _REAL_SLEEP:
+        return bool(event.wait(max(0.0, seconds)))
+    sleeper(seconds)
+    return event.is_set()
+
+
+def _run_cancellable(argv: list[str], event: Any, *, timeout: float | None = None, input: Any = None,
+                     capture_output: bool = False, check: bool = False, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+    """`subprocess.run` that kills the child as soon as `event` is set (then raises `CallCancelled`)."""
+    if capture_output:
+        kwargs["stdout"] = subprocess.PIPE
+        kwargs["stderr"] = subprocess.PIPE
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with subprocess.Popen(argv, **kwargs) as proc:
+        pending_input = input
+        while True:
+            wait = _CANCEL_POLL_SECONDS if deadline is None else max(0.0, min(_CANCEL_POLL_SECONDS, deadline - time.monotonic()))
+            try:
+                stdout, stderr = proc.communicate(pending_input, timeout=wait)
+                break
+            except subprocess.TimeoutExpired:
+                pending_input = None
+                if event.is_set():
+                    proc.kill()
+                    proc.communicate()
+                    raise CallCancelled() from None
+                if deadline is not None and time.monotonic() >= deadline:
+                    proc.kill()
+                    stdout, stderr = proc.communicate()
+                    raise subprocess.TimeoutExpired(argv, timeout, output=stdout, stderr=stderr) from None
+        retcode = proc.poll()
+    if check and retcode:
+        raise subprocess.CalledProcessError(retcode, argv, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(argv, retcode, stdout, stderr)
+
+
+def _spawn(argv: list[str], *, cleanup: bool = False, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+    """Run one adb command; inside a cancellable MCP call, never start one after a cancel, and kill
+    a running one when the cancel arrives. A cleanup command (removing ADAPT's own temporary file)
+    always runs to completion."""
+    event = _CANCEL_EVENT.get()
+    if event is None or cleanup:
+        return subprocess.run(argv, **kwargs)
+    if event.is_set():
+        raise CallCancelled()
+    if subprocess.run is not _REAL_SUBPROCESS_RUN:
+        return subprocess.run(argv, **kwargs)  # a test's fake: nothing to kill
+    return _run_cancellable(argv, event, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Device leases (see `adapt_adb.mcp.leases`)
+# ---------------------------------------------------------------------------
+# Set by the MCP dispatcher only for a tool that acts on the phone. Called with adb's path and the
+# resolved device record after the target is resolved and before any adb command on the phone;
+# a returned payload refuses the call (`device_busy`).
+_LEASE_GATE: contextvars.ContextVar[Any] = contextvars.ContextVar("adapt_lease_gate", default=None)
+_PHONE_KEYS: dict[str, str] = {}
+
+
+def set_lease_gate(gate: Any) -> contextvars.Token:
+    return _LEASE_GATE.set(gate)
+
+
+def reset_lease_gate(token: contextvars.Token) -> None:
+    _LEASE_GATE.reset(token)
+
+
+def phone_key(adb_path: Path, record: dict[str, Any]) -> str:
+    """The name one phone has on every transport: its hardware serial when ADAPT can know it.
+
+    USB serial as listed; an mDNS name carries the serial; an `IP:PORT` transport is probed once
+    per process with a read-only `getprop ro.serialno` (cached; the transport name if that fails).
+    """
+    name = str(record.get("device") or "")
+    mdns = device_groups.mdns_hardware_serial(name)
+    if mdns:
+        return mdns
+    if record.get("transport") != "tcp" and ":" not in name:
+        return name
+    if name not in _PHONE_KEYS:
+        try:
+            probed = _probe_hardware_serial(adb_path, name)
+        except (SafetyError, UnsafeAdbServerError):
+            probed = None
+        _PHONE_KEYS[name] = probed if probed and re.fullmatch(r"[A-Za-z0-9._]{1,64}", probed) else name
+    return _PHONE_KEYS[name]
+
+
+def _lease_refusal(adb_path: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+    gate = _LEASE_GATE.get()
+    return None if gate is None else gate(adb_path, record)
+
+
 def _guard_adb_command(adb_path: Path, command_args: list[str]) -> None:
     """Apply the ADAPT argv guard and the port-5037 preflight before any adb spawn."""
     validate_adb_args(command_args)
@@ -543,7 +717,9 @@ def guarded_runner(adb_path: Path) -> Any:
         if not argv or argv[0] != str(adb_path):
             raise ForbiddenCommandError("Forbidden: runner only executes the resolved adb binary.")
         _guard_adb_command(adb_path, argv[1:])
-        return subprocess.run(argv, **kwargs)
+        # Removing ADAPT's own temporary file runs even after a cancel, so none is left behind.
+        cleanup = argv[-3:-1] == ["rm", "-f"]
+        return _spawn(argv, cleanup=cleanup, **kwargs)
 
     return _run
 
@@ -566,7 +742,7 @@ def run_adb(
     full_argv = [str(adb_path)] + command_args
     _guard_adb_command(adb_path, command_args)
     decode: dict[str, Any] = {"text": False} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
-    return subprocess.run(
+    return _spawn(
         full_argv,
         capture_output=True,
         check=False,
@@ -631,6 +807,42 @@ def list_connected_devices(adb_path: Path, *, read_connections: bool = False) ->
     return devices
 
 
+_GROUP_KEYS = ("phone", "same_phone_as", "preferred")
+
+
+def _probe_hardware_serial(adb_path: Path, transport: str) -> str | None:
+    """Read-only `getprop ro.serialno` for one ready transport; None when it cannot be read."""
+    try:
+        proc = run_adb(adb_path, ["shell", "getprop", "ro.serialno"], serial=transport, timeout=5)
+    except (SafetyError, UnsafeAdbServerError):
+        raise
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+    if proc.returncode != 0 or not isinstance(proc.stdout, str):
+        return None
+    return proc.stdout.strip() or None
+
+
+def group_devices(
+    adb_path: Path, devices: list[dict[str, Any]], *, requested: str | None = None
+) -> list[dict[str, Any]]:
+    """Add `phone`, `same_phone_as` and `preferred` to each device (see `device_groups`).
+
+    Only ready `IP:PORT` transports that share a model with another transport are probed. With
+    `requested` (a name no transport has: a hardware serial or a stale mDNS name), every ready
+    `IP:PORT` transport is probed, since any of them may be that phone.
+    """
+    to_probe = device_groups.needs_probe(devices)
+    if requested:
+        to_probe = [
+            d["device"] for d in devices
+            if d.get("state") == "device" and d.get("transport") == "tcp"
+            and device_groups.mdns_hardware_serial(d["device"]) is None
+        ]
+    probed = {name: _probe_hardware_serial(adb_path, name) for name in to_probe}
+    return device_groups.annotate_device_groups(devices, probed)
+
+
 def _compact_device_list(devices: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [
         {
@@ -640,6 +852,38 @@ def _compact_device_list(devices: list[dict[str, Any]]) -> list[dict[str, str]]:
         }
         for d in devices
     ]
+
+
+# The transport the current tool call resolved, so a later error can name the phone it was about.
+# The MCP dispatcher resets it before every call (see `attach_resolved_device`).
+_RESOLVED_DEVICE: contextvars.ContextVar[str | None] = contextvars.ContextVar("adapt_resolved_device", default=None)
+_FIXED_SHAPE_ERRORS = frozenset({"adb_command_refused", "unsafe_shared_server", "access_denied"})
+
+
+def reset_resolved_device() -> contextvars.Token:
+    """Forget the previous call's target; returns the token for `contextvars.ContextVar.reset`."""
+    return _RESOLVED_DEVICE.set(None)
+
+
+def restore_resolved_device(token: contextvars.Token) -> None:
+    _RESOLVED_DEVICE.reset(token)
+
+
+def attach_resolved_device(payload: Any) -> Any:
+    """Name the resolved phone in an error that would otherwise carry an empty `devices` list.
+
+    Errors raised before a device was resolved (unknown_device, need_device, no_adb) are left alone:
+    their `devices` list is already the candidate list, or there is no device to name. Safety
+    refusals keep their fixed shape.
+    """
+    serial = _RESOLVED_DEVICE.get()
+    if not serial or not isinstance(payload, dict) or "error" not in payload or payload.get("devices") != []:
+        return payload
+    if payload.get("error") in _FIXED_SHAPE_ERRORS:
+        return payload
+    filled = {**payload, "devices": [{"device": serial, "state": "device"}]}
+    filled.setdefault("device", serial)
+    return filled
 
 
 def resolve_target_device(
@@ -685,6 +929,9 @@ def resolve_target_device(
     if req:
         matched = next((d for d in devices if d["device"] == req), None)
         if matched is None:
+            alias = device_groups.resolve_device_name(req, group_devices(adb_path, devices, requested=req))
+            matched = next((d for d in devices if d["device"] == alias), None) if alias else None
+        if matched is None:
             return (
                 None,
                 {
@@ -707,6 +954,10 @@ def resolve_target_device(
                 },
                 devices,
             )
+        _RESOLVED_DEVICE.set(matched["device"])
+        refusal = _lease_refusal(adb_path, matched)
+        if refusal is not None:
+            return None, refusal, devices
         return matched["device"], None, devices
 
     if len(ready) == 0:
@@ -734,6 +985,10 @@ def resolve_target_device(
             devices,
         )
 
+    _RESOLVED_DEVICE.set(ready[0]["device"])
+    refusal = _lease_refusal(adb_path, ready[0])
+    if refusal is not None:
+        return None, refusal, devices
     return ready[0]["device"], None, devices
 
 
@@ -958,7 +1213,18 @@ def tool_list_devices() -> dict[str, Any]:
             "message": "ADB device enumeration failed; device state is unknown.",
             "devices": [],
         }
-    return {"devices": devices}
+    devices = [
+        item if item.get("same_phone_as") else {k: v for k, v in item.items() if k not in _GROUP_KEYS}
+        for item in group_devices(adb_path, devices)
+    ]
+    result: dict[str, Any] = {"devices": devices}
+    if any(d.get("same_phone_as") for d in devices):
+        result["note"] = (
+            "Some phones are listed under more than one transport (`same_phone_as`). They are one phone: "
+            "use the transport marked `preferred`. Every tool also accepts the other name or the phone's "
+            "hardware serial (`phone`)."
+        )
+    return result
 
 
 def _optional_version_property(adb_path: Path, serial: str, name: str, pattern: str) -> str | None:
@@ -1134,6 +1400,41 @@ def tool_screenshot(
         }
 
 
+def ui_dump_error_payload(exc: BaseException, error: str, serial: str) -> dict[str, Any]:
+    """The error payload for a failed UI dump, shared by ui_summary, ui_tap_text and ui_wait.
+
+    Carries `reason` (why uiautomator failed), the target in `device`/`devices`, and, when a
+    read-only probe found one, the instrumentation `holder` that blocks UI automation.
+    """
+    if isinstance(exc, UiDumpError):
+        reason, message, guide = exc.reason, str(exc), exc.failure_id
+    elif isinstance(exc, subprocess.TimeoutExpired):
+        reason, message, guide = "timeout", "uiautomator dump did not finish in time.", "app.ui_dump_idle_timeout"
+    else:
+        reason, message, guide = "failed", "UI dump failed: uiautomator printed no recognisable message.", "app.ui_dump_failed"
+    payload: dict[str, Any] = {
+        "error": error,
+        "message": message,
+        "reason": reason,
+        "device": serial,
+        "devices": [{"device": serial, "state": "device"}],
+    }
+    if isinstance(exc, UiDumpError):
+        if exc.exit_code is not None:
+            payload["exit_code"] = exc.exit_code
+        if exc.holder:
+            payload["holder"] = exc.holder
+        source = getattr(exc, "source", None)
+        if source:
+            payload["source"] = source  # which reader failed: ADAPT's helper or uiautomator
+        helper_reason = getattr(exc, "helper_reason", None)
+        if helper_reason:
+            payload["helper_reason"] = helper_reason  # why the helper failed before the fallback
+    if reason in ("idle_timeout", "timeout", "automation_busy"):
+        payload["fallback"] = "screenshot"
+    return tag_payload(payload, guide)
+
+
 def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True) -> dict[str, Any]:
     """Execute the `ui_summary` MCP tool.
 
@@ -1170,12 +1471,8 @@ def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True
         }
     except (SafetyError, UnsafeAdbServerError):
         raise  # the dispatcher reports these with their specific codes
-    except Exception:
-        return {
-            "error": "ui_summary_failed",
-            "message": "UI summary capture failed.",
-            "devices": [],
-        }
+    except Exception as exc:
+        return ui_dump_error_payload(exc, "ui_summary_failed", serial)
 
 
 def tool_tap(x: int, y: int, device: str | None = None) -> dict[str, Any]:
@@ -1276,23 +1573,25 @@ def tool_key(key: str, device: str | None = None) -> dict[str, Any]:
     return {"ok": True, "key": key_norm}
 
 
-def escape_adb_input_text(text: str) -> str:
-    """POSIX-quote one control-free argument for Android ``input text``."""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
-        raise ValueError("type accepts single-line text without control characters")
-    return shlex.quote(text.replace(" ", "%s"))
+_TYPE_SLEEP = time.sleep
 
 
-def tool_type(text: str, device: str | None = None) -> dict[str, Any]:
-    """Execute the `type` MCP tool."""
+def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0) -> dict[str, Any]:
+    """Execute the `type` MCP tool: one `input text` per chunk (per character when paced)."""
     try:
-        escaped = escape_adb_input_text(text)
+        chunks, escaped, delay = plan_input_text(text, char_delay_ms)
+        escaped = [escape_adb_input_text(chunk) for chunk in chunks]  # module attribute: tests patch it
     except (TypeError, ValueError):
         return {
             "error": "invalid_params",
-            "message": "type accepts single-line text without control characters.",
+            "message": (
+                "type accepts single-line text without control characters, `char_delay_ms` from 0 to "
+                f"{MAX_TYPE_CHAR_DELAY_MS}, and at most {MAX_PACED_TYPE_CHARS} characters when paced."
+            ),
             "devices": [],
         }
+    if not escaped:
+        return {"ok": True, "n": 0}
     adb_path = resolve_adb()
     if adb_path is None:
         return {
@@ -1305,14 +1604,26 @@ def tool_type(text: str, device: str | None = None) -> dict[str, Any]:
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
-    proc = run_adb(adb_path, ["shell", "input", "text", escaped], serial=serial)
-    if proc.returncode != 0:
-        return {
-            "error": "adb_error",
-            "message": "Input text operation failed.",
-            "devices": [],
-        }
-    return {"ok": True, "n": len(text)}
+    sent = 0
+    for index, (chunk, arg) in enumerate(zip(chunks, escaped)):
+        if index and delay and pause(delay / 1000, _TYPE_SLEEP):
+            raise CallCancelled()  # stop between characters; the dispatcher drops the result
+        proc = run_adb(adb_path, ["shell", "input", "text", arg], serial=serial)
+        if proc.returncode != 0:
+            return {
+                "error": "adb_error",
+                "message": "Input text operation failed.",
+                "typed_chars": sent,
+                "device": serial,
+                "devices": [{"device": serial, "state": "device"}],
+            }
+        sent += len(chunk)
+    result: dict[str, Any] = {"ok": True, "n": len(text)}
+    if len(escaped) > 1:
+        result["calls"] = len(escaped)
+    if delay:
+        result["char_delay_ms"] = delay
+    return result
 
 
 def tool_install_apk(

@@ -920,7 +920,33 @@ def _apply_windows_owner(
         state.owner_is_root_or_system = True
 
 
+# A full CIM answer (executable path and owner) for the PID listening on 5037, reused briefly.
+# PowerShell's cold start can exceed the query timeout when the host is busy; the tasklist
+# fallback has no executable path, so the server version could not be verified and every adb
+# call was refused as `adb.server.unverified`. netstat still runs on every preflight, so a
+# cached answer is only used while the same PID is the listener.
+_WINDOWS_PID_INFO_TTL_S = 60.0
+_WINDOWS_PID_INFO_CACHE: dict[tuple[int, str], tuple[float, tuple[Path | None, str, str, Any, bool]]] = {}
+
+
 def _probe_windows_pid_info(pid: int, cur_user: str) -> tuple[Path | None, str, str, Any, bool]:
+    """`_query_windows_pid_info`, reusing a complete answer for the same PID for up to 60 s."""
+    import time as _time
+
+    key = (pid, cur_user)
+    now = _time.monotonic()
+    cached = _WINDOWS_PID_INFO_CACHE.get(key)
+    if cached is not None and now - cached[0] < _WINDOWS_PID_INFO_TTL_S:
+        return cached[1]
+    result = _query_windows_pid_info(pid, cur_user)
+    exe_path, _domain, _user, ret_val, ok = result
+    if ok and exe_path is not None and ret_val in (0, None):
+        _WINDOWS_PID_INFO_CACHE.clear()  # only the current listener is ever kept
+        _WINDOWS_PID_INFO_CACHE[key] = (now, result)
+    return result
+
+
+def _query_windows_pid_info(pid: int, cur_user: str) -> tuple[Path | None, str, str, Any, bool]:
     """Query process executable path and owner for a Windows PID read-only.
 
     Returns (exe_path, domain, user, return_value, query_succeeded).
@@ -951,7 +977,7 @@ def _probe_windows_pid_info(pid: int, cur_user: str) -> tuple[Path | None, str, 
             capture_output=True,
             text=True,
             check=False,
-            timeout=6,
+            timeout=10,
         )
         if proc.returncode == 0 and proc.stdout.strip():
             data = json.loads(proc.stdout.strip())

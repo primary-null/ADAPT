@@ -46,7 +46,7 @@ Users install the published wheel with pipx, adding the `mcp` extra. This is
 the form from the root [README](../README.md#download-and-install):
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.3.0/adapt_adb-0.3.0-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```
@@ -206,6 +206,99 @@ Notes per client (evidence: each client's own documentation read on 2026-11-16; 
 Print-only means ADAPT prints the entry and never writes that client's settings. No client registration in this table has been live-checked.
 
 <!-- adapt:clients-table:end -->
+
+## Compatibility with MCP clients
+
+### Checked automatically
+
+These run offline in CI on every push and pull request (`.github/workflows/ci.yml`). None of them
+touches a phone: adb is hidden from the server (empty `PATH`, empty home and SDK folders, no
+`ADAPT_ADB` or `ADB_PATH`), and every check that starts the server first confirms that ADAPT's own
+resolver finds no adb.
+
+| Check | What it covers | Where |
+|---|---|---|
+| Schema subset | Every advertised tool, under the default, read-only, `--device` and single-`--device` policies, stays inside the JSON Schema subset that OpenAI (and Codex), Claude, Gemini, VS Code / Copilot and Cursor accept: an object root, one `type` per property, typed array `items`, no `$ref`, `oneOf`/`anyOf`/`allOf` or `format`, enums of strings, defaults and enum values inside their own bounds, anchored portable patterns, names matching `^[a-zA-Z0-9_-]{1,64}$` with room for a client prefix, descriptions of at most 1024 characters, at most 40 tools, and valid draft 2020-12 and draft-07 schemas. The comment at the top of the test says which client each rule comes from. A rule broken today is an `xfail(strict=True)` test that flips when the server is fixed. | `tests/test_mcp_schema_compat.py` |
+| MCP Python SDK | An in-memory and a real stdio round trip (`python -m adapt_adb mcp`) through the official client: initialize, `tools/list`, `resources/list`, `resources/read`, `tools/call` of `tool_catalog`, and a device tool without adb, which must return a result with `isError: true` rather than a protocol error. `prompts/list` must answer "method not found", because ADAPT has no prompts. | `tests/test_mcp_sdk_compat.py` |
+| SDK range | The SDK tests, the schema tests and `tests/test_mcp_contract.py` run on the lowest `mcp` release the `mcp` extra allows (its `>=` bound) and on the newest release below 3. | CI jobs `mcp-sdk-minimum` and `mcp-sdk-latest` |
+| MCP Inspector | The official Inspector CLI (version pinned in the script) starts the server over stdio and runs `tools/list`, `resources/list`, `resources/read adapt://primer`, `tools/call` of `tool_catalog` and `help`, and two calls that must come back as error results: `list_devices` (`no_adb`) and `tap` without arguments (`invalid_params`). Run it locally with `python scripts/mcp_inspector_smoke.py`; it needs Node.js and may download the Inspector into the npm cache. | CI job `mcp-inspector`, `scripts/mcp_inspector_smoke.py` |
+
+### Checked by hand
+
+The automatic checks do not show what a client's interface does with ADAPT's results. Run this
+checklist in each client below with a test phone, never your everyday one. Replace `SERIAL` with
+the transport `adapt devices` prints for that phone.
+
+Registration. `adapt agent config CLIENT` prints the entry with the absolute path of `adapt`, and
+`adapt agent install CLIENT --dry-run` shows the change it would make (see the table above). The
+entries have this shape; `adapt` stands for the full path the command prints:
+
+- Claude Desktop (`claude-desktop`), in `claude_desktop_config.json` (on Windows under `%APPDATA%\Claude\`). Restart Claude Desktop afterwards.
+
+  ```json
+  {
+    "mcpServers": {
+      "adapt": {
+        "command": "adapt",
+        "args": ["mcp", "--read-only", "--device", "SERIAL"]
+      }
+    }
+  }
+  ```
+
+- VS Code with Copilot agent mode (`vscode`), in `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`), or `.mcp.json` in the project:
+
+  ```json
+  {
+    "mcpServers": {
+      "adapt": {
+        "type": "stdio",
+        "command": "adapt",
+        "args": ["mcp", "--read-only", "--device", "SERIAL"]
+      }
+    }
+  }
+  ```
+
+- Cursor (`cursor`), in `~/.cursor/mcp.json` or `.cursor/mcp.json` in the project; `type: "stdio"` is required:
+
+  ```json
+  {
+    "mcpServers": {
+      "adapt": {
+        "type": "stdio",
+        "command": "adapt",
+        "args": ["mcp", "--read-only", "--device", "SERIAL"]
+      }
+    }
+  }
+  ```
+
+What to try, in order:
+
+1. Registration: the client starts ADAPT and shows it as connected, with no error in its MCP log.
+2. Tool list: the client lists ADAPT's tools. A read-only session with one `--device` offers 23
+   tools; a read-only session without `--device` offers 24; `--allow-actions` offers all 38.
+3. `list_devices`: the result names the test phone's transport.
+4. `screenshot` with `device` set to `SERIAL`: the client shows the image, not only the JSON
+   text that follows it.
+5. Error result: call `device_info` with `device` set to `NOT_A_DEVICE`. The session refuses it
+   (`access_denied`; without `--device`, `unknown_device`). The client should show it as a failed
+   tool call with the JSON message, and the model should read the `failure` object rather than
+   retry blindly.
+6. Optional: the client shows the `adapt://` resources, or the model calls `help`.
+
+Results (fill in the client version, the date and the ADAPT version):
+
+| Check | Claude Desktop | VS Code (Copilot agent mode) | Cursor |
+|---|---|---|---|
+| Client version, date, ADAPT version | not yet tested | not yet tested | not yet tested |
+| 1. Registration | not yet tested | not yet tested | not yet tested |
+| 2. Tool list | not yet tested | not yet tested | not yet tested |
+| 3. `list_devices` | not yet tested | not yet tested | not yet tested |
+| 4. `screenshot` shows an image | not yet tested | not yet tested | not yet tested |
+| 5. Error result shown | not yet tested | not yet tested | not yet tested |
+| 6. Resources or `help` | not yet tested | not yet tested | not yet tested |
 
 ## Access is layered
 

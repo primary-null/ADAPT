@@ -16,12 +16,12 @@ from adapt_adb.failure_guide import GUIDES
 from adapt_adb.help_system import command_inventory, tips_enabled
 
 AREAS = (
-    ("Host, drivers & setup", ("doctor", "setup")),
+    ("Host, drivers & setup", ("doctor", "setup", "upgrade")),
     ("Devices, wireless & Tailscale", ("devices", "pair", "connect", "adb", "detect", "tailscale")),
-    ("Apps & developer testing", ("app", "debug", "dev-options", "android")),
+    ("Apps & developer testing", ("app", "input", "debug", "dev-options", "android")),
     ("Displays & Samsung DeX", ("dex", "desktop")),
     ("Tools, ROM workflows & Give Me Everything", ("tools", "guide", "everything")),
-    ("AI / MCP & SSH workers", ("agent", "mcp", "ssh")),
+    ("AI / MCP & SSH workers", ("agent", "mcp", "stats", "ssh")),
     ("Rapid ADAPT", ("rapid",)),
     ("Logs, help & preferences", ("logs", "help-me", "explain", "tips")),
     ("All ADAPT commands", ()),

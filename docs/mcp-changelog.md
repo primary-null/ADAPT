@@ -1,0 +1,109 @@
+# MCP tool API changelog
+
+ADAPT's MCP tools are a public API: agents depend on tool names, argument names and types, and
+the fields of each result. This file records every change to that interface. The package version
+(`adapt --version`, `serverInfo.version`) is separate and changes for other reasons too.
+
+## Version scheme
+
+The tool API version is `MAJOR.MINOR`, set in `src/adapt_adb/mcp/api_version.py`.
+
+- **MINOR** goes up for an additive change: a new tool or resource, a new optional argument, a new
+  result field, a new value an argument's enum accepts, a looser limit.
+- **MAJOR** goes up for a breaking change: a tool, argument, result field or resource removed or
+  renamed; a changed type, default or meaning; a newly required argument; a tighter limit; a
+  removed enum value; a changed error code for the same situation.
+
+Where an agent sees it:
+
+- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.1"}`: successes,
+  errors, refusals and image results alike. It is not added to the JSON payload text.
+- The server's `instructions` (sent at `initialize`) end with one line naming it.
+  `serverInfo.version` stays the package version.
+- The `adapt://session` resource (and `help` with topic `session`) names it.
+
+An agent written against `1.x` keeps working on every later `1.y`. It should ignore result fields
+it does not know.
+
+## Deprecation rule
+
+Nothing is removed without warning. A tool, argument or result field that is going away is first
+kept, working as before, and marked deprecated for at least one MINOR release; it is removed only
+in the next MAJOR release.
+
+- Deprecated items are listed under the MINOR release that deprecated them, with what to use instead.
+- A deprecated tool's description starts with `Deprecated:` and names its replacement.
+- A deprecated argument's schema description starts with `Deprecated:`.
+
+## How a change gets in
+
+`tests/snapshots/mcp_api.json` records the interface: every tool name, its input schema (without
+descriptions, so rewording needs no bump), its annotation hints, the sorted top-level keys and
+error code of representative results (no adb at all, and one fake device), and the `adapt://`
+resource URIs. `tests/test_mcp_api_snapshot.py` fails while the live interface differs from it.
+
+To change the interface:
+
+1. Make the change.
+2. Bump `API_VERSION` in `src/adapt_adb/mcp/api_version.py` (MINOR or MAJOR, see above).
+3. Add a `## API <version>` section below describing it.
+4. Run `python scripts/update_mcp_api_snapshot.py`. It classifies the difference and refuses to
+   write the snapshot if the bump is missing or too small (a breaking change with only a MINOR bump)
+   or if this file has no heading for the new version.
+
+Commit the code, the snapshot and this file together.
+
+## API 1.1
+
+Sharing phones between sessions (2026-12-17). Additive: no tool, argument or result field changed.
+
+- New error code `device_busy` from the 14 acting tools (`tap`, `swipe`, `key`, `type`,
+  `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`,
+  `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`): another ADAPT MCP
+  session holds the phone's lease, so nothing was sent to it. Payload: `error`, `message`, `device`,
+  `held_by` (`client`, `since`, `expires_in_s`), `devices` and `failure` with id `device.busy`
+  (`retry: "after_user_action"`, `next_tool: null`, an `ask_user` sentence).
+- Lease rules: an acting call takes or renews the phone's lease after the device is resolved and
+  before any adb command on it; the lease lasts 60 s after the session's last acting call. One
+  phone under several transports (USB, `IP:PORT`, mDNS) has one lease, keyed by its hardware serial.
+  A lease whose time has passed or whose server process has ended is taken over. Leases are
+  released when the server stops. Read-only tools never take or check a lease.
+- `ADAPT_DEVICE_LEASES=0` in the server's environment turns leasing off.
+- The `adapt://session` resource (and `help` topic `session`) adds a "Phone sharing" line.
+- Cancellation: a call the client cancels (`notifications/cancelled`) now stops `ui_wait`, a paced
+  `type`, `install_apk`, `app_launch` and `test_run`'s wait early and kills the running adb command
+  (a cancelled `test_run` also stops its run). As before, a cancelled request gets no result.
+
+Deprecated: nothing.
+
+## API 1.0
+
+The baseline (2026-12-17): 38 tools, 11 resources and 2 resource templates, as recorded in
+`tests/snapshots/mcp_api.json`.
+
+- Observation tools: `doctor`, `setup_status`, `list_devices`, `device_info`, `screenshot`,
+  `ui_summary`, `logcat_tail`, `dex_inspect`, `dex_displays`, `android_versions`,
+  `android_capabilities`, `developer_options_inspect`, `tool_catalog`, `app_validate`, `app_logs`,
+  `debug_app_inspect`, `diagnostic_logs`, `logging_guide`, `build_modes`, `app_state`, `log_mark`,
+  `test_status`, `ui_wait`, `help`.
+- Acting tools: `tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`,
+  `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`,
+  `permission_revoke`, `ui_tap_text`. Each needs an explicit `device`.
+- Errors return `isError` with `error`, `message`, `devices` and the `failure` object (see
+  [MCP access](mcp-access.md#errors)).
+- Every result carries `_meta` `{"adapt/api_version": "1.0"}`.
+
+Included in the baseline, added shortly before versioning started:
+
+- `list_devices`: when one phone is listed under two transports (an `IP:PORT` and an mDNS name),
+  both entries carry `phone` (the hardware serial), `same_phone_as` and `preferred`, and the result
+  adds a `note`. Every device tool accepts either transport name or the bare hardware serial as
+  `device` (for example `SERIAL` for `192.0.2.10:5555`); partial names never match.
+- `type`: optional `char_delay_ms` (0-2000, default 0) sends one character per call with that pause.
+- `ui_summary`: `source` (`helper` or `uiautomator`); with ADAPT's own screen reader, `windows` and
+  `window_count`, and `window` on each node; after a fallback, `helper_reason`.
+- Failed screen reads (`ui_summary_failed` from `ui_summary`, `ui_dump_failed` from `ui_tap_text`
+  and `ui_wait`) carry `reason`, `device` and `devices`, and may carry `source`, `helper_reason`,
+  `holder`, `exit_code` and `fallback`.
+
+Deprecated: nothing.

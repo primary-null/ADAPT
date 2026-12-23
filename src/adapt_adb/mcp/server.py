@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
 import subprocess
 import sys
+import threading
+import time
 from copy import deepcopy
 from functools import partial
 from typing import Any
 
 from adapt_adb import __version__ as ADAPT_VERSION
-from adapt_adb import agent_guide, failure_report
+from adapt_adb import agent_guide, failure_report, metrics
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.mcp import agent_tools
+from adapt_adb.mcp import api_version
+from adapt_adb.mcp import leases as mcp_leases
 from adapt_adb.mcp import resources as mcp_resources
 from adapt_adb.mcp import tools as mcp_tools
 from adapt_adb.mcp.access import (
@@ -24,17 +29,22 @@ from adapt_adb.mcp.access import (
     CONTENT_TRUST,
     DEVICE_TEXT_TOOLS,
     DEVICE_TOOLS,
+    LEASED_TOOLS,
     MUTATING_TOOLS,
     mark_untrusted_device_text,
     tool_annotation_hints,
     tool_title,
 )
+from adapt_adb.failure_report import tag_payload
 from adapt_adb.safety import SafetyError
 
 
 _TOOL_SCHEMAS = {item["name"]: item["inputSchema"] for item in mcp_tools.TOOL_SCHEMAS}
 # Per-event-loop limiter (an anyio RunVar), created on first tool call inside the loop.
 _DEVICE_CALL_LIMITER: Any = None
+DEVICE_BUSY_FAILURE_ID = "device.busy"
+_LOG = logging.getLogger("adapt_adb.mcp.server")
+_UNSET: Any = object()
 
 
 def _matches_json_type(value: Any, expected: str) -> bool:
@@ -128,13 +138,28 @@ def _with_failure(
     return {**payload, "failure": failure}
 
 
+def _tool_result(types: Any, content: list[Any], *, is_error: bool) -> Any:
+    """Every tool result is built here, so each one carries the tool API version in `_meta`.
+
+    The version is never added to the JSON payload text: agents parse that text.
+    """
+    return types.CallToolResult(content=content, isError=is_error, _meta=api_version.result_meta())
+
+
+def _json_result(types: Any, payload: dict[str, Any], *, is_error: bool) -> Any:
+    return _tool_result(types, [types.TextContent(type="text", text=json.dumps(payload))], is_error=is_error)
+
+
 def _error_result(types: Any, error: str, message: str, failure: dict[str, Any] | None = None) -> Any:
     payload = {"error": error, "message": message, "devices": []}
     if failure is not None:
         payload["failure"] = failure
-    return types.CallToolResult(
-        content=[types.TextContent(type="text", text=json.dumps(payload))], isError=True
-    )
+    return _json_result(types, payload, is_error=True)
+
+
+def server_instructions(policy: AccessPolicy | None = None) -> str:
+    """The `instructions` sent at initialize: the agent orientation plus the tool API version."""
+    return agent_guide.mcp_instructions(policy) + "\n\n" + api_version.instructions_line()
 
 
 def _configure_stderr_logging() -> logging.Logger:
@@ -208,8 +233,52 @@ def _build_tool(types: Any, name: str, description: str, inputs: dict[str, Any])
     )
 
 
-def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, policy: AccessPolicy | None = None) -> Any:
-    """Execute a named ADAPT MCP tool and return `mcp.types.CallToolResult`."""
+def device_busy_payload(device: str, holder: mcp_leases.Holder) -> dict[str, Any]:
+    """The refusal for an acting call on a phone another MCP session holds; no command reached it."""
+    return tag_payload({
+        "error": "device_busy",
+        "message": (
+            f"Another ADAPT session ({holder.client}) is using this phone, so nothing was sent to it. Its lease "
+            f"ends about {holder.expires_in_s} s from now unless it acts again. Read-only tools still work."
+        ),
+        "device": device,
+        "held_by": holder.as_dict(),
+        "devices": [],
+    }, DEVICE_BUSY_FAILURE_ID)
+
+
+def call_seconds(name: str, args: dict[str, Any]) -> float:
+    """How long an acting call may run, so its lease does not lapse while it is still running."""
+    if name == "install_apk":
+        return 180
+    if name == "type":
+        text = args.get("text") if isinstance(args.get("text"), str) else ""
+        return 30 + len(text) * int(args.get("char_delay_ms", 0) or 0) / 1000
+    if name == "test_run":
+        return 30 + int(args.get("timeout_s", agent_tools.MAX_TEST_WAIT_SECONDS))
+    if name in {"dev_options_apply", "dev_options_restore"}:
+        return 180
+    return mcp_leases.DEFAULT_CALL_SECONDS
+
+
+def new_lease_manager() -> mcp_leases.LeaseManager | None:
+    """A lease manager for one server process, or None when `ADAPT_DEVICE_LEASES=0`."""
+    return mcp_leases.LeaseManager() if mcp_leases.leases_enabled() else None
+
+
+def dispatch_tool_call(
+    name: str,
+    arguments: dict[str, Any] | None = None,
+    *,
+    policy: AccessPolicy | None = None,
+    leases: mcp_leases.LeaseManager | None = None,
+    cancel: threading.Event | None = None,
+) -> Any:
+    """Execute a named ADAPT MCP tool and return `mcp.types.CallToolResult`.
+
+    With `leases`, a tool that acts on a phone first takes that phone's lease (`device_busy` when
+    another session holds it). With `cancel`, long tools stop early once the event is set.
+    """
     _, types, _ = _require_mcp_sdk()
     policy = policy or AccessPolicy()
     def refused(error: str, message: str) -> Any:
@@ -229,6 +298,44 @@ def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, po
     if not policy.permits(name, args):
         return refused("access_denied", "This tool or target is not allowed in this MCP session.")
 
+    claimed: list[str] = []
+    gate_token = None
+    if leases is not None and name in LEASED_TOOLS:
+        gate_token = mcp_tools.set_lease_gate(partial(_lease_gate, leases, call_seconds(name, args), claimed))
+    cancel_token = mcp_tools.set_cancel_event(cancel)
+    resolved_token = mcp_tools.reset_resolved_device()
+    try:
+        return _dispatch_resolved(name, args, policy, types)
+    finally:
+        mcp_tools.restore_resolved_device(resolved_token)
+        mcp_tools.reset_cancel_event(cancel_token)
+        if gate_token is not None:
+            mcp_tools.reset_lease_gate(gate_token)
+        for key in claimed:
+            # The call ended: the lease now lasts the TTL from here, then lapses unless renewed.
+            leases.finish(key)  # type: ignore[union-attr]
+
+
+def _lease_gate(
+    leases: mcp_leases.LeaseManager, seconds: float, claimed: list[str], adb_path: Any, record: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Take the resolved phone's lease before the first command on it; a payload refuses the call."""
+    key = mcp_tools.phone_key(adb_path, record)
+    try:
+        holder = leases.acquire(key, call_s=seconds)
+    except (OSError, mcp_leases.LeaseLockTimeout):
+        # The lease folder is unusable: act without a lease rather than block every acting tool.
+        _LOG.warning("Device lease unavailable; continuing without one.")
+        return None
+    if holder is not None:
+        return device_busy_payload(str(record.get("device") or ""), holder)
+    if key not in claimed:
+        claimed.append(key)
+    return None
+
+
+def _dispatch_resolved(name: str, args: dict[str, Any], policy: AccessPolicy, types: Any) -> Any:
+    """Run an already validated and permitted tool call (the body of `dispatch_tool_call`)."""
     try:
         if name == "doctor":
             payload = mcp_tools.tool_doctor()
@@ -263,27 +370,20 @@ def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, po
                 quality=int(args.get("quality", 80)),
             )
             screenshot_failure_id = getattr(meta_or_err, "failure_id", None)
+            if b64_jpeg is None:
+                meta_or_err = mcp_tools.attach_resolved_device(meta_or_err)
             meta_or_err = policy.filter_result(meta_or_err)
             if b64_jpeg is None:
                 meta_or_err = _with_failure(meta_or_err, policy, name=name, arguments=args, failure_id=screenshot_failure_id)
-                return types.CallToolResult(
-                    content=[types.TextContent(type="text", text=json.dumps(meta_or_err))],
-                    isError=True,
-                )
+                return _json_result(types, meta_or_err, is_error=True)
             meta_or_err = {**meta_or_err, "content_trust": CONTENT_TRUST, "content_notice": CONTENT_NOTICE}
-            return types.CallToolResult(
-                content=[
-                    types.ImageContent(
-                        type="image",
-                        data=b64_jpeg,
-                        mimeType="image/jpeg",
-                    ),
-                    types.TextContent(
-                        type="text",
-                        text=json.dumps(meta_or_err),
-                    ),
+            return _tool_result(
+                types,
+                [
+                    types.ImageContent(type="image", data=b64_jpeg, mimeType="image/jpeg"),
+                    types.TextContent(type="text", text=json.dumps(meta_or_err)),
                 ],
-                isError=False,
+                is_error=False,
             )
         elif name == "ui_summary":
             payload = mcp_tools.tool_ui_summary(
@@ -343,6 +443,7 @@ def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, po
                 payload = mcp_tools.tool_type(
                     text=str(args["text"]),
                     device=args.get("device"),
+                    char_delay_ms=int(args.get("char_delay_ms", 0)),
                 )
         elif name == "install_apk":
             if "apk" not in args:
@@ -377,6 +478,9 @@ def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, po
                 "message": f"Unknown tool: {name}",
                 "devices": [],
             }
+    except mcp_tools.CallCancelled:
+        # The client cancelled the call: the SDK never sends this result, it only ends the worker.
+        payload = {"error": "cancelled", "message": "The MCP client cancelled this call.", "devices": []}
     except UnsafeAdbServerError as exc:
         # Fail closed before the generic handler: the shared server was not contacted.
         payload = mcp_tools.unsafe_server_error(exc)
@@ -410,15 +514,13 @@ def dispatch_tool_call(name: str, arguments: dict[str, Any] | None = None, *, po
         }
 
     refined_failure_id = getattr(payload, "failure_id", None)
+    payload = mcp_tools.attach_resolved_device(payload)
     payload = policy.filter_result(payload)
     payload = _with_failure(payload, policy, name=name, arguments=args, failure_id=refined_failure_id)
     is_err = "error" in payload
     if not is_err and name in DEVICE_TEXT_TOOLS:
         payload = mark_untrusted_device_text(payload)
-    return types.CallToolResult(
-        content=[types.TextContent(type="text", text=json.dumps(payload))],
-        isError=is_err,
-    )
+    return _json_result(types, payload, is_error=is_err)
 
 
 def _device_call_limiter() -> Any:
@@ -436,25 +538,74 @@ def _device_call_limiter() -> Any:
     return limiter
 
 
-async def _dispatch_in_worker(name: str, arguments: Any, policy: AccessPolicy) -> Any:
+def _dispatch_and_record(name: str, arguments: Any, **options: Any) -> Any:
+    """`dispatch_tool_call`, plus one line in this computer's tool-call log (`ADAPT_METRICS=0` turns it off)."""
+    started = time.monotonic()
+    result = dispatch_tool_call(name, arguments, **options)
+    device = arguments.get("device") if isinstance(arguments, dict) else None
+    metrics.record_tool_call(name, result, time.monotonic() - started, device=device)
+    return result
+
+
+async def _dispatch_in_worker(
+    name: str, arguments: Any, policy: AccessPolicy, leases: mcp_leases.LeaseManager | None = None
+) -> Any:
     """Run the synchronous dispatch in a worker thread so the event loop stays responsive.
 
-    One call runs at a time. A cancelled call still waits for its adb process to finish,
-    so the single slot is never released while a device operation is in flight.
+    One call runs at a time. A call cancelled while it waits for the slot never runs. A call
+    cancelled while it runs (MCP `notifications/cancelled` cancels this task) sets its cancel event:
+    `ui_wait`, paced `type` and `test_run`'s wait stop at their next step and a running device
+    command is killed. The slot is still held until the worker thread has returned, so it is never
+    released while a device operation is in flight.
     """
+    import anyio
     from anyio import to_thread
 
-    return await to_thread.run_sync(
-        partial(dispatch_tool_call, name, arguments, policy=policy),
-        limiter=_device_call_limiter(),
-    )
+    cancel = threading.Event()
+    call = partial(_dispatch_and_record, name, arguments, policy=policy, leases=leases, cancel=cancel)
+    async with _device_call_limiter():
+        async with anyio.create_task_group() as watchers:
+            async def _watch() -> None:
+                try:
+                    await anyio.sleep_forever()
+                finally:
+                    cancel.set()  # this task was cancelled: by the client, or by us once the worker ended
+
+            watchers.start_soon(_watch)
+            with anyio.CancelScope(shield=True):
+                result = await to_thread.run_sync(call)
+            watchers.cancel_scope.cancel()
+    # A cancelled call ends as cancelled (the SDK then sends nothing), not with the worker's result.
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    return result
 
 
-def create_server(policy: AccessPolicy | None = None) -> Any:
-    """Create and configure the official MCP `Server` instance for ADAPT (mcp 2.x)."""
+def _record_client(leases: mcp_leases.LeaseManager, ctx: Any) -> None:
+    """Name the MCP client (from its `initialize` clientInfo) in the leases this server writes."""
+    params = getattr(getattr(ctx, "session", None), "client_params", None)
+    info = getattr(params, "client_info", None)
+    if info is not None:
+        leases.set_client(getattr(info, "name", ""), getattr(info, "version", ""))
+
+
+def create_server(policy: AccessPolicy | None = None, *, leases: Any = _UNSET) -> Any:
+    """Create and configure the official MCP `Server` instance for ADAPT (mcp 2.x).
+
+    `leases` is this server's `LeaseManager` (default: a new one unless `ADAPT_DEVICE_LEASES=0`;
+    None turns leasing off). Its leases are released when the server stops.
+    """
     _configure_stderr_logging()
     _, types, mcp_server_mod = _require_mcp_sdk()
     policy = policy or AccessPolicy()
+    lease_manager: mcp_leases.LeaseManager | None = new_lease_manager() if leases is _UNSET else leases
+
+    @contextlib.asynccontextmanager
+    async def _lifespan(_server: Any) -> Any:
+        try:
+            yield {}
+        finally:
+            if lease_manager is not None:
+                lease_manager.release_all()
 
     async def _on_list_tools(ctx: Any, params: Any = None) -> Any:
         return types.ListToolsResult(tools=get_mcp_tools(policy))
@@ -462,7 +613,9 @@ def create_server(policy: AccessPolicy | None = None) -> Any:
     async def _on_call_tool(ctx: Any, params: Any) -> Any:
         tool_name = getattr(params, "name", "")
         tool_args = getattr(params, "arguments", None) or {}
-        return await _dispatch_in_worker(tool_name, tool_args, policy)
+        if lease_manager is not None:
+            _record_client(lease_manager, ctx)
+        return await _dispatch_in_worker(tool_name, tool_args, policy, lease_manager)
 
     async def _on_list_resources(ctx: Any, params: Any = None) -> Any:
         return types.ListResourcesResult(resources=[
@@ -491,8 +644,10 @@ def create_server(policy: AccessPolicy | None = None) -> Any:
     return mcp_server_mod.Server(
         "adapt",
         version=ADAPT_VERSION,
-        # Orientation text the client may show the model; built from the same module as `adapt agent primer`.
-        instructions=agent_guide.mcp_instructions(policy),
+        # Orientation text the client may show the model; built from the same module as `adapt agent primer`,
+        # plus one line with the tool API version (serverInfo.version stays the package version).
+        instructions=server_instructions(policy),
+        lifespan=_lifespan,
         on_list_tools=_on_list_tools,
         on_call_tool=_on_call_tool,
         on_list_resources=_on_list_resources,
@@ -507,7 +662,9 @@ async def run_stdio_async(stdin: Any = None, stdout: Any = None, *, policy: Acce
     _require_mcp_sdk()
     from mcp.server.stdio import stdio_server
 
-    server = create_server(policy)
+    leases = new_lease_manager()
+    restore_sigterm = mcp_leases.install_sigterm_release(leases) if leases is not None else None
+    server = create_server(policy, leases=leases)
     init_options = server.create_initialization_options()
     try:
         async with stdio_server(stdin=stdin, stdout=stdout) as (read_stream, write_stream):
@@ -515,6 +672,11 @@ async def run_stdio_async(stdin: Any = None, stdout: Any = None, *, policy: Acce
     finally:
         # A test run started by `test_run` must not outlive the server that started it.
         agent_tools.shutdown_test_runs()
+        # Free the phones for other sessions at once (the lifespan and atexit do this too).
+        if leases is not None:
+            leases.release_all()
+        if restore_sigterm is not None:
+            restore_sigterm()
 
 
 def run_stdio(*, policy: AccessPolicy | None = None) -> None:

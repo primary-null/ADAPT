@@ -1,9 +1,9 @@
 {
   "counts": {
-    "functional_areas": 19,
-    "visible_cli_entries": 97,
-    "visible_leaf_commands": 82,
-    "visible_groups_including_root": 15,
+    "functional_areas": 20,
+    "visible_cli_entries": 101,
+    "visible_leaf_commands": 85,
+    "visible_groups_including_root": 16,
     "hidden_aliases": 2,
     "mcp_tools": 38,
     "mcp_read_only_tools": 24,
@@ -14,15 +14,15 @@
     "manual_catalog_entries": 14,
     "developer_profiles": 14,
     "inspected_settings": 13,
-    "authored_help_topics": 79,
+    "authored_help_topics": 82,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 3372,
-    "python_test_files": 83,
+    "python_tests": 3699,
+    "python_test_files": 95,
     "native_tests": 119,
-    "failure_guides": 320
+    "failure_guides": 325
   },
-  "counts_basis": "Counts describe 0.2.0. python_tests is the pytest collection count (see docs/validation.md for the result). native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
+  "counts_basis": "Counts describe 0.3.0. python_tests is the pytest collection count (see docs/validation.md for the result). native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
     "configured_api_baselines": 9,
     "python_tests": 917,
@@ -120,7 +120,7 @@
       "id": "05",
       "area": "Help and contextual tips",
       "entry": "adapt help-me; adapt explain; adapt tips; adapt guide",
-      "capability": "Full command inventory, 79 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
+      "capability": "Full command inventory, 82 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
       "maturity": "Offline-tested",
       "evidence": "Offline-tested in tests/test_help_system.py, tests/test_hints.py, tests/test_cli_help.py, tests/test_failure_guide.py, tests/test_failure_report.py and tests/test_failure_cli.py.",
       "boundary": "Tips are automatically silenced when stdout is not a TTY or when --json is passed to keep machine output clean. Failure guidance runs nothing. Errors and refused or failed results get a specific guide where ADAPT tagged them and the generic internal.unclassified guide otherwise; the dex receiver-* commands are the exception (their refusals carry no guidance, and receiver-status explains a receiver reason code in its own last_failure block). Failure guidance has offline tests only and has not been seen on a real failure.",
@@ -261,8 +261,8 @@
     {
       "id": "12",
       "area": "App/build/debug validation",
-      "entry": "adapt app; adapt debug",
-      "capability": "Package installation status, version code, and debuggability validation; debug app inspection and command planning; build terminology.",
+      "entry": "adapt app; adapt debug; adapt input",
+      "capability": "Package installation status, version code, and debuggability validation; debug app inspection and command planning; build terminology; since 0.3.0, exact text input into the focused field.",
       "maturity": "Offline-tested",
       "evidence": "Tested across app validation, debug configuration, and build mode fixtures in tests/test_development.py.",
       "boundary": "Validates installed state via pm/dumpsys. Does not attach debugger, launch processes, verify cryptographic APK signatures, or infer R8.",
@@ -270,7 +270,8 @@
         "adapt app validate",
         "adapt app build-modes",
         "adapt debug inspect",
-        "adapt debug plan"
+        "adapt debug plan",
+        "adapt input text"
       ],
       "mapped_mcp_tools": [
         "app_validate",
@@ -280,7 +281,8 @@
       "generic_examples": [
         "adapt app validate -s SERIAL --package com.example.app --expect-debuggable false --json",
         "adapt debug inspect -s SERIAL --json",
-        "adapt debug plan -s SERIAL --package com.example.app --wait --json"
+        "adapt debug plan -s SERIAL --package com.example.app --wait --json",
+        "adapt input text -s SERIAL \"hello\""
       ]
     },
     {
@@ -445,7 +447,7 @@
       "id": "19",
       "area": "AI / MCP access",
       "entry": "adapt mcp; adapt agent",
-      "capability": "Local stdio Model Context Protocol (MCP) server offering 38 tools (24 read-only, 14 mutating) with exact transport filtering and bounded outputs, short server instructions, 13 build-test loop tools (app launch, stop and state, log marks with a since window, test runs, Developer Options apply and restore with ADAPT-owned snapshots, runtime permissions, tapping and waiting by text), a human title plus read-only/destructive/idempotent/open-world annotations on every tool, static adapt:// resources and a help tool; and (since 0.2.0) the adapt agent commands: a Markdown or JSON primer for any AI agent with a shell, built from the live command tree and tool classification, a client table with config printing, a diff-first install with backups, an Agent Skill, an AGENTS.md block and a server check.",
+      "capability": "Local stdio Model Context Protocol (MCP) server offering 38 tools (24 read-only, 14 mutating) with exact transport filtering and bounded outputs, short server instructions, 13 build-test loop tools (app launch, stop and state, log marks with a since window, test runs, Developer Options apply and restore with ADAPT-owned snapshots, runtime permissions, tapping and waiting by text), a human title plus read-only/destructive/idempotent/open-world annotations on every tool, static adapt:// resources and a help tool; and (since 0.2.0) the adapt agent commands: a Markdown or JSON primer for any AI agent with a shell, built from the live command tree and tool classification, a client table with config printing, a diff-first install with backups, an Agent Skill, an AGENTS.md block and a server check. Since 0.3.0: per-phone leases between sessions, cancellation, a versioned tool interface, ADAPT's own screen reader, and a local tool-call log that adapt stats summarises.",
       "maturity": "Offline-tested",
       "evidence": "Tested across server lifecycle, schema conformance, and access policies in tests/test_mcp.py, tests/test_mcp_contract.py, and tests/test_mcp_access.py; the primer, the server instructions and the tool titles and annotations in tests/test_agent_guide.py; the 13 build-test loop tools (schemas, access policy, argv shapes, bounded output, the test_run and test_status lifecycle and the snapshot rules) in tests/test_mcp_agent_tools.py against faked adb output; the resources and the help tool in tests/test_mcp_resources.py; the client table, config, install, restore, skill, AGENTS.md block and verify in tests/test_agent_clients.py, tests/test_agent_install.py and tests/test_agent_skill.py, all against temporary folders. With 0.1.1 on 2026-11-14, read-only --device sessions driven by a scripted client against three Samsung devices listed 18 tools, returned list_devices, device_info and screenshot, and refused tap; list_devices labelled the two wireless-debugging transports usb. No AI client was involved.",
       "boundary": "No live external AI client registration or live MCP-over-SSH exercised, no AI client has been observed reading the server instructions, the resources or the primer, no client registration written by adapt agent install has been live-checked (clients with third-party or unstated facts are print-only), MCP prompts are not implemented, and only some tools that act on the phone have been run on a real device (app_launch, app_stop, ui_tap_text, dev_options_apply and dev_options_restore on one Android 13 phone on 2026-11-16). DeX MCP input currently lacks explicit display targeting (assumes phone display). Since 0.2.0: the 14 tools that act on the phone require an explicit device unless the server was started with exactly one --device; read-only tools use the only ready device when none is named; list_devices uses adb's own connection type when reported, otherwise reads the transport label from the serial (tcp, local or usb); error results carry a failure object, with new error codes adb_command_refused and unsafe_shared_server. The explicit-device rule and the error codes have offline tests only. In 0.1.1 the five tools that then existed to act on the phone also use the only ready device.",
@@ -460,7 +462,8 @@
         "adapt agent skill print",
         "adapt agent skill install",
         "adapt agent agents-md",
-        "adapt agent verify"
+        "adapt agent verify",
+        "adapt stats"
       ],
       "mapped_mcp_tools": [
         "doctor",
@@ -509,7 +512,27 @@
         "adapt agent primer --json",
         "adapt agent clients",
         "adapt agent install claude-code --dry-run",
-        "codex mcp add adapt -- adapt mcp --read-only"
+        "codex mcp add adapt -- adapt mcp --read-only",
+        "adapt stats --days 30"
+      ]
+    },
+    {
+      "id": "20",
+      "area": "Installing and upgrading ADAPT",
+      "entry": "adapt upgrade; adapt --version",
+      "capability": "Since 0.3.0: adapt upgrade installs a checkout, a wheel or a GitHub release with uv. It finds ADAPT processes running from uv's tool folder (Windows: Get-CimInstance Win32_Process; Linux: /proc; macOS: ps), names each with the app that started it and refuses, or with --stop-servers stops exactly those. The old install is moved aside and put back if uv or the checks of the new one fail. On Windows, where a running adapt.exe locks the install, the work finishes in a standard-library helper run by the base Python after the command exits. adapt --version names the commit, dirty flag and build date of a dev build (written at build time by setup.py); a release prints its plain version.",
+      "maturity": "Offline-tested",
+      "evidence": "Process matching, refusal, --stop-servers, restore after a failed install, dry run and a missing uv in tests/test_upgrade.py with faked process lists and a faked uv; build provenance and the release gate in tests/test_cli_version.py and tests/test_distribution.py. One isolated end-to-end run on one Windows 11 PC against a scratch uv tool folder (UV_TOOL_DIR and UV_TOOL_BIN_DIR) with a scratch adapt mcp server.",
+      "boundary": "Not run against a real AI client restarting its server, and not run on Linux or macOS. uv must be on PATH. Releases come from GitHub release assets, not PyPI. On Windows the result of a handed-off upgrade prints after the shell prompt returns; it is also written to a log file.",
+      "mapped_cli_commands": [
+        "adapt upgrade"
+      ],
+      "mapped_mcp_tools": [],
+      "generic_examples": [
+        "adapt upgrade --dry-run",
+        "adapt upgrade --from PATH_TO_CHECKOUT",
+        "adapt upgrade --version X.Y.Z --stop-servers",
+        "adapt --version --json"
       ]
     }
   ]

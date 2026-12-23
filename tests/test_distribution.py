@@ -2,6 +2,10 @@
 import importlib.util
 from pathlib import Path
 import io
+import os
+import shutil
+import subprocess
+import sys
 import tarfile
 import zipfile
 
@@ -13,8 +17,19 @@ CHECK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECK)
 
 
-def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_version=None, missing_rules=False):
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+RELEASE_INFO = {"RELEASE": True, "COMMIT": COMMIT, "DIRTY": False, "BUILD_DATE": "2026-01-01T00:00:00Z", "SOURCE": None}
+
+
+def info_text(**changes):
+    values = {**RELEASE_INFO, **changes}
+    return "".join(f"{key} = {value!r}\n" for key, value in values.items())
+
+
+def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_version=None, missing_rules=False,
+             build_info=None, source_build_info=None, missing_build_info=False):
     version = CHECK.version()
+    build_info = info_text() if build_info is None else build_info
     info = f"adapt_adb-{version}.dist-info"
     members = {
         info + "/METADATA": f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\nRequires-Python: >=3.11\n",
@@ -24,7 +39,11 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         "adapt_adb/__main__.py": "",
         "adapt_adb/__init__.py": "__version__ = " + repr(cli_version or version),
         "adapt_adb/resources/dex_bridge/build.json": "{}",
+        "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar": "synthetic ui helper fixture",
+        "adapt_adb/resources/ui_bridge/build.json": "{}",
     }
+    if not missing_build_info:
+        members["adapt_adb/_build_info.py"] = build_info
     if not missing_bridge:
         members["adapt_adb/resources/dex_bridge/adapt-dex-bridge.jar"] = "synthetic bridge fixture"
     if not missing_rules:
@@ -38,9 +57,12 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         for path, data in members.items():
             archive.writestr(path, data)
     with tarfile.open(folder / f"adapt_adb-{version}.tar.gz", "w:gz") as archive:
-        member = tarfile.TarInfo(f"adapt_adb-{version}/pyproject.toml")
-        content = b"[project]";member.size = len(content)
-        archive.addfile(member, io.BytesIO(content))
+        files = {"pyproject.toml": "[project]",
+                 "src/adapt_adb/_build_info.py": build_info if source_build_info is None else source_build_info}
+        for path, text in files.items():
+            member = tarfile.TarInfo(f"adapt_adb-{version}/{path}")
+            content = text.encode();member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
 
 
 def test_correct_packages_have_hashed_records(tmp_path):
@@ -91,3 +113,55 @@ def test_wrong_installed_cli_version_cannot_ship(tmp_path):
     packages(tmp_path, cli_version="999.0.0")
     with pytest.raises(ValueError, match="Installed CLI version"):
         CHECK.check_dist(tmp_path)
+
+
+def test_missing_build_provenance_is_not_a_complete_package(tmp_path):
+    packages(tmp_path, missing_build_info=True)
+    with pytest.raises(ValueError, match="_build_info.py"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_a_dev_build_passes_without_a_tag_but_cannot_publish(tmp_path):
+    packages(tmp_path, build_info=info_text(RELEASE=False, DIRTY=True, SOURCE="~/src/ADAPT"))
+    assert len(CHECK.check_dist(tmp_path)) == 2
+    with pytest.raises(ValueError, match="release build"):
+        CHECK.check_dist(tmp_path, "v" + CHECK.version())
+
+
+def test_a_release_build_must_not_record_its_build_folder(tmp_path):
+    packages(tmp_path, build_info=info_text(SOURCE="/home/runner/work/ADAPT/ADAPT"))
+    with pytest.raises(ValueError, match="build folder"):
+        CHECK.check_dist(tmp_path, "v" + CHECK.version())
+
+
+def test_wheel_and_source_archive_must_record_the_same_build(tmp_path):
+    packages(tmp_path, source_build_info=info_text(COMMIT="f" * 40))
+    with pytest.raises(ValueError, match="different builds"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_malformed_build_provenance_is_rejected(tmp_path):
+    packages(tmp_path, build_info=info_text(COMMIT="not-a-commit"))
+    with pytest.raises(ValueError, match="commit"):
+        CHECK.check_dist(tmp_path)
+
+
+def test_a_source_archive_from_a_clean_tagged_checkout_is_a_release(tmp_path):
+    """setuptools builds the archive's folder inside the checkout, which must not count as a change."""
+    pytest.importorskip("setuptools", minversion="77.0.0")  # what pyproject.toml builds with
+    root = tmp_path / "checkout"
+    (root / "src/adapt_adb").mkdir(parents=True)
+    for name in ("setup.py", "src/adapt_adb/build_info.py", ".gitignore"):
+        shutil.copy2(ROOT / name, root / name)
+    (root / "pyproject.toml").write_text('[project]\nname = "adapt-adb"\nversion = "9.9.9"\n'
+                                         '[tool.setuptools.packages.find]\nwhere = ["src"]\n', encoding="utf-8")
+    (root / "src/adapt_adb/__init__.py").write_text("", encoding="utf-8")
+    env = {**os.environ, **{f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER")
+                            for key, value in (("NAME", "t"), ("EMAIL", "t@example.invalid"))}}
+    env.pop("ADAPT_BUILD_RELEASE_TAG", None)
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"], ["tag", "v9.9.9"]):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    subprocess.run([sys.executable, "setup.py", "-q", "sdist"], cwd=root, env=env, check=True, capture_output=True)
+    with tarfile.open(root / "dist/adapt_adb-9.9.9.tar.gz") as archive:
+        text = archive.extractfile("adapt_adb-9.9.9/src/adapt_adb/_build_info.py").read().decode()
+    assert "RELEASE = True" in text and "DIRTY = False" in text

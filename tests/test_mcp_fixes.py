@@ -546,3 +546,81 @@ def test_docs_describe_the_contract_changes():
     assert "tests/test_mcp_fixes.py" in access
     for name in MUTATING_ARGS:
         assert f"`{name}`" in access
+
+
+@pytest.mark.parametrize("tool,args,code", [
+    ("ui_summary", {"device": "SERIAL_A"}, "ui_summary_failed"),
+    ("ui_tap_text", {"device": "SERIAL_A", "text": "OK"}, "ui_dump_failed"),
+    ("ui_wait", {"device": "SERIAL_A", "text": "OK", "timeout_s": 1}, "ui_dump_failed"),
+])
+@pytest.mark.parametrize("reason,guide,next_tool", [
+    ("idle_timeout", "app.ui_dump_idle_timeout", "screenshot"),
+    ("automation_busy", "app.ui_dump_busy", "screenshot"),
+])
+def test_ui_dump_failures_are_classified_in_every_ui_tool(tool, args, code, reason, guide, next_tool, adb, monkeypatch):
+    from adapt_adb.mcp import agent_tools
+    from adapt_adb.render.ui_summary import UiDumpError
+
+    adb(ONE_READY)
+
+    def boom(*a, **k):
+        raise UiDumpError(reason, "classified", holder="com.example.helper/.Run" if reason == "automation_busy" else None)
+
+    monkeypatch.setattr(tools, "capture_ui_summary", boom)
+    monkeypatch.setattr(agent_tools, "capture_ui_summary", boom)
+    payload = _payload(dispatch_tool_call(tool, args))
+    assert payload["error"] == code and payload["reason"] == reason
+    assert payload["device"] == "SERIAL_A" and payload["devices"] == [{"device": "SERIAL_A", "state": "device"}]
+    assert payload["failure"]["id"] == guide and payload["failure"]["next_tool"]["name"] == next_tool
+    assert payload["failure"]["retry"] != "safe_now"
+    if reason == "automation_busy":
+        assert payload["holder"] == "com.example.helper/.Run"
+
+
+# ---------------------------------------------------------------------------
+# type: any printable text, a literal %s, and paced (per-character) typing
+# ---------------------------------------------------------------------------
+
+def _typed_args(fake: FakeAdb) -> list[str]:
+    return [c[-1] for c in fake.actions if c[-3:-1] == ["input", "text"]]
+
+
+@pytest.mark.parametrize("text", ["it's", 'say "hi"', "a;b|c&d", "$HOME `id`", "back\\slash", "x' ; reboot ; '"])
+def test_type_sends_quotes_and_shell_syntax_as_one_literal_argument(text, adb):
+    import shlex
+
+    fake = adb(ONE_READY)
+    payload = _payload(dispatch_tool_call("type", {"text": text, "device": "SERIAL_A"}))
+    assert payload == {"ok": True, "n": len(text)}
+    (arg,) = _typed_args(fake)
+    assert shlex.split(arg) == [text.replace(" ", "%s")]
+
+
+def test_type_splits_a_literal_percent_s_so_android_keeps_it(adb):
+    fake = adb(ONE_READY)
+    payload = _payload(dispatch_tool_call("type", {"text": "printf %s x", "device": "SERIAL_A"}))
+    assert payload["ok"] is True and payload["calls"] == 2
+    assert _typed_args(fake) == ["printf%s%", "s%sx"]
+    assert tools.input_text_chunks("100%s") == ["100%", "s"]
+    assert tools.input_text_chunks("100% done") == ["100% done"]
+
+
+def test_paced_type_sends_one_character_per_call_with_the_delay(adb, monkeypatch):
+    fake = adb(ONE_READY)
+    sleeps: list[float] = []
+    monkeypatch.setattr(tools, "_TYPE_SLEEP", sleeps.append)
+    payload = _payload(dispatch_tool_call("type", {"text": "l s'", "device": "SERIAL_A", "char_delay_ms": 250}))
+    assert payload == {"ok": True, "n": 4, "calls": 4, "char_delay_ms": 250}
+    assert _typed_args(fake) == ["l", "%s", "s", "''\"'\"''"]
+    assert sleeps == [0.25, 0.25, 0.25]
+
+
+@pytest.mark.parametrize("args", [
+    {"text": "x", "char_delay_ms": -1},
+    {"text": "x", "char_delay_ms": 2001},
+    {"text": "x" * 501, "char_delay_ms": 10},
+])
+def test_paced_type_bounds(args, adb):
+    fake = adb(ONE_READY)
+    payload = _payload(dispatch_tool_call("type", {**args, "device": "SERIAL_A"}))
+    assert payload["error"] == "invalid_params" and fake.actions == []

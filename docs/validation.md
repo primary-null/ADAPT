@@ -1,5 +1,34 @@
 # Validation scope
 
+## 0.3.0 release preparation, 2026-12-22
+
+Checks on the 0.3.0 source before it was tagged, on one Windows 11 PC.
+
+- Python suite: 3,699 tests in 95 modules on Python 3.11; **3,680 passed, 19
+  skipped**, run as four parallel parts that together cover every module. The
+  skipped tests include the live ones, which need a phone.
+
+- `tests/live` on real phones: 14 of 14 passed on a Pixel 8 Pro (Android 17
+  beta, wireless) and on a foldable Samsung (Android 13, USB). On both, the
+  default reader read an animated screen where `uiautomator dump` reported
+  `idle_timeout`.
+- Two MCP sessions on one phone, on the same two phones, with a scripted client:
+  while the first session held the phone, all six taps of the second were
+  refused with `device_busy` and the test app counted only the first session's
+  taps. The second could still read the screen, and could act as soon as the
+  first session ended.
+
+Earlier device runs of the same feature work, on 2026-12-17, by the maintainer's
+tools (before the final review changes, which did not touch the helper):
+
+- `tests/live`: 14 of 14 passed on a foldable Android 13 phone, three runs.
+- The screen reader on that phone read an animated screen (14 nodes) where
+  `uiautomator dump` reported `idle_timeout`, and both panes in split screen;
+  about 0.6 s per read against 2.5 s.
+- On an Android 17 beta phone it took about 0.7 s per read against 1.8 s.
+- On both, back-to-back reads worked, a forced timeout was followed by a normal
+  read, and no helper process was left running.
+
 ## 0.2.0 release preparation, 2026-12-22
 
 Checks on the 0.2.0 source before it was tagged, on one Windows 11 PC. No phone

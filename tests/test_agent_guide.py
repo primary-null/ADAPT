@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 
 from adapt_adb import agent_guide, help_system
 from adapt_adb.cli import app
-from adapt_adb.mcp import access
+from adapt_adb.mcp import access, api_version
 from adapt_adb.mcp import tools as mcp_tools
 from adapt_adb.mcp.access import AccessPolicy
 from adapt_adb.mcp.server import create_server, get_mcp_tools
@@ -278,7 +278,9 @@ def test_server_announces_instructions_through_the_sdk(label):
     from mcp import Client
 
     policy = POLICIES[label]
-    expected = agent_guide.mcp_instructions(policy)
+    # The orientation text, then one line naming the tool API version.
+    expected = agent_guide.mcp_instructions(policy) + "\n\n" + api_version.instructions_line()
+    assert len(expected) <= agent_guide.MCP_INSTRUCTIONS_TARGET_CHARS and api_version.API_VERSION in expected
 
     async def exercise():
         async with Client(create_server(policy)) as client:

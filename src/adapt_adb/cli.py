@@ -39,6 +39,7 @@ from adapt_adb.diagnostics import logs_app
 from adapt_adb.rapid import rapid_app
 from adapt_adb.tailscale_mode import tailscale_app
 from adapt_adb.tool_catalog import tools_app
+from adapt_adb.cli_input import input_app
 from adapt_adb.help_system import (
     GuidedGroup, emit_context_tip, group_tip, guide_payload,
     read_preferences, render_guide, save_tips, set_tip_context,
@@ -62,7 +63,7 @@ from adapt_adb.doctor import (
 )
 from adapt_adb.hints import find_udev_rules_file
 from adapt_adb.safety import SafetyError, validate_adb_args
-from adapt_adb import failure_report
+from adapt_adb import cli_stats, failure_report
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import FailureContext, emit_failure
 
@@ -702,6 +703,7 @@ app.add_typer(detect_app, name="detect", callback=group_tip)
 app.add_typer(desktop_app, name="desktop", callback=group_tip)
 app.add_typer(ssh_app, name="ssh", callback=group_tip)
 app.add_typer(app_app, name="app", callback=group_tip)
+app.add_typer(input_app, name="input", callback=group_tip)
 app.add_typer(logs_app, name="logs", callback=group_tip)
 app.add_typer(debug_app, name="debug", callback=group_tip)
 app.add_typer(rapid_app, name="rapid", callback=group_tip)
@@ -709,11 +711,22 @@ app.add_typer(tailscale_app, name="tailscale", callback=group_tip)
 app.add_typer(agent_app, name="agent", callback=agent_group, invoke_without_command=True)
 
 
-def _print_version(value: bool) -> None:
-    """Eager `--version`: print `adapt <version>` and exit 0 before any banner, tip or adb work."""
+def _mark_version(ctx: typer.Context, value: bool) -> None:
+    """Eager `--version`: only remember it; `_print_version` prints once `--json` is known too."""
     if value:
-        from adapt_adb import __version__
-        typer.echo(f"adapt {__version__}")
+        ctx.meta["adapt.version"] = True
+
+
+def _print_version(ctx: typer.Context, json_output: bool) -> None:
+    """Print `adapt <version>` (with the commit for a dev build) and exit 0 before any banner, tip or adb work.
+
+    `--json` is a plain (not eager) option, so Click processes it after every eager option, including
+    `--version`: by then both are known, and nothing has run yet.
+    """
+    if ctx.meta.get("adapt.version"):
+        from adapt_adb import build_info
+        record = build_info.current()
+        typer.echo(json.dumps(record, indent=2) if json_output else build_info.describe(record))
         raise typer.Exit(0)
 
 
@@ -728,8 +741,12 @@ def _root(
     no_tips: bool = typer.Option(False, "--no-tips", help="Hide contextual usage tips for this invocation."),
     no_progress: bool = typer.Option(False, "--no-progress", help="Disable the adapting activity indicator."),
     version: bool = typer.Option(
-        False, "--version", is_eager=True, expose_value=False, callback=_print_version,
-        help="Print the ADAPT version and exit.",
+        False, "--version", is_eager=True, expose_value=False, callback=_mark_version,
+        help="Print the ADAPT version (and, for a dev build, its commit) and exit. Add --json for JSON.",
+    ),
+    version_json: bool = typer.Option(
+        False, "--json", expose_value=False, callback=_print_version, hidden=True,
+        help="With --version: print the version and build provenance as JSON.",
     ),
 ) -> None:
     set_tip_context(ctx)
@@ -954,6 +971,15 @@ def devices() -> None:
         # adb printed its own message (if any) on the inherited stderr; guidance follows it.
         emit_failure("adb.devices_failed", _ctx("devices"))
         raise typer.Exit(code=result.returncode)
+    # One phone can be listed twice (IP:PORT and an mDNS name). Name the pairs on stderr, so
+    # stdout stays exactly adb's listing for scripts.
+    try:
+        from adapt_adb.cli_input import grouped_devices, same_phone_lines
+
+        for line in same_phone_lines(grouped_devices(adb_path)):
+            typer.echo(line, err=True)
+    except (AdbProbeError, subprocess.SubprocessError, OSError, ValueError):
+        pass
 
 
 @app.command()
@@ -1402,6 +1428,31 @@ def guide(
                 err=True,
             )
             raise typer.Exit(code=1)
+
+
+@app.command("upgrade")
+def upgrade_command(
+    from_path: str | None = typer.Option(None, "--from", help="Install from this ADAPT checkout folder or adapt_adb-*.whl file."),
+    version: str | None = typer.Option(None, "--version", help="Install this GitHub release, such as 0.1.1."),
+    extras: str = typer.Option("mcp", "--extras", help="Optional extras, comma-separated; empty for none."),
+    stop_servers: bool = typer.Option(False, "--stop-servers", help="Stop the running ADAPT processes it lists (only those), then upgrade."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Print the plan, running ADAPT processes and commands; change nothing."),
+    json_output: bool = typer.Option(False, "--json", help="Print the plan or result as JSON."),
+) -> None:
+    """Install a new ADAPT build with uv without breaking the running one.
+
+    Without --from or --version it rebuilds from the folder the current install came from, or installs
+    the newest GitHub release. It refuses while other ADAPT processes (MCP servers) run from the
+    install, names them and the app that started them; --stop-servers stops exactly those.
+    """
+    from adapt_adb import upgrade
+
+    code = upgrade.run(from_path=from_path, version=version, extras=extras, stop=stop_servers,
+                       dry_run=dry_run, json_output=json_output, echo=typer.echo)
+    raise typer.Exit(code)
+
+
+app.command("stats")(cli_stats.stats)
 
 
 if __name__ == "__main__":

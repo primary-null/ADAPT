@@ -13,7 +13,8 @@ included as a runnable desktop program in the Python package.
    if it is missing. Regenerate the showcase and overview (`scripts/build_showcase.py`,
    `scripts/build_public_overview.py`), which carry the version.
 2. Run offline tests, build with `python -m build`, check metadata with `python -m twine check dist/*`,
-   and run `python scripts/check_distribution.py dist --tag vVERSION`.
+   and run `python scripts/check_distribution.py dist`. Before the tag exists this build is a dev build,
+   so leave out `--tag` here: with `--tag vVERSION` the check also requires a release build (below).
 3. Review and commit only intended public files. Tag `vVERSION` and push that tag to this repository.
 4. `.github/workflows/release.yml` tests the source, builds the packages on GitHub, verifies package
    contents and checksums, and installs the built wheel on Windows/Linux with Python 3.11 and 3.13.
@@ -30,6 +31,49 @@ included as a runnable desktop program in the Python package.
 Alpha releases are marked pre-release on GitHub. `/releases/latest` excludes pre-releases, so README
 download links use a specific published tag and versioned asset URL. Update those links each release.
 Do not point users to Actions artifacts: those require sign-in and expire.
+
+## Build provenance
+
+`setup.py` writes `adapt_adb/_build_info.py` into every wheel and source archive (it is never in Git
+or in `src/`): the commit, a dirty flag, the build date (`SOURCE_DATE_EPOCH` if set), whether it is a
+release, and, for a local dev build only, the source folder with the home folder shortened to `~`.
+
+- A **release build** is a clean checkout at tag `vVERSION`, or one whose `ADAPT_BUILD_RELEASE_TAG`
+  names that tag (the release workflow sets it). `adapt --version` prints plain `adapt VERSION`.
+- Any other build is a **dev build**: `adapt VERSION (dev, commit abc1234, dirty, built DATE from FOLDER)`.
+- No folder is recorded for a release, in CI (`CI` or `GITHUB_ACTIONS` set) or with
+  `ADAPT_BUILD_RECORD_SOURCE=0`, so runner paths never reach release files.
+- A wheel built from the source archive keeps the archive's record. Running from a checkout without
+  a build (an editable install) reads the commit from Git when `--version` runs.
+- `adapt --version --json` prints the same fields as JSON.
+
+`scripts/check_distribution.py` requires the file in both archives, the same commit in both, and with
+`--tag` a release build from a clean, known commit that records no folder.
+
+## Upgrading
+
+Users who installed with uv upgrade with `adapt upgrade` (`--from PATH` for a checkout or wheel,
+`--version X.Y.Z` for a GitHub release; with neither it rebuilds from the folder the install came
+from, or takes the newest release). It never installs `adapt-adb` by name from PyPI, where the name
+could belong to someone else.
+
+Why not plain `uv tool install --force`: on Windows a running `adapt mcp` keeps the `adapt.exe` shim,
+the tool environment's `python.exe` and the environment folder locked. uv deletes the environment
+first and then fails on those files, which leaves a shim with no package (`No module named
+'adapt_adb'`). `adapt upgrade` therefore:
+
+1. lists processes running from uv's tool folder (`uv tool dir` and `uv tool dir --bin`, so
+   `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` apply) and refuses, naming each with the app that started it,
+   unless `--stop-servers` is given, which stops exactly those processes;
+2. on Windows, when it runs from the install it replaces, hands the rest to a helper (a copy of
+   `upgrade.py` run by the base Python with `-I`) that waits for the command to exit;
+3. renames the environment aside (this fails, changing nothing, if a file is still in use), runs
+   `uv tool install --force`, then checks `adapt --version` and `import adapt_adb`;
+4. deletes the old environment on success, or puts it and the shim back on failure, and prints a
+   rollback command.
+
+`--dry-run` prints the plan without changing anything. With a handed-off upgrade the shell prompt
+returns before the helper finishes; its output follows in the same terminal and in a log file.
 
 ## Verification
 

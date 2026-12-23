@@ -862,3 +862,43 @@ def test_linux_deleted_executable_is_unverified(tmp_path, monkeypatch):
     with pytest.raises(doctor_mod.UnsafeAdbServerError, match="ownership/version is unverified"):
         doctor_mod.preflight_adb_server(adb, ["devices"], environ={}, state=state)
     query.assert_not_called()
+
+
+def test_windows_pid_info_reuses_a_complete_answer_briefly(monkeypatch, tmp_path):
+    """A slow PowerShell start must not turn every later preflight into `adb.server.unverified`."""
+    import adapt_adb.doctor as doctor_mod
+
+    calls = []
+    server = tmp_path / "server.exe"
+    answers = iter([(server, "HOST", "alice", 0, True), (None, "HOST", "alice", 0, True)])
+
+    def query(pid, user):
+        calls.append(pid)
+        return next(answers)
+
+    clock = [100.0]
+    monkeypatch.setattr(doctor_mod, "_query_windows_pid_info", query)
+    monkeypatch.setattr(doctor_mod, "_WINDOWS_PID_INFO_CACHE", {})
+    monkeypatch.setattr("time.monotonic", lambda: clock[0])
+    first = doctor_mod._probe_windows_pid_info(4242, "HOST\\alice")
+    assert doctor_mod._probe_windows_pid_info(4242, "HOST\\alice") == first and calls == [4242]
+    clock[0] += 61
+    assert doctor_mod._probe_windows_pid_info(4242, "HOST\\alice")[0] is None and calls == [4242, 4242]
+
+
+def test_windows_pid_info_cache_is_per_pid_and_skips_incomplete_answers(monkeypatch, tmp_path):
+    import adapt_adb.doctor as doctor_mod
+
+    calls = []
+
+    def query(pid, user):
+        calls.append(pid)
+        return (None, "", "", None, False) if pid == 1 else (tmp_path / "server.exe", "HOST", "alice", 0, True)
+
+    monkeypatch.setattr(doctor_mod, "_query_windows_pid_info", query)
+    monkeypatch.setattr(doctor_mod, "_WINDOWS_PID_INFO_CACHE", {})
+    doctor_mod._probe_windows_pid_info(1, "u")
+    doctor_mod._probe_windows_pid_info(1, "u")
+    doctor_mod._probe_windows_pid_info(2, "u")
+    doctor_mod._probe_windows_pid_info(3, "u")
+    assert calls == [1, 1, 2, 3]

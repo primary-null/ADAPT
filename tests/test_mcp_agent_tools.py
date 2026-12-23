@@ -26,6 +26,14 @@ from adapt_adb.mcp.access import AccessPolicy
 from adapt_adb.mcp.server import dispatch_tool_call, get_mcp_tools
 from tests.test_dev_options import FakeAdb as FakeDevice
 
+
+@pytest.fixture(autouse=True)
+def _uiautomator_backend(monkeypatch):
+    """These tests script `uiautomator dump` output; keep ADAPT's own screen reader
+    (tests/test_ui_bridge.py) out of them so their adb calls stay exactly as written."""
+    monkeypatch.setenv("ADAPT_UI_BACKEND", "uiautomator")
+
+
 NEW_TOOLS = [
     "app_launch", "app_stop", "app_state", "app_open_link", "log_mark", "test_run", "test_status",
     "dev_options_apply", "dev_options_restore", "permission_grant", "permission_revoke", "ui_tap_text", "ui_wait",

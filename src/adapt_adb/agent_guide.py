@@ -250,7 +250,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "desktop inspect": "reads_device", "desktop plan": "reads_host", "desktop start": "acts_on_device",
     "desktop enable": "acts_on_device",
     "ssh status": "reads_host", "ssh plan": "reads_host", "ssh run": "reads_device", "ssh mcp-config": "reads_host",
-    "app validate": "reads_device", "app build-modes": "reads_host",
+    "app validate": "reads_device", "input text": "acts_on_device", "app build-modes": "reads_host",
     "logs capture": "reads_device", "logs guide": "reads_host", "logs diagnostic": "reads_device",
     "debug inspect": "reads_device", "debug plan": "reads_host", "rapid plan": "reads_host",
     "tailscale peers": "reads_host", "tailscale status": "reads_host", "tailscale guide": "reads_host",
@@ -262,6 +262,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "agent install": "changes_host", "agent uninstall": "changes_host", "agent restore": "changes_host",
     "agent skill print": "reads_host", "agent skill install": "changes_host", "agent agents-md": "changes_host",
     "agent verify": "reads_host",
+    "upgrade": "changes_host", "stats": "changes_host",
 }
 
 # Commands an agent can run to set ADAPT up in its own client. Quoted in the primer, so every one is checked.

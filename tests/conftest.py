@@ -31,3 +31,13 @@ def _not_an_elevated_windows_session(monkeypatch):
 
     monkeypatch.setattr(cli_mod, "_is_windows_admin", lambda: False)
     monkeypatch.setattr(doctor_mod, "_is_windows_admin", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _device_leases_in_a_temporary_folder(tmp_path_factory, monkeypatch):
+    """MCP servers created by tests keep their phone leases in a temporary folder, never in the
+    real per-user state directory an `adapt mcp` on this computer uses."""
+    from adapt_adb.mcp import leases
+
+    folder = tmp_path_factory.mktemp("leases")
+    monkeypatch.setattr(leases, "default_lease_dir", lambda: folder)

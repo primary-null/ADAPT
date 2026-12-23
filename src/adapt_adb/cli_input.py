@@ -1,0 +1,136 @@
+"""`adapt input text` and the phone grouping shown by `adapt devices`.
+
+Both run adb only through ADAPT's argv safety check and the port-5037 preflight, and import
+nothing from the MCP SDK, so they work without the `mcp` extra.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import typer
+
+from adapt_adb import device_groups, failure_report
+from adapt_adb.adb import AdbProbeError, _transport_kind, enrich_devices_long, get_connected_devices, resolve_adb
+from adapt_adb.doctor import UnsafeAdbServerError, preflight_adb_server
+from adapt_adb.failure_report import FailureContext, emit_failure
+from adapt_adb.input_text import MAX_PACED_TYPE_CHARS, MAX_TYPE_CHAR_DELAY_MS, plan_input_text
+from adapt_adb.safety import SafetyError, validate_adb_args
+
+input_app = typer.Typer(help="Type text into the focused field on a phone (Android `input text`, safely quoted).")
+
+_TEXT_DECODE: dict[str, Any] = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
+
+def _run(adb_path: Path, args: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
+    validate_adb_args(args)
+    return subprocess.run([str(adb_path), *args], capture_output=True, check=False, timeout=timeout, **_TEXT_DECODE)
+
+
+def _probe_serial(adb_path: Path, transport: str) -> str | None:
+    try:
+        proc = _run(adb_path, ["-s", transport, "shell", "getprop", "ro.serialno"], timeout=5)
+    except (SafetyError, subprocess.SubprocessError, OSError):
+        return None
+    return (proc.stdout or "").strip() or None if proc.returncode == 0 else None
+
+
+def grouped_devices(adb_path: Path, *, requested: str | None = None) -> list[dict[str, Any]]:
+    """The listing with `phone`, `same_phone_as` and `preferred` (the 5037 preflight must have run)."""
+    devices = [
+        {"device": d["serial"], "state": d["state"], "transport": _transport_kind(d["serial"]),
+         "model": d.get("model", ""), "product": d.get("product", "")}
+        for d in _with_metadata(adb_path, get_connected_devices(adb_path, server_checked=True))
+    ]
+    to_probe = device_groups.needs_probe(devices)
+    if requested and not any(d["device"] == requested for d in devices):
+        to_probe = [d["device"] for d in devices if d["state"] == "device" and d["transport"] == "tcp"
+                    and device_groups.mdns_hardware_serial(d["device"]) is None]
+    return device_groups.annotate_device_groups(devices, {name: _probe_serial(adb_path, name) for name in to_probe})
+
+
+def _with_metadata(adb_path: Path, identities: list[dict[str, str]]) -> list[dict[str, str]]:
+    try:
+        proc = _run(adb_path, ["devices", "-l"], timeout=10)
+    except (SafetyError, subprocess.SubprocessError, OSError):
+        return identities
+    return enrich_devices_long(identities, proc.stdout or "") if proc.returncode == 0 else identities
+
+
+def same_phone_lines(devices: list[dict[str, Any]]) -> list[str]:
+    """Human lines naming each phone that is listed under more than one transport."""
+    lines: list[str] = []
+    seen: set[str] = set()
+    for item in devices:
+        phone = item.get("phone")
+        if not item.get("same_phone_as") or phone in seen:
+            continue
+        seen.add(phone)
+        members = [d for d in devices if d.get("phone") == phone]
+        names = ", ".join(d["device"] + (" (preferred)" if d.get("preferred") else "") for d in members)
+        lines.append(f"  {item.get('model') or 'Phone'} {phone}: {names}")
+    if lines:
+        lines.insert(0, "Same phone, more than one transport (any of these names, or the serial, works with -s):")
+    return lines
+
+
+def _ctx(**kw: Any) -> FailureContext:
+    return FailureContext.from_runtime(command="input text", **kw)
+
+
+@input_app.command("text")
+def input_text_command(
+    text: str = typer.Argument(..., help="Printable single-line text, typed literally. Quotes, $, ;, &, |, \\ and %s need no escaping. Put `--` before text that starts with `-`."),
+    serial: str = typer.Option(..., "--serial", "-s", help="The phone: an adb transport name from `adapt devices`, or its hardware serial."),
+    char_delay_ms: int = typer.Option(0, "--char-delay-ms", help=f"Send one character per call with this pause (0-{MAX_TYPE_CHAR_DELAY_MS} ms; at most {MAX_PACED_TYPE_CHARS} characters). For terminal or IME-heavy apps that drop or double fast input; 250 is a good start."),
+    json_output: bool = typer.Option(False, "--json", help="Emit one JSON document on stdout."),
+) -> None:
+    """Type text into the focused field (Android `input text`), quoted so it arrives exactly."""
+
+    def fail(message: str, failure_id: str | None, code: int = 1, **extra: Any) -> None:
+        if json_output:
+            typer.echo(json.dumps({"ok": False, "error": message, **extra}))
+        else:
+            typer.secho(f"Error: {message}", fg=typer.colors.RED, err=True)
+            if failure_id:
+                emit_failure(failure_id, _ctx())
+        raise typer.Exit(code=code)
+
+    try:
+        chunks, escaped, delay = plan_input_text(text, char_delay_ms)
+    except ValueError as exc:
+        fail(str(exc), None)
+    adb_path = resolve_adb()
+    if adb_path is None:
+        fail("adb binary not found. Run 'adapt setup'.", "adb.not_found")
+    try:
+        preflight_adb_server(adb_path, ["devices"])
+    except UnsafeAdbServerError as exc:
+        fail(str(exc), failure_report.classify(exc), code=3)
+    try:
+        devices = grouped_devices(adb_path, requested=serial)
+    except AdbProbeError as exc:
+        fail("ADB device enumeration failed; target state is unknown.", failure_report.classify(exc))
+    target = device_groups.resolve_device_name(serial, devices)
+    match = next((d for d in devices if d["device"] == target), None)
+    if match is None or match.get("state") != "device":
+        fail(f"No ready device named '{serial}'. Run `adapt devices`.", "device.not_found")
+    sent = 0
+    for index, (chunk, arg) in enumerate(zip(chunks, escaped)):
+        if index and delay:
+            time.sleep(delay / 1000)
+        try:
+            proc = _run(adb_path, ["-s", target, "shell", "input", "text", arg])
+        except SafetyError:
+            fail("ADAPT's safety rules refused the command; nothing was sent.", "input.adb_args_refused")
+        except (subprocess.SubprocessError, OSError):
+            fail("adb did not finish the input command.", "adb.timeout", typed_chars=sent)
+        if proc.returncode != 0:
+            fail("Android's input command failed.", None, typed_chars=sent)
+        sent += len(chunk)
+    result = {"ok": True, "device": target, "n": len(text), "calls": len(escaped), "char_delay_ms": delay}
+    typer.echo(json.dumps(result) if json_output else f"Typed {len(text)} characters on {target} in {len(escaped)} call(s).")

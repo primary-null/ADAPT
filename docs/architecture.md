@@ -258,4 +258,4 @@ Recovery is best-effort and explicit: a conflict (a setting someone else changed
 
 ## Where each feature lives
 
-See [features](features.md) for the 19 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 38 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.
+See [features](features.md) for the 20 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 38 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.

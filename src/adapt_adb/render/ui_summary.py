@@ -31,6 +31,81 @@ class UiDumpUnavailableError(RuntimeError):
     """The direct UI dump failed and the on-device file fallback was not permitted."""
 
 
+# Why a `uiautomator dump` failed, read from its own output and exit status.
+UI_DUMP_REASONS = ("idle_timeout", "automation_busy", "no_window", "timeout", "failed")
+UI_DUMP_GUIDES = {
+    "idle_timeout": "app.ui_dump_idle_timeout",
+    "automation_busy": "app.ui_dump_busy",
+    "no_window": "app.ui_dump_no_window",
+    "timeout": "app.ui_dump_idle_timeout",
+}
+_HOLDER_RE = re.compile(r"(?:^|\s)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)\s*$")
+
+
+class UiDumpError(RuntimeError):
+    """`uiautomator dump` produced no hierarchy; `reason` is one of `UI_DUMP_REASONS`.
+
+    `holder` names the instrumentation that holds the UI automation service, when a read-only
+    `ps` probe found one (device text, validated as a component name). ADAPT's own screen
+    reader (`render/ui_bridge.py`) raises it too, with the same reasons.
+    """
+
+    failure_id = "app.ui_dump_failed"
+
+    def __init__(self, reason: str, message: str, *, exit_code: int | None = None, holder: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason if reason in UI_DUMP_REASONS else "failed"
+        self.exit_code = exit_code
+        self.holder = holder
+        # Which reader failed (`helper` or `uiautomator`) and, after a fallback, why the helper did.
+        self.source: str | None = None
+        self.helper_reason: str | None = None
+        self.failure_id = UI_DUMP_GUIDES.get(self.reason, "app.ui_dump_failed")
+
+
+def classify_dump_output(returncode: int | None, text: str) -> str | None:
+    """Map uiautomator's own output to a reason; None when nothing recognisable was printed.
+
+    - `ERROR: could not get idle state.`: the screen never went idle within uiautomator's fixed
+      10 s wait (a constant animation, a spinner or a live chart).
+    - `already registered` / killed (exit 137 or a bare `Killed`): another UI automation client
+      (an instrumentation test, an agent tool's helper) holds the accessibility automation slot,
+      and Android killed the dump when it tried to register.
+    - `null root node`: no window to read (screen off, locked, or a transition in progress).
+    """
+    lowered = (text or "").lower()
+    if "could not get idle state" in lowered:
+        return "idle_timeout"
+    if "already registered" in lowered or returncode == 137 or lowered.strip().endswith("killed"):
+        return "automation_busy"
+    if "null root node" in lowered:
+        return "no_window"
+    return None
+
+
+def find_automation_holder(adb_path: Path, serial: str, runner: Any) -> str | None:
+    """Read-only `ps` probe for a running `am instrument` that may hold UI automation."""
+    try:
+        proc = runner(
+            [str(adb_path), "-s", serial, "shell", "ps", "-A", "-o", "ARGS"],
+            capture_output=True,
+            **_TEXT_DECODE,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    for line in (proc.stdout or "").splitlines():
+        if " instrument " in f" {line} " and "com.android.commands.am" in line:
+            match = _HOLDER_RE.search(line.strip())
+            if match and len(match.group(1)) <= 200:
+                return match.group(1)
+            return "an am instrument process"
+    return None
+
+
 def _parse_bounds(bounds_str: str) -> tuple[int, int, int, int] | None:
     match = _BOUNDS_RE.search(bounds_str or "")
     if not match:
@@ -121,40 +196,117 @@ def capture_ui_summary(
     runner: Any = subprocess.run,
     *,
     allow_device_file: bool = True,
-) -> dict[str, list[dict[str, Any]]]:
-    """Dump UI hierarchy from device via `adb -s <serial>` and return compact JSON summary.
+    backend: str | None = None,
+    helper_timeout_ms: int | None = None,
+) -> dict[str, Any]:
+    """Read the current screen of device `serial` and return a compact JSON summary.
 
-    The direct `/dev/tty` dump writes nothing on the device. If it fails, the fallback
-    dumps to a temporary `/sdcard` file, reads it and removes it; with
-    `allow_device_file=False` that fallback is refused with `UiDumpUnavailableError`.
+    Two sources, named in the result's `source`:
+    - `helper`: ADAPT's own `app_process` reader (`render/ui_bridge.py`). It does not wait for
+      the screen to go idle and reads every app window (split screen, freeform), not just the
+      active one. It copies its jar to `/data/local/tmp` once per version, so it is used only
+      when `allow_device_file` is True.
+    - `uiautomator`: `uiautomator dump`. The direct `/dev/tty` dump writes nothing on the
+      device; if it fails, a fallback dumps to a temporary `/sdcard` file, reads it and removes
+      it, which `allow_device_file=False` refuses with `UiDumpUnavailableError`.
+
+    `backend` (default: the `ADAPT_UI_BACKEND` environment variable) is `auto`, `helper` or
+    `uiautomator`. `auto` tries the helper first and falls back to `uiautomator dump` when the
+    helper fails for any reason except `automation_busy` (uiautomator would be refused the same
+    slot); `helper` never falls back. Read-only sessions (`allow_device_file=False`) always use
+    `uiautomator dump`. `helper_timeout_ms` lowers the helper's own hard time limit (a caller
+    with a deadline passes what is left, so the helper never outlives the wait).
     """
     if not serial:
         raise ValueError("Target device serial is required for ui_summary.")
 
-    proc = runner(
-        [str(adb_path), "-s", serial, "exec-out", "uiautomator", "dump", "/dev/tty"],
-        capture_output=True,
-        **_TEXT_DECODE,
-        check=False,
-        timeout=25,
-    )
+    from adapt_adb.render import ui_bridge
+
+    choice = backend if backend in ui_bridge.BACKENDS else ui_bridge.backend_choice()
+    helper_reason: str | None = None
+    if allow_device_file and choice != "uiautomator":
+        try:
+            bundle = ui_bridge.load_bundle()
+        except ui_bridge.UiBridgeBundleError:
+            if choice == "helper":
+                raise UiDumpError("failed", "The bundled UI helper does not match its build receipt; "
+                                  "rebuild it with scripts/build_ui_bridge.py.") from None
+            bundle = None
+            helper_reason = "bundle_invalid"
+        if bundle is not None:
+            try:
+                limit = ui_bridge.HELPER_TIMEOUT_MS
+                if helper_timeout_ms is not None:
+                    limit = max(ui_bridge.MIN_HELPER_TIMEOUT_MS, min(limit, int(helper_timeout_ms)))
+                return ui_bridge.capture_with_helper(
+                    adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit
+                )
+            except UiDumpError as exc:
+                exc.source = "helper"
+                if choice == "helper" or exc.reason == "automation_busy":
+                    raise
+                helper_reason = exc.reason
+    try:
+        result: dict[str, Any] = _capture_with_uiautomator(
+            adb_path, serial, max_nodes, runner, allow_device_file=allow_device_file
+        )
+    except UiDumpError as exc:
+        exc.source = "uiautomator"
+        if helper_reason is not None:
+            exc.helper_reason = helper_reason
+        raise
+    result["source"] = "uiautomator"
+    if helper_reason is not None:
+        result["helper_reason"] = helper_reason
+    return result
+
+
+def _capture_with_uiautomator(
+    adb_path: Path,
+    serial: str,
+    max_nodes: int,
+    runner: Any,
+    *,
+    allow_device_file: bool,
+) -> dict[str, Any]:
+    """`uiautomator dump` to `/dev/tty`, then (if allowed) to a temporary `/sdcard` file."""
+    try:
+        proc = runner(
+            [str(adb_path), "-s", serial, "exec-out", "uiautomator", "dump", "/dev/tty"],
+            capture_output=True,
+            **_TEXT_DECODE,
+            check=False,
+            timeout=25,
+        )
+    except subprocess.TimeoutExpired:
+        raise UiDumpError("timeout", "uiautomator dump did not finish within 25 seconds.") from None
     xml_out = proc.stdout or ""
     if proc.returncode != 0 or "<hierarchy" not in xml_out:
+        reason = classify_dump_output(proc.returncode, f"{xml_out}\n{proc.stderr or ''}")
+        if reason in ("idle_timeout", "automation_busy"):
+            # The file-based dump waits for the same idle state and registers the same
+            # automation client, so it would fail the same way: do not try it.
+            _raise_classified(reason, proc.returncode, adb_path, serial, runner)
         if not allow_device_file:
             raise UiDumpUnavailableError(
                 "Direct UI dump failed and the on-device file fallback is not permitted."
             )
         remote_path = f"/sdcard/adapt-ui-{uuid.uuid4().hex}.xml"
         try:
-            dump_proc = runner(
-                [str(adb_path), "-s", serial, "shell", "uiautomator", "dump", remote_path],
-                capture_output=True,
-                **_TEXT_DECODE,
-                check=False,
-                timeout=25,
-            )
-            if dump_proc.returncode != 0:
-                raise RuntimeError("UI dump failed")
+            try:
+                dump_proc = runner(
+                    [str(adb_path), "-s", serial, "shell", "uiautomator", "dump", remote_path],
+                    capture_output=True,
+                    **_TEXT_DECODE,
+                    check=False,
+                    timeout=25,
+                )
+            except subprocess.TimeoutExpired:
+                raise UiDumpError("timeout", "uiautomator dump did not finish within 25 seconds.") from None
+            dump_text = f"{dump_proc.stdout or ''}\n{dump_proc.stderr or ''}"
+            if dump_proc.returncode != 0 or "could not get idle state" in dump_text.lower():
+                reason = classify_dump_output(dump_proc.returncode, dump_text) or "failed"
+                _raise_classified(reason, dump_proc.returncode, adb_path, serial, runner)
             cat_proc = runner(
                 [str(adb_path), "-s", serial, "exec-out", "cat", remote_path],
                 capture_output=True,
@@ -163,7 +315,7 @@ def capture_ui_summary(
                 timeout=15,
             )
             if cat_proc.returncode != 0:
-                raise RuntimeError("UI dump read failed")
+                raise UiDumpError("failed", "UI dump read failed: the dump file could not be read back.", exit_code=cat_proc.returncode)
             xml_out = cat_proc.stdout or ""
         finally:
             try:
@@ -178,7 +330,21 @@ def capture_ui_summary(
                 pass
 
     if "<hierarchy" not in xml_out:
-        err_msg = (proc.stderr or "").strip() or "uiautomator dump returned no hierarchy XML"
-        raise RuntimeError(err_msg)
+        raise UiDumpError("failed", "uiautomator dump returned no hierarchy XML.", exit_code=proc.returncode)
 
     return parse_ui_summary(xml_out, max_nodes=max_nodes)
+
+
+_REASON_MESSAGES = {
+    "idle_timeout": "The screen never went idle: uiautomator waits up to 10 s for a pause in UI updates, "
+                    "and a constant animation (spinner, animated icon, live chart) prevents it.",
+    "automation_busy": "Another UI automation client holds the phone's accessibility automation slot, "
+                       "so Android stopped the dump.",
+    "no_window": "uiautomator found no window to read: the screen is off or locked, or a transition was in progress.",
+    "failed": "UI dump failed: uiautomator printed no recognisable message.",
+}
+
+
+def _raise_classified(reason: str, exit_code: int | None, adb_path: Path, serial: str, runner: Any) -> None:
+    holder = find_automation_holder(adb_path, serial, runner) if reason == "automation_busy" else None
+    raise UiDumpError(reason, _REASON_MESSAGES.get(reason, _REASON_MESSAGES["failed"]), exit_code=exit_code, holder=holder)

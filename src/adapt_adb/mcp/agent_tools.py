@@ -626,15 +626,18 @@ def _ui_nodes(adb_path: Path, serial: str, *, allow_device_file: bool, deadline:
             kwargs["timeout"] = max(1, min(kwargs["timeout"], int(deadline - _MONOTONIC()) + 1))
         return guarded(argv, **kwargs)
 
+    # ADAPT's own screen reader takes its hard limit from the deadline too, so it ends (and
+    # unregisters) on the phone before the wait does instead of outliving a cut-short call.
+    helper_ms = None if deadline is None else int((deadline - _MONOTONIC()) * 1000) - 1000
     try:
-        return capture_ui_summary(adb_path, serial, max_nodes=MAX_UI_NODES, runner=runner, allow_device_file=allow_device_file)["nodes"]
+        return capture_ui_summary(adb_path, serial, max_nodes=MAX_UI_NODES, runner=runner, allow_device_file=allow_device_file,
+                                  helper_timeout_ms=helper_ms)["nodes"]
     except UiDumpUnavailableError:
         return _error("ui_dump_failed", "The direct UI dump failed and the file-based fallback is disabled in read-only sessions.", "app.ui_dump_failed")
     except (safety.SafetyError, _t.UnsafeAdbServerError):
         raise
-    except (subprocess.TimeoutExpired, RuntimeError, ValueError, OSError):
-        return _error("ui_dump_failed", "The UI hierarchy could not be dumped (screen off or locked, or another UI automation is running).",
-                      "app.ui_dump_failed")
+    except (subprocess.TimeoutExpired, RuntimeError, ValueError, OSError) as exc:
+        return _t.ui_dump_error_payload(exc, "ui_dump_failed", serial)
 
 
 def _select(nodes: list[dict[str, Any]], text: str | None, resource_id: str | None) -> list[dict[str, Any]]:
@@ -717,10 +720,13 @@ def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str |
     last_error: dict[str, Any] | None = None
     met = False
     while True:
+        _t.raise_if_cancelled()
         polls += 1
         nodes = _ui_nodes(adb_path, serial, allow_device_file=allow_device_file, deadline=deadline)
         if isinstance(nodes, dict):
             last_error = nodes
+            if nodes.get("reason") == "automation_busy" and good == 0:
+                break  # another automation client holds the slot; polling cannot succeed
         else:
             good += 1
             matches = _select(nodes, text, resource_id)
@@ -729,7 +735,8 @@ def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str |
                 break
         if _MONOTONIC() + UI_POLL_SECONDS >= deadline:
             break
-        _SLEEP(UI_POLL_SECONDS)
+        if _t.pause(UI_POLL_SECONDS, _SLEEP):
+            raise _t.CallCancelled()  # the client cancelled the wait; the dispatcher drops the result
     if good == 0 and last_error is not None:
         return last_error
     return {
@@ -895,6 +902,7 @@ def tool_test_run(device: str | None, test_package: str, runner: str, class_name
     full = [str(adb_path), "-s", serial, *argv]
     _t._guard_adb_command(adb_path, full[1:])
 
+    _t.raise_if_cancelled()
     global _ATEXIT_REGISTERED
     run = _TestRun(secrets.token_hex(6), serial, test_package, runner, adb_path)
     with _LOCK:
@@ -916,8 +924,25 @@ def tool_test_run(device: str | None, test_package: str, runner: str, class_name
     run.timer.daemon = True
     run.timer.start()
     threading.Thread(target=_reader, args=(run,), name=f"adapt-test-run-{run.run_id}", daemon=True).start()
-    run.done.wait(max(MIN_TEST_WAIT_SECONDS, min(int(timeout_s), MAX_TEST_WAIT_SECONDS)))
+    _wait_for_run(run, max(MIN_TEST_WAIT_SECONDS, min(int(timeout_s), MAX_TEST_WAIT_SECONDS)))
     return _run_payload(run)
+
+
+def _wait_for_run(run: _TestRun, seconds: float) -> None:
+    """Wait for the run up to `seconds`. If the client cancels the call, stop the run: its id was
+    never returned, so nothing could poll it or stop it later."""
+    deadline = time.monotonic() + seconds
+    while not run.done.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        if _t.call_cancelled():
+            _finish(run, "cancelled", "The MCP client cancelled the test_run call, so the run was stopped.")
+            _kill(run.proc)
+            with _t.uncancellable():
+                run.cleanup = _stop_on_device(run)
+            raise _t.CallCancelled()
+        run.done.wait(min(left, 0.1))
 
 
 def tool_test_status(run_id: str, *, allowed_devices: tuple[str, ...] | None = None) -> dict[str, Any]:

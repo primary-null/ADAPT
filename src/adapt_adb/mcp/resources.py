@@ -257,7 +257,7 @@ def _text_safety() -> str:
 
 
 def _text_session(policy: Any) -> str:
-    from adapt_adb.mcp import access
+    from adapt_adb.mcp import access, api_version
     from adapt_adb.mcp.tools import TOOL_SCHEMAS
 
     policy = policy or access.AccessPolicy()
@@ -277,6 +277,18 @@ def _text_session(policy: Any) -> str:
         if count == 1 and acting:
             lines.append("- With exactly one allowed device, the tools that act on the phone may omit `device` "
                          "and then use that target.")
+    if acting:
+        from adapt_adb.mcp import leases
+
+        if leases.leases_enabled():
+            lines.append(f"- Phone sharing: on. An acting tool takes the phone's lease; while another ADAPT session "
+                         f"acted on it in the last {leases.LEASE_TTL_SECONDS} s, acting calls are refused (device_busy). "
+                         "Read-only tools always work.")
+        else:
+            lines.append(f"- Phone sharing: off (`{leases.ENV_VAR}=0`). Nothing stops another session acting on "
+                         "the same phone.")
+    lines.append(f"- Tool API version: {api_version.API_VERSION} (MAJOR.MINOR). Every tool result carries it in "
+                 f"_meta under `{api_version.API_VERSION_META_KEY}`.")
     lines += ["", f"## Tools offered ({len(names)})", ""]
     lines.append("Observation: " + ", ".join(f"`{n}`" for n in names if n in access.OBSERVATION_TOOLS))
     if acting:

@@ -7,6 +7,7 @@ import configparser
 import email
 import hashlib
 from pathlib import Path, PurePosixPath
+import re
 import tarfile
 import tomllib
 import zipfile
@@ -33,6 +34,31 @@ def source_version(text: str) -> str | None:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets):
             return ast.literal_eval(node.value)
     return None
+
+
+BUILD_INFO_FIELDS = ("RELEASE", "COMMIT", "DIRTY", "BUILD_DATE", "SOURCE")
+
+
+def build_info(text: str) -> dict:
+    """The literal values setup.py wrote into adapt_adb/_build_info.py."""
+    values = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            values[node.targets[0].id] = ast.literal_eval(node.value)
+    if set(values) != set(BUILD_INFO_FIELDS):
+        raise ValueError("Build provenance file has unexpected fields")
+    return values
+
+
+def check_build_info(info: dict, tag: str | None) -> None:
+    """A tag build must say release, from a clean known commit, and must not record a build folder."""
+    if info["COMMIT"] is not None and not re.fullmatch(r"[0-9a-f]{40}", str(info["COMMIT"])):
+        raise ValueError("Build provenance commit is not a Git commit id")
+    if tag is not None:
+        if info["RELEASE"] is not True or info["DIRTY"] is not False or info["COMMIT"] is None:
+            raise ValueError("A tag build must be a release build from a clean, known commit")
+        if info["SOURCE"] is not None:
+            raise ValueError("A release build must not record its build folder")
 
 
 def safe_name(name: str) -> None:
@@ -73,13 +99,19 @@ def check_dist(folder: Path, tag: str | None = None) -> list[dict]:
         if entries["console_scripts"]["adapt"] != "adapt_adb.cli:app":
             raise ValueError("The installed adapt command is missing or incorrect")
         for name in ["adapt_adb/__main__.py", "adapt_adb/resources/dex_bridge/adapt-dex-bridge.jar",
-                     "adapt_adb/resources/dex_bridge/build.json", info + "/licenses/LICENSE",
+                     "adapt_adb/resources/dex_bridge/build.json",
+                     "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar",
+                     "adapt_adb/resources/ui_bridge/build.json", info + "/licenses/LICENSE",
                      info + "/licenses/THIRD-PARTY-NOTICES.md", *WHEEL_DATA_FILES]:
             if name not in names:
                 raise ValueError(f"Required wheel content missing: {name}")
         stray = [n for n in names if n.startswith("adapt_adb/data/") and not n.endswith("/") and n not in WHEEL_DATA_FILES]
         if stray:
             raise ValueError(f"Unexpected package data file: {stray[0]}")
+        if "adapt_adb/_build_info.py" not in names:
+            raise ValueError("Required wheel content missing: adapt_adb/_build_info.py")
+        wheel_info = build_info(archive.read("adapt_adb/_build_info.py").decode("utf-8"))
+        check_build_info(wheel_info, tag)
     with tarfile.open(source) as archive:
         for member in archive.getmembers():
             safe_name(member.name)
@@ -87,6 +119,12 @@ def check_dist(folder: Path, tag: str | None = None) -> list[dict]:
                 raise ValueError("Source archives must not contain links or special files")
         if f"adapt_adb-{current}/pyproject.toml" not in archive.getnames():
             raise ValueError("Source archive lacks the build definition")
+        try:
+            source_info = build_info(archive.extractfile(f"adapt_adb-{current}/src/adapt_adb/_build_info.py").read().decode("utf-8"))
+        except KeyError:
+            raise ValueError("Source archive lacks adapt_adb/_build_info.py") from None
+        if {k: source_info[k] for k in ("RELEASE", "COMMIT")} != {k: wheel_info[k] for k in ("RELEASE", "COMMIT")}:
+            raise ValueError("Wheel and source archive record different builds")
     result = []
     for package in [wheel, source]:
         result.append({"file": package.name, "bytes": package.stat().st_size,

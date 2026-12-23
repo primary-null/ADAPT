@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **82 visible leaf commands in 15 groups** (the root plus 14 subcommand groups: 97 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **85 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 101 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.2.0. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* below.
+This reference describes 0.3.0. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -19,7 +19,7 @@ Placed before the command: `adapt --no-banner doctor`.
 | `--no-banner` | Hide the ASCII wordmark (or set `ADAPT_NO_BANNER=1`; `ADAPT_BANNER=0` also disables it). The banner goes to stderr only for human terminals and is never shown for `--json` or `mcp`. |
 | `--no-tips` | Hide contextual usage tips for this invocation (or `ADAPT_TIPS=0`, or `adapt tips off`). |
 | `--no-progress` | Disable the `adapting...` activity indicator (or `ADAPT_NO_PROGRESS=1`). |
-| `--version` | Print `adapt <version>` on stdout and exit 0, without the banner, tips, progress output or any adb access. |
+| `--version` | Print `adapt <version>` on stdout and exit 0, without the banner, tips, progress output or any adb access. *(since 0.3.0)* A dev build adds its provenance: `adapt 0.3.0 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`; running from a checkout without a build reads Git and says `running from source FOLDER`. A release, or a package built before provenance existed, prints the plain version. `adapt --version --json` prints `name`, `version`, `provenance` (`build`, `source_tree` or `unknown`), `release`, `commit`, `commit_short`, `dirty`, `build_date` and `source`. See [Release process](releasing.md#build-provenance). |
 
 ## Environment variables
 
@@ -34,6 +34,9 @@ Placed before the command: `adapt --no-banner doctor`.
 | `ADAPT_NO_BANNER`, `ADAPT_BANNER`, `ADAPT_NO_PROGRESS`, `ADAPT_TIPS` | Presentation switches described above. |
 | `ADAPT_CONFIG_DIR` | Directory holding `preferences.json`. |
 | `ADAPT_FAILURE_GUIDANCE` | `full`, `short` or `off`: how much failure guidance a human sees on stderr (see [help](help.md#failure-guidance)). |
+| `ADAPT_DEVICE_LEASES` | `0` lets several MCP sessions act on one phone at once (see [MCP access](mcp-access.md#sharing-a-phone-between-sessions)). |
+| `ADAPT_UI_BACKEND` | `uiautomator` or `helper` forces one screen reader; the default `auto` tries the helper first. |
+| `ADAPT_METRICS`, `ADAPT_STATE_DIR` | `ADAPT_METRICS=0` turns the local tool-call log off; `ADAPT_STATE_DIR` moves it (see [metrics](metrics.md)). |
 | `ADAPT_DEBUG` | `1` shows the Python traceback for an unexpected internal error instead of the generic report. |
 
 ## Exit codes
@@ -112,7 +115,7 @@ Learn workflows or explore everything this installed ADAPT can do.
 | `all_commands` | `--all` | flag | no | off | Show every registered command and option. |
 | `json_output` | `--json` | flag | no | off | Emit the guide as JSON. |
 
-- 79 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
+- 82 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
 - `--all` lists every registered command and option of the installed build. A failure ID (for example `adb.not_found`) shows the same guide as `adapt explain`. An unknown topic exits 2.
 
 ```text
@@ -230,6 +233,59 @@ Download and configure official Google platform-tools in user scope.
 adapt setup --dry-run
 adapt setup --yes --isolated --no-path
 adapt setup --sha256 HEX_DIGEST --json
+```
+
+### `adapt upgrade`
+
+*(since 0.3.0)* Install a new ADAPT build with uv without breaking the running one.
+
+**Effects.** Changes this computer: replaces uv's `adapt-adb` tool environment and its `adapt` command. With `--stop-servers` it stops the ADAPT processes it listed, and nothing else. Never touches a device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `from_path` | `--from` | text | no |  | Install from this ADAPT checkout folder or `adapt_adb-*.whl` file. |
+| `version` | `--version` | text | no |  | Install this GitHub release, such as 0.1.1. |
+| `extras` | `--extras` | text | no | `mcp` | Optional extras, comma-separated; empty for none. |
+| `stop_servers` | `--stop-servers` | flag | no | off | Stop the running ADAPT processes it lists (only those), then upgrade. |
+| `dry_run` | `--dry-run` | flag | no | off | Print the plan, running ADAPT processes and commands; change nothing. |
+| `json_output` | `--json` | flag | no | off | Print the plan or result as JSON. |
+
+- Source: `--from` or `--version` (not both). With neither it rebuilds from the folder the current install came from, if that folder still exists, or else installs the newest GitHub release that has a wheel. Releases are always installed by their GitHub URL, never by name from a package index.
+- The install location is uv's own answer (`uv tool dir`, `uv tool dir --bin`), so `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` apply. uv must be on `PATH`; ADAPT never pip-installs into uv's tool folder.
+- Running ADAPT: processes whose program is the `adapt` shim or lives in the tool environment, or a Python whose script is one of those (Windows: `Get-CimInstance Win32_Process`; Linux: `/proc`; macOS: `ps`). This command, its parents and its children are left out. Each is reported with its pid, command (`adapt mcp ...`) and the two programs above it, such as the AI client. A program that only mentions the folder never matches.
+- With running ADAPT processes and no `--stop-servers`, it refuses (exit 2) and names them. With `--stop-servers` it checks each pid again, stops children before parents and waits up to 15 s; any left running stop the upgrade (exit 1) before anything else changes.
+- Steps: move the tool environment aside (a rename that fails, changing nothing, if a file is still in use); `uv tool install --force --reinstall-package adapt-adb SPEC`; check `adapt --version` and `python -c "import adapt_adb, adapt_adb.cli"` (plus `mcp` with that extra); delete the old environment, or on failure put it and the shim back and check the old one again.
+- On Windows, when it runs from the install it replaces, a helper (a copy of `upgrade.py` run by the base Python with `-I`) does the steps after this command has exited, because the running `adapt.exe` locks the install. The command exits 0 once the helper has started; the helper prints its result in the same terminal after the prompt returns and writes `upgrade.log` and `result.json` in a temporary folder it names. On Linux and macOS it runs in the foreground.
+- The result names the previous version and how to go back (`adapt upgrade --from ...` or `--version ...`, and the equivalent `uv tool install` command). If both the new and the old install fail their checks, it keeps the old environment and prints the recovery command.
+- Exit codes: `0` upgraded, planned (`--dry-run`) or handed to the helper; `1` the install, its checks or stopping servers failed; `2` refused (running servers, no uv, a bad `--from` or `--version`).
+
+```text
+adapt upgrade --dry-run
+adapt upgrade --from PATH_TO_CHECKOUT
+adapt upgrade --version X.Y.Z --stop-servers
+adapt upgrade --dry-run --json
+```
+
+### `adapt stats`
+
+*(since 0.3.0)* Summarise this computer's MCP tool-call log.
+
+**Effects.** Reads local files only; no phone or network. `--clear` deletes the log's two files after asking.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `days` | `--days` | integer (min 0) | no | 7 | Only calls from the last N days (0 = everything kept). |
+| `tool` | `--tool` | text | no |  | Only this MCP tool, for example ui_summary. |
+| `as_json` | `--json` | flag | no | off | Print a machine-readable summary (has a `schema` field). |
+| `clear` | `--clear` | flag | no | off | Delete the metrics files (nothing else) instead of summarising. |
+| `yes` | `--yes`, `-y` | flag | no | off | With --clear: do not ask for confirmation. |
+
+What is recorded, what never is, and how to turn it off: [metrics](metrics.md).
+
+```text
+adapt stats
+adapt stats --days 30
+adapt stats --tool ui_summary --json
 ```
 
 ### `adapt mcp`
@@ -1216,6 +1272,31 @@ Capture recent fixed-tag system diagnostics; never enable verbose producers.
 
 ```text
 adapt logs diagnostic -s SERIAL --topic window --minutes 2 --output window.json
+```
+
+## `adapt input`
+
+Type text into the focused field on a phone. 1 command.
+
+### `adapt input text`
+
+Type text into the focused field (Android `input text`), quoted so it arrives exactly.
+
+**Effects.** Sends key input to the phone's focused window. Nothing else is changed.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `text` | argument | text | yes |  | Printable single-line text, typed literally. Quotes, `$`, `;`, `&`, `|`, `\` and `%s` need no escaping. Put `--` before text that starts with `-`. |
+| `serial` | `--serial` `-s` | text | yes |  | The phone: an adb transport name from `adapt devices` (USB serial, `host:port` or mDNS name), or its hardware serial. |
+| `char_delay_ms` | `--char-delay-ms` | integer | no | `0` | Send one character per call with this pause, 0-2000 ms (at most 500 characters). For terminal or IME-heavy apps that drop or double fast input; 250 is a good start. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
+
+- Spaces are sent as `%s`, the argument is single-quoted for the device shell and checked by ADAPT's shell guard, and a literal `%s` is split into two calls. Control characters are refused (send Enter with `adapt adb -- -s SERIAL shell input keyevent KEYCODE_ENTER`). Most non-ASCII text and emoji are dropped by Android's keyboard map.
+- Exit 0 when every call succeeded, 1 on refused input, an unknown device or a failed call, 3 when the shared adb server cannot be verified.
+
+```text
+adapt input text -s SERIAL "it's a \"test\""
+adapt input text -s SERIAL --char-delay-ms 250 "ls -la"
 ```
 
 ## `adapt debug`

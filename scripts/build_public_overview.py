@@ -39,7 +39,7 @@ def decorate(canvas, doc):
     canvas.setFillColor(GRAY)
     canvas.drawString(48, height - 28, 'ADAPT / PUBLIC SOURCE OVERVIEW')
     canvas.setFont('Helvetica', 8)
-    canvas.drawString(48, 29, '0.1.0 alpha  |  MIT  |  No Android screenshots')
+    canvas.drawString(48, 29, '0.2.0 alpha  |  MIT  |  No Android screenshots')
     canvas.drawRightString(width - 48, 29, str(doc.page))
 
 
@@ -95,7 +95,7 @@ Phone     -- selected ADB transport --> scrcpy attachment''', STYLES['MonoSmall'
         p('Developer profiles create exclusive identity-bound snapshots before changing allowlisted settings. Restore checks for conflicts and verifies values; crashes, disconnects or firmware changes can prevent recovery.'), PageBreak(),
         p('Evidence and open work', 'Section'),
         p('The public source is checked independently from the original private workspace. See docs/publication-checks.json for the current offline results and docs/validation.md for the evidence boundaries.'),
-        p('Physical observations cover two Samsung phones at API 33 and API 37. Ten configured API rows cover Android 10-17, including 12L, and the Android 18 beta, for planning and conservative capability evaluation. Intermediate versions, other OEMs and native Debian execution remain acceptance gaps.'),
+        p('Physical observations come mostly from Samsung devices at API 33, 36 and 37, plus read-only checks on a Pixel. Ten configured API rows cover Android 10-17, including 12L, and the Android 18 beta, for planning and conservative capability evaluation. Intermediate versions, other OEMs and native Debian execution remain acceptance gaps.'),
         p('The native Windows receiver completed a wireless DeX session on Android 13. A controlled process replacement and one reconnect passed after a keyboard-focus correction. This does not certify every radio, Windows update, Android build, audio mode or long-running session.'),
         p('Direct Tailnet ADB remains unproven in the current test evidence. A strict TLS-port verifier encounters an empty property on the tested firmware. A successful private VPN/hotspot ADB path, pairing success and a reachable TCP port are separate facts.'),
         p('MCP is locally tested through the protocol SDK. External AI-client registration and live SSH-worker acceptance remain separate. The current input tools do not expose a secondary-display selector.'),

@@ -147,13 +147,13 @@ instead of parsing this text. A match on one phone is not model-wide certificati
 Android 16 (One UI 8) and a Samsung phone on Android 17 (One UI 9), observed on
 2026-11-14, `service list` contained no such service and `dumpsys desktopmode`
 answered "Can't find service". On that firmware the service-based shapes above
-can never match, so 0.1.1 reports `unknown` there; the development tree
-(unreleased, not in 0.1.1) falls back to a second, separate evidence source,
+can never match, so 0.1.1 reports `unknown` there; 0.2.0
+falls back to a second, separate evidence source,
 described next. `workflow.status` still reads `eligible` there, which is an
 API-level statement and not evidence that detection works. `dex pc-probe` was
 also refused on the Android 17 phone during a live wireless DeX session
-("Samsung helper returned unrecognized state"), with 0.1.1 and again with the
-development tree.
+("Samsung helper returned unrecognized state"), with 0.1.1 and again with
+pre-0.2.0 development code.
 
 ## Display-flag evidence (service absent)
 
@@ -212,7 +212,7 @@ During it the receiving display (id 6, 1920x1080, named after the PC) carried
 and the DeX desktop was drawn directly on it, with no separate virtual "Desktop"
 display. With DeX idle the same phone listed only display 0.
 
-The rule itself, running in the development tree on 2026-11-14, was then
+The rule itself, running in pre-0.2.0 development code on 2026-11-14, was then
 observed on two devices, each during one wireless DeX session to that receiver
 on the same PC:
 

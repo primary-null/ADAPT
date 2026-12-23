@@ -7,7 +7,7 @@ operation, and returns data or an error. It does not embed a language model or
 require an OpenAI/Anthropic API key to run the local server itself.
 
 MCP also defines resources (readable context) and prompts (reusable workflows).
-*(Development tree.)* ADAPT implements tools and static resources; prompts are
+*(Since 0.2.0.)* ADAPT implements tools and static resources; prompts are
 not implemented. The server sends short orientation `instructions` when a
 client connects, every tool advertises a title and the standard annotations
 (read-only, destructive, idempotent, open-world), and the guidance is served as
@@ -46,7 +46,7 @@ Users install the published wheel with pipx, adding the `mcp` extra. This is
 the form from the root [README](../README.md#download-and-install):
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.1.1/adapt_adb-0.1.1-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```
@@ -107,7 +107,7 @@ The server announces itself as `adapt` with the installed ADAPT package version.
 
 ## Register ADAPT with a client (`adapt agent`)
 
-*(Development tree; offline-tested only.)* `adapt agent` automates the
+*(Since 0.2.0; offline-tested only.)* `adapt agent` automates the
 registration shown above and installs the discovery files agents read:
 
 ```text

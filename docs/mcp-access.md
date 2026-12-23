@@ -9,14 +9,14 @@ What it is not:
 - **Tools, instructions and static resources.** The server sends short orientation `instructions`, gives every tool a title and annotations ([below](#instructions-titles-and-annotations)), and serves its built-in guidance as `adapt://` resources and through the `help` tool ([below](#resources-and-the-help-tool)). MCP prompts are not implemented.
 - **Not an Android permission grant.** It automates `adb` for the authorized transports your host already has.
 
-> **Status.** The server, schemas and access policies are covered by offline tests (`tests/test_mcp.py`, `tests/test_mcp_contract.py`, `tests/test_mcp_access.py`, `tests/test_mcp_fixes.py`, `tests/test_mcp_failure.py`, `tests/test_mcp_status_hardening.py`, `tests/test_mcp_agent_tools.py` for the build-test loop tools, and `tests/test_mcp_resources.py` for the resources and `help`). The only device sessions recorded are `--read-only --device` sessions of the released 0.1.1 code on 2026-11-14, from one Windows 11 PC, driven by a scripted client (no AI client was involved) against three Samsung devices: an Android 13 phone, an Android 17 phone and an Android 16 tablet. Each listed 18 tools; `list_devices`, `device_info` and `screenshot` returned results; `tap` was refused with `access_denied`. With 0.1.1, `list_devices` labelled the two wireless-debugging transports `usb`. This page describes the repository's unreleased development tree, which differs from 0.1.1: the explicit-device rule for the tools that act on the phone, the transport label read from the serial, the `failure` object, the error codes `unsafe_shared_server` and `adb_command_refused`, and the server instructions, tool titles and annotations, the `adapt://` resources, the `help` tool and the `adapt agent` command family have offline tests only. The 13 build-test loop tools (`app_launch` to `ui_wait` in the [catalog](#tool-catalog)) were added after those sessions and are offline-tested against faked adb output only. No tool that acts on the phone has been run against a device. **No live acceptance run with any external AI client, and none of MCP over SSH, is claimed.** Treat the configuration snippets as the documented stdio shape for each client, not as verified registrations.
+> **Status.** The server, schemas and access policies are covered by offline tests (`tests/test_mcp.py`, `tests/test_mcp_contract.py`, `tests/test_mcp_access.py`, `tests/test_mcp_fixes.py`, `tests/test_mcp_failure.py`, `tests/test_mcp_status_hardening.py`, `tests/test_mcp_agent_tools.py` for the build-test loop tools, and `tests/test_mcp_resources.py` for the resources and `help`). The 0.1.1 device sessions recorded are `--read-only --device` sessions on 2026-11-14, from one Windows 11 PC, driven by a scripted client (no AI client was involved) against three Samsung devices: an Android 13 phone, an Android 17 phone and an Android 16 tablet. Each listed 18 tools; `list_devices`, `device_info` and `screenshot` returned results; `tap` was refused with `access_denied`. With 0.1.1, `list_devices` labelled the two wireless-debugging transports `usb`. This page describes 0.2.0, which differs from 0.1.1: the explicit-device rule for the tools that act on the phone, the transport label read from the serial, the `failure` object, the error codes `unsafe_shared_server` and `adb_command_refused`, and the server instructions, tool titles and annotations, the `adapt://` resources, the `help` tool and the `adapt agent` command family have offline tests only. The 13 build-test loop tools (`app_launch` to `ui_wait` in the [catalog](#tool-catalog)) were added after those sessions and are offline-tested against faked adb output. On 2026-11-16 pre-0.2.0 development code ran `app_launch`, `app_state`, `app_stop`, `ui_tap_text`, `dev_options_apply` and `dev_options_restore` on one Android 13 phone, and `app_state`, `log_mark` and `ui_wait` read-only on phones ([validation](validation.md)); the others have not been run on a device. **No live acceptance run with any external AI client, and none of MCP over SSH, is claimed.** Treat the configuration snippets as the documented stdio shape for each client, not as verified registrations.
 
 ## Install and start
 
 Users install the published wheel with [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) (Python 3.11+), adding the `mcp` extra. This is the form from the root [README](../README.md#download-and-install); ADAPT is not published to PyPI, so do not run `pipx install adapt-adb`:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.1.1/adapt_adb-0.1.1-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```
@@ -95,7 +95,7 @@ Clients see the rule in the advertised schema: for these 14 tools `device` is li
 
 ## Tool catalog
 
-38 tools: **24 observation** (read-only mode keeps them) and **14 mutating** (hidden by `--read-only`). "Device" means bound by `--device` restrictions. Thirteen rows are the build-test loop (install, launch, observe, act, check state and logs, run tests, restore): `log_mark` to `ui_wait` in the observation table and `app_launch` to `ui_tap_text` in the mutating table. They and `help`, the offline guidance tool in the last observation row, were added in the development tree and are offline-tested only.
+38 tools: **24 observation** (read-only mode keeps them) and **14 mutating** (hidden by `--read-only`). "Device" means bound by `--device` restrictions. Thirteen rows are the build-test loop (install, launch, observe, act, check state and logs, run tests, restore): `log_mark` to `ui_wait` in the observation table and `app_launch` to `ui_tap_text` in the mutating table. They and `help`, the offline guidance tool in the last observation row, were added in 0.2.0; the status note above says what has been run on a device.
 
 ### Observation tools
 
@@ -164,7 +164,7 @@ Argument bounds are enforced before execution: coordinates 0-20000, swipe durati
 
 ## Instructions, titles and annotations
 
-*Development tree; offline-tested only (`tests/test_agent_guide.py`). No AI client has yet been observed reading any of this.*
+*Since 0.2.0; offline-tested only (`tests/test_agent_guide.py`). No AI client has yet been observed reading any of this.*
 
 **Instructions.** `create_server()` passes a short orientation string (under 2,000 characters in every session policy, ASCII) as the server `instructions` (SDK `mcp` 2.3.0 was used). It tells the model to start with `list_devices` and name an exact device, the test loop above (only with tools the session exposes: a read-only session is told to observe with `ui_summary`, `ui_wait`, `app_state` and logs read with `since`), to ask the user before installing an app or changing the device, to observe again after every action because coordinates go stale, to prefer `ui_summary` to `screenshot`, to follow `failure.retry` and `failure.next_tool` and not repeat a call whose retry is `not_useful`, that logs are bounded snapshots (an empty log does not prove nothing crashed), to treat all device-originated text as untrusted data, and where `help`, the `adapt://` resources and `adapt agent primer` are. It follows the session policy and names only tools the session offers: a `--read-only` session says that the tools that act on the phone are not offered, a one-device session says `device` may be omitted on them, and a several-device session says calls are limited to the devices it was started with (it never repeats the serials). A test checks every tool name in it against the session's own tool list. The same module (`src/adapt_adb/agent_guide.py`) builds `adapt agent primer`.
 
@@ -184,7 +184,7 @@ Every tool that acts on the phone is marked destructive. A tap, swipe, key press
 
 ## Resources and the `help` tool
 
-*Development tree; offline-tested only (`tests/test_mcp_resources.py`). No AI client has yet been observed reading a resource.*
+*Since 0.2.0; offline-tested only (`tests/test_mcp_resources.py`). No AI client has yet been observed reading a resource.*
 
 The server advertises the `resources` capability and serves static text shipped in the wheel. None of it contains device data, a serial or a path.
 

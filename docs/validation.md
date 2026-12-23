@@ -1,5 +1,33 @@
 # Validation scope
 
+## 0.2.0 release preparation, 2026-12-22
+
+Checks on the 0.2.0 source before it was tagged, on one Windows 11 PC. No phone
+was used.
+
+- Python suite: 3,372 tests in 83 modules on Python 3.11; **3,369 passed, 3
+  skipped**, run as four parallel parts that together cover every module.
+- Local build: `twine check` and `scripts/check_distribution.py --tag v0.2.0`
+  passed for the wheel and the source archive.
+- The wheel was installed in new environments: without extras on Python 3.12
+  (`--version`, `android versions`, `explain`, `help-me --all`) and with the
+  `mcp` extra on Python 3.13 (`agent verify`, which started the server and
+  listed its tools).
+- A pattern scan of the repository files, the wheel and the source archive for
+  home paths, private addresses, hardware addresses, serials, emails and
+  tokens found only test placeholders and documented address ranges.
+- `scripts/build_showcase.py --verify` passed after regeneration.
+
+Since 2026-11-15 `.github/workflows/ci.yml` runs the Python suite on Windows and
+Ubuntu with Python 3.11, 3.12 and 3.13, and the native receiver's tests on
+Windows. All jobs passed for `0fc3fa0`, the commit this release is based on.
+The release workflow succeeded for `v0.1.1` and failed for `v0.1.0`, which was
+never published. This supersedes the older statements below that no CI job runs
+the native tests and that no workflow result is recorded.
+
+The entries below are history. "The development tree", "the working tree" and
+"unreleased" in them mean code that was later released in 0.2.0.
+
 ## Android and adb upgrade validation, 2026-12-14
 
 This entry records the unreleased batches 1 and 2, based on `2d3fcf8` plus
@@ -41,8 +69,10 @@ to an older editable checkout. Those observations therefore do not establish
 acceptance of these upgrades. Later device-panel UI/performance checks validate
 Umbrella behavior, rather than ADAPT's new interfaces.
 
-ADAPT 0.1.1 is an alpha pre-release. This repository contains unreleased
-changes that the 0.1.1 download does not have (`adapt explain` and failure
+## Scope of the records
+
+ADAPT 0.2.0 is an alpha pre-release. It contains changes that 0.1.1 does not
+have (`adapt explain` and failure
 guidance, explicit devices for the MCP tools that act on the phone, the MCP
 transport label read from the serial, doctor and setup fixes, DeX state parsing
 and display-flag detection, hardware addresses withheld from `dex pc-probe`

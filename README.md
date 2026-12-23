@@ -32,7 +32,7 @@ ADAPT wraps Google's official Platform-Tools (`adb`) in a command-line toolkit a
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then:
 
 ```text
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.1.1/adapt_adb-0.1.1-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -40,12 +40,14 @@ adapt --help
 For the MCP server, install with the `mcp` extra instead:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.1.1/adapt_adb-0.1.1-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.2.0/adapt_adb-0.2.0-py3-none-any.whl"
 ```
 
-ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.1.1) and [Release process](docs/releasing.md).
+ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.2.0) and [Release process](docs/releasing.md).
 
-This README describes the repository's current code. The 0.1.1 download is older: it does not have failure explanations, `adapt explain`, the `dex receiver-*` commands or DeX detection on newer Samsung firmware. To get those, install from a checkout:
+What changed in each version is in the [changelog](CHANGELOG.md). To upgrade, close any AI client that is running `adapt mcp`, then run the same command with `pipx install --force`.
+
+To work on ADAPT itself, install from a checkout:
 
 ```text
 git clone https://github.com/primary-null/ADAPT.git
@@ -120,7 +122,7 @@ ADAPT changes a client's settings only when you run `adapt agent install`, shows
 }
 ```
 
-`adapt mcp` is a local stdio server with 38 tools and no network listener. `--read-only` keeps the 24 observation tools, and `--device` limits calls to the devices you list. The 14 tools that act on a phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`) never choose a device themselves. Thirteen of the 38 (launch, stop and state of an app, log marks, test runs, reversible Developer Options profiles, permissions, tapping by text, waiting for the screen) support a build, install, launch, observe, act and restore loop; they are offline-tested only and have not been run against a device. Read-only mode still lets a model see screens and logs, so treat it as sensitive. The server sends short orientation instructions, a title and standard annotations for each tool, and its guidance as `adapt://` resources and a `help` tool. These and `adapt agent install` are offline-tested only; no AI client has yet been observed reading them and no client registration has been live-checked.
+`adapt mcp` is a local stdio server with 38 tools and no network listener. `--read-only` keeps the 24 observation tools, and `--device` limits calls to the devices you list. The 14 tools that act on a phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`) never choose a device themselves. Thirteen of the 38 (launch, stop and state of an app, log marks, test runs, reversible Developer Options profiles, permissions, tapping by text, waiting for the screen) support a build, install, launch, observe, act and restore loop; most are offline-tested only, and a few were run on one phone ([validation](docs/validation.md)). Read-only mode still lets a model see screens and logs, so treat it as sensitive. The server sends short orientation instructions, a title and standard annotations for each tool, and its guidance as `adapt://` resources and a `help` tool. These and `adapt agent install` are offline-tested only; no AI client has yet been observed reading them and no client registration has been live-checked.
 
 
 More in [MCP access](docs/mcp-access.md) and the [client examples](examples/README.md).
@@ -163,7 +165,7 @@ By default it accepts any phone in Wi-Fi Direct range; you can restrict it to on
 | [Validation](docs/validation.md) | [Tools catalog](docs/tools.md), [scrcpy](docs/scrcpy.md) | [Samsung DeX](docs/dex.md), [DeX for PC](docs/dex-pc.md), [Desktop testing](docs/desktop-testing.md) |
 | [Offline showcase](docs/showcase/index.html) | [Device detection](docs/device-detection.md) | [Console](docs/console.md), [Help and tips](docs/help.md), [Give Me Everything](docs/everything.md), [AI clients](docs/clients.md) |
 
-Platform notes: [Windows](packaging/windows/README.md), [Linux](packaging/linux/README.md). A printable overview of the earlier 0.1.0 release: [PDF](docs/ADAPT-overview.pdf).
+Platform notes: [Windows](packaging/windows/README.md), [Linux](packaging/linux/README.md). A printable overview: [PDF](docs/ADAPT-overview.pdf).
 
 ## Contributing and license
 

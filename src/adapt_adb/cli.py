@@ -15,6 +15,7 @@ from typing import Any
 
 import typer
 
+from adapt_adb import app_uninstall  # noqa: F401  (registers `app uninstall`)
 from adapt_adb.adb import (
     AdbProbeError,
     download_and_extract_platform_tools,

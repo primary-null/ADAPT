@@ -23,7 +23,7 @@ from adapt_adb.failure_report import (FailureContext, UNANSWERED_STATUSES, attac
 from adapt_adb.progress import operation
 from adapt_adb.safety import is_log_mark
 
-app_app = typer.Typer(help="Validate installed app identity, version and debug flags without launching it.")
+app_app = typer.Typer(help="Validate installed app identity, version and debug flags without launching it; uninstall one app after approval.")
 logs_app = typer.Typer(help="Extract bounded app or focused system diagnostics; read guidance without changing logging switches.")
 debug_app = typer.Typer(help="Inspect debug-app configuration and preview deliberate debugger setup.")
 PACKAGE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
@@ -102,13 +102,7 @@ def parse_package_dump(text: str, package: str) -> dict[str, Any]:
     return result
 
 
-def _inspect(session: Session, package: str) -> dict[str, Any]:
-    user_result = session.query(["shell", "am", "get-current-user"])
-    user_text = user_result["text"]
-    if user_result["status"] != "observed" or not re.fullmatch(r"[0-9]{1,5}", user_text or ""):
-        # A device that did not answer is named as such, not as a user-detection problem.
-        raise tagged(DevelopmentError("The current Android user could not be observed; no user-0 fallback was used."), query_failure_id(user_result["status"], "app.user_unobserved"))
-    user = int(user_text)
+def package_installation(session: Session, package: str, user: int) -> tuple[str, int | None, str]:
     listing = session.query(["shell", "pm", "list", "packages", "-U", "--user", str(user), package])
     installation, uid = "unknown", None
     if listing["status"] == "observed":
@@ -124,6 +118,17 @@ def _inspect(session: Session, package: str) -> dict[str, Any]:
         if not malformed and len(rows) <= 1:
             installation = "installed" if rows else "not_installed"
             uid = int(rows[0][2]) if rows and rows[0][2] is not None else None
+    return installation, uid, listing["status"]
+
+
+def _inspect(session: Session, package: str) -> dict[str, Any]:
+    user_result = session.query(["shell", "am", "get-current-user"])
+    user_text = user_result["text"]
+    if user_result["status"] != "observed" or not re.fullmatch(r"[0-9]{1,5}", user_text or ""):
+        # A device that did not answer is named as such, not as a user-detection problem.
+        raise tagged(DevelopmentError("The current Android user could not be observed; no user-0 fallback was used."), query_failure_id(user_result["status"], "app.user_unobserved"))
+    user = int(user_text)
+    installation, uid, listing_status = package_installation(session, package, user)
     metadata = {"status": "not_queried", "version_code": None, "version_name": None, "debuggable": None, "profileable_by_shell": None}
     paths = {"status": "not_queried", "items": []}
     if installation == "installed":
@@ -137,7 +142,7 @@ def _inspect(session: Session, package: str) -> dict[str, Any]:
         else:
             paths["status"] = path_result["status"]
     return {"schema_version": 1, "serial": session.serial, "package": package, "android_user": user,
-            "installation": installation, "package_uid": uid, "listing_status": listing["status"],
+            "installation": installation, "package_uid": uid, "listing_status": listing_status,
             "metadata": metadata, "apk_paths": paths, "observed_at_utc": datetime.now(timezone.utc).isoformat(),
             "build_evidence": {"variant": "unknown_from_device", "r8_optimization": "not_verified", "signing_certificate": "not_verified", "exact_artifact_match": "not_verified", "production_readiness": "not_established"},
             "mutations": [], "note": "Package/version/flags are runtime observations for the current user, not proof of source revision, R8, signing or an exact APK. No app was started or stopped."}
@@ -270,6 +275,8 @@ def report_failure_id(report: dict[str, Any]) -> str | None:
     status = report.get("status")
     if status == "failed" and "checks" in report:
         return "app.validation_failed"
+    if status in {"uninstall_failed", "uninstall_unverified"}:
+        return "app.uninstall_failed"
     if status == "inconclusive":
         statuses = (report.get("listing_status"), (report.get("metadata") or {}).get("status"))
         return next((query_failure_id(s, "") for s in statuses if s in UNANSWERED_STATUSES | {"denied"}), "app.validation_inconclusive")

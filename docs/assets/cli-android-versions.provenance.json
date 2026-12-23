@@ -3,7 +3,7 @@
   "kind": "actual_offline_cli_capture",
   "project": {
     "name": "adapt-adb",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "license": "MIT"
   },
   "command": {
@@ -55,7 +55,7 @@
   },
   "source": {
     "tree": "src/adapt_adb/**/*.py",
-    "tree_sha256": "1067d2bdcd73b917980205fed9fe0b597c63c65f50997e640137930b90f39f04",
+    "tree_sha256": "52508ca61028992f6528d8c2bb9620ae6c75ac5027684702c2721dc9a3a858a5",
     "key_files": [
       {
         "path": "src/adapt_adb/android_support.py",
@@ -63,7 +63,7 @@
       },
       {
         "path": "src/adapt_adb/cli.py",
-        "sha256": "6c2f3fd80f74da56a8b80ed8be4a2396362f236222a65be9ce8bc8ea3e1e3d64"
+        "sha256": "713a6b85f9f9c1aa5cd9685a86307d28c8ca623e8435b431e51e633df2fe53b1"
       },
       {
         "path": "src/adapt_adb/__main__.py",
@@ -71,7 +71,7 @@
       },
       {
         "path": "pyproject.toml",
-        "sha256": "5fb75f277c574029630e429ecdb09e041b03b3d93006895bd42cea8c341c123b"
+        "sha256": "5f58a70d35af28f8d79dd42c96adf7f36f04a44181fb06c4205cc7346f1c2415"
       }
     ]
   },
@@ -82,7 +82,7 @@
       "docs/assets/cli-android-versions-rendered.svg"
     ]
   },
-  "python": "3.11",
+  "python": "3.13",
   "generator": "scripts/build_showcase.py",
   "notes": [
     "Output was not edited; the .txt is exactly this stdout with LF line endings.",

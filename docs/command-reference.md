@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **85 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 101 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **86 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 102 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.3.0. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.3.1, which adds `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -115,7 +115,7 @@ Learn workflows or explore everything this installed ADAPT can do.
 | `all_commands` | `--all` | flag | no | off | Show every registered command and option. |
 | `json_output` | `--json` | flag | no | off | Emit the guide as JSON. |
 
-- 82 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
+- 83 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
 - `--all` lists every registered command and option of the installed build. A failure ID (for example `adb.not_found`) shows the same guide as `adapt explain`. An unknown topic exits 2.
 
 ```text
@@ -1170,7 +1170,7 @@ adapt ssh mcp-config android-worker --device SERIAL --json
 
 ## `adapt app`
 
-Installed-app identity, version and debuggable validation. 2 commands.
+Installed-app identity, version and debuggable validation, and approved removal of one app. 3 commands.
 
 ### `adapt app validate`
 
@@ -1206,6 +1206,27 @@ Explain debuggable, release, R8, profiling, signing and evidence for AI workflow
 
 ```text
 adapt app build-modes
+```
+
+### `adapt app uninstall`
+
+Preview, then with --yes uninstall one user-installed app and erase its data for all users.
+
+**Effects.** Without `--yes`, read-only `pm`/`dumpsys` queries. With `--yes`, uninstalls the package for every Android user and erases its data. No backup, no undo.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB transport identifier. Never inferred. |
+| `package` | `--package` | text | yes |  | Exact Android application ID; not a component, wildcard or command. |
+| `expected_version_code` | `--expect-version-code` | integer | no |  | Version code the preview showed; required with --yes. A different installed version is refused. |
+| `yes` | `--yes` | flag | no | off | The user approved erasing this app and its data. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
+
+- Exit 0 for a preview or a confirmed removal, 1 if the app is still installed for a checked Android user, 2 if refused or the result could not be confirmed. System apps are refused.
+
+```text
+adapt app uninstall -s SERIAL --package com.example.app
+adapt app uninstall -s SERIAL --package com.example.app --expect-version-code 42 --yes
 ```
 
 ## `adapt logs`

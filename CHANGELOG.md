@@ -4,6 +4,15 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.3.1
+
+### Added
+
+- **`adapt app uninstall`** removes one user-installed app. By default it only previews. Removal needs
+  `--yes` and the version code from the preview. Android checks that version before removal. The
+  command erases the app's data for every Android user and checks the package is gone for the
+  users it identified. `adapt adb` and the MCP server still refuse to uninstall.
+
 ## 0.3.0
 
 ### Check before you upgrade

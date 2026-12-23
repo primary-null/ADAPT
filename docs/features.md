@@ -1,26 +1,26 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **85 visible CLI leaf commands in 16 groups** and **38 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.3.0; changes are marked *since 0.2.0* or *since 0.3.0* below. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **86 visible CLI leaf commands in 16 groups** and **38 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.3.1; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
-Counts, flags and examples are taken from the 0.3.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
+Counts, flags and examples are taken from the 0.3.1 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
 ## At a glance
 
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 15) | 101 / **85** / **16** |
+| Visible CLI entries / leaf commands / groups (root + 15) | 102 / **86** / **16** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **38** = 24 observation + 14 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
 | Catalog tools / goals | **16** / **6** (2 with automatic acquisition, 14 manual guidance) |
 | Developer Options profiles / inspected settings | **14** / **13** |
-| Authored help topics | **82** |
+| Authored help topics | **83** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.0: 3,699 Python tests in 95 modules (see [validation](validation.md)) and 119 native `#[test]` functions. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
-| Failure guides (`adapt explain --list`) | **325** in 0.3.0, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.1: 3,714 collected Python tests and 119 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Failure guides (`adapt explain --list`) | **327** in 0.3.1, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
-These counts are for 0.3.0, which adds `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
+ADAPT 0.3.1 adds `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
 
 ### Evidence levels used below
 
@@ -86,7 +86,7 @@ The console is a browser over the CLI: each selection runs the normal command wi
 
 **`adapt help-me`, `adapt explain` (since 0.2.0), `adapt tips`, `adapt guide`** | *Offline-tested*
 
-`help-me` explains workflows and, with `--all`, lists every command and option of the installed build. There are **82 authored topics** (59 in 0.1.1) with a generic example and a boundary note, covering command groups, most commands and four workflow topics (`wireless`, `device_manager`, `udev`, `recheck`). `tips on|off|status` stores a per-user preference; `--no-tips` and `ADAPT_TIPS=0` override it per run. Tips never appear for `--json`, MCP or non-terminal output. `guide` prints short official-tooling notes for `testing`, `rom`, `ai`, `wireless`. *Since 0.2.0:* when a command fails in a terminal, ADAPT adds a short `Why:`/`Try:`/`More:` block after its error line (one `More: adapt explain ID` line when output is redirected); `adapt explain ID|KEYWORD|TEXT` shows the full guide offline and `adapt explain --list` lists every known failure; JSON and MCP errors carry the same guidance as a `failure` object; and an unexpected error prints a short report instead of a Python traceback (`ADAPT_DEBUG=1` shows it). Errors and refused or failed results get a specific guide where ADAPT tagged them (315 guides) and the generic `internal.unclassified` guide otherwise. The `dex receiver-*` commands use the same guidance: their refusals and failures name a `dexpc.native_receiver.*` guide, or the `dexpc.receiver.CODE` guide of a reason code the receiver recorded, and `receiver-status` also keeps explaining that code in its own `last_failure` block. The guidance has offline tests only and has not been seen on a real failure ([help](help.md#failure-guidance)).
+`help-me` explains workflows and, with `--all`, lists every command and option of the installed build. There are **83 authored topics** (59 in 0.1.1) with a generic example and a boundary note, covering command groups, most commands and four workflow topics (`wireless`, `device_manager`, `udev`, `recheck`). `tips on|off|status` stores a per-user preference; `--no-tips` and `ADAPT_TIPS=0` override it per run. Tips never appear for `--json`, MCP or non-terminal output. `guide` prints short official-tooling notes for `testing`, `rom`, `ai`, `wireless`. *Since 0.2.0:* when a command fails in a terminal, ADAPT adds a short `Why:`/`Try:`/`More:` block after its error line (one `More: adapt explain ID` line when output is redirected); `adapt explain ID|KEYWORD|TEXT` shows the full guide offline and `adapt explain --list` lists every known failure; JSON and MCP errors carry the same guidance as a `failure` object; and an unexpected error prints a short report instead of a Python traceback (`ADAPT_DEBUG=1` shows it). Errors and refused or failed results get a specific guide where ADAPT tagged them (315 guides) and the generic `internal.unclassified` guide otherwise. The `dex receiver-*` commands use the same guidance: their refusals and failures name a `dexpc.native_receiver.*` guide, or the `dexpc.receiver.CODE` guide of a reason code the receiver recorded, and `receiver-status` also keeps explaining that code in its own `last_failure` block. The guidance has offline tests only and has not been seen on a real failure ([help](help.md#failure-guidance)).
 
 ## 6. Goal-based tool catalog
 
@@ -183,6 +183,8 @@ adapt everything --yes --device SERIAL --json
 
 `app validate` checks that an exact package is installed for the current user and, optionally, `--expect-version-code` and `--expect-debuggable true|false` (exit 0 passed, 1 failed, 2 inconclusive). `debug inspect` reads the persisted debug-app and wait-for-debugger settings. `debug plan` prints the `am set-debug-app` command and notes that **running it would force-stop the app**. `build-modes` explains debuggable vs variant vs R8 vs profileable vs signing.
 
+`app uninstall` *(since 0.3.1, offline-tested)* previews the removal of one user-installed app: its version, the Android users that have it, and that its data will be erased. It removes the app only with `--yes` and the previewed `--expect-version-code`, then checks for the package under each identified Android user. It refuses system apps. There is no MCP tool for it.
+
 **Debug app inspect/plan never attaches a debugger.** A non-debuggable result does not prove R8 or a signer, and `passed` means only the requested checks passed.
 
 **`adapt input text` (since 0.3.0)** | MCP `type` | *Offline-tested*
@@ -271,7 +273,7 @@ Upgrades an install made with uv from a checkout, a wheel or a GitHub release. I
 
 ## Safety invariants
 
-- No `adb kill-server`, no `sudo adb`; `uninstall` and `pm clear` are refused by the guard. Other destructive commands typed into `adapt adb` are not.
+- No `adb kill-server`, no `sudo adb`; `uninstall` and `pm clear` are refused by the guard; `adapt app uninstall` is the one approved way to remove an app. Other destructive commands typed into `adapt adb` are not.
 - Shared ADB server on 5037 is verified before use; unsafe servers abort commands with exit 3. The Linux check is offline-tested only.
 - No discovery by scanning networks or hosts; Tailscale peers, SSH workers and wireless endpoints are named exactly. For local ADB, `adapt adb` and the read-only MCP tools use the only ready device when none is named and refuse when several are ready; in 0.2.0 the MCP tools that act on the phone need a named device (or a one-target `--device` session); `--device` pins an MCP session.
 - Writes are allowlisted, snapshotted, read back and restored only when still ours.

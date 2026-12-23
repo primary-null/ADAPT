@@ -94,7 +94,7 @@ Source lives in `native/windows-receiver`, derived from upstream MIT **DeXDesk**
 
 ## `adapt adb`
 
-A guarded runner, not a shell. Interactive `shell`, streaming `logcat`, `kill-server`, `sudo`, `uninstall` and `pm clear` are refused with no override, and shell programs ADAPT cannot inspect (pipes, redirection, chaining, substitutions, shell indirection) are rejected. Use plain `adb` for deliberate destructive work. Everything else runs as typed, with no snapshot or confirmation: the guard does not stop `adb root`, `adb reboot bootloader`, `adb sideload` or other destructive shell commands. With exactly one ready device and no `-s`, the runner pins that device (the MCP tools that act on the phone do not); with several it asks for `-s`.
+A guarded runner, not a shell. Interactive `shell`, streaming `logcat`, `kill-server`, `sudo`, `uninstall` and `pm clear` are refused with no override, and shell programs ADAPT cannot inspect (pipes, redirection, chaining, substitutions, shell indirection) are rejected. Use `adapt app uninstall` to remove one app after approval, and plain `adb` for other deliberate destructive work. Everything else runs as typed, with no snapshot or confirmation: the guard does not stop `adb root`, `adb reboot bootloader`, `adb sideload` or other destructive shell commands. With exactly one ready device and no `-s`, the runner pins that device (the MCP tools that act on the phone do not); with several it asks for `-s`.
 
 ## Out of scope
 

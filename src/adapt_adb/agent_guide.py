@@ -123,8 +123,10 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
         "needs_user_approval": True,
         "explanation": (
             "Replaces an installed build of the same app and keeps its data. Ask the user first. The guarded "
-            "`adapt adb` passthrough refuses `uninstall` and `pm clear`; if the user wants those, they run "
-            "plain adb themselves. The MCP tool `install_apk` performs the same kind of install."
+            "`adapt adb` passthrough refuses `uninstall` and `pm clear`. If the signing key differs and the user "
+            "wants the old app gone, preview `adapt app uninstall -s SERIAL --package com.example.app`, tell them it "
+            "erases that app's data for every Android user, and use `--expect-version-code` from the preview with `--yes` only after "
+            "they approve that exact app, version and phone. The MCP tool `install_apk` performs the same kind of install."
         ),
     },
     {
@@ -251,6 +253,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "desktop enable": "acts_on_device",
     "ssh status": "reads_host", "ssh plan": "reads_host", "ssh run": "reads_device", "ssh mcp-config": "reads_host",
     "app validate": "reads_device", "input text": "acts_on_device", "app build-modes": "reads_host",
+    "app uninstall": "acts_on_device",
     "logs capture": "reads_device", "logs guide": "reads_host", "logs diagnostic": "reads_device",
     "debug inspect": "reads_device", "debug plan": "reads_host", "rapid plan": "reads_host",
     "tailscale peers": "reads_host", "tailscale status": "reads_host", "tailscale guide": "reads_host",

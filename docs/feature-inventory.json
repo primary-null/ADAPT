@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 101,
-    "visible_leaf_commands": 85,
+    "visible_cli_entries": 102,
+    "visible_leaf_commands": 86,
     "visible_groups_including_root": 16,
     "hidden_aliases": 2,
     "mcp_tools": 38,
@@ -14,15 +14,15 @@
     "manual_catalog_entries": 14,
     "developer_profiles": 14,
     "inspected_settings": 13,
-    "authored_help_topics": 82,
+    "authored_help_topics": 83,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 3699,
-    "python_test_files": 95,
+    "python_tests": 3714,
+    "python_test_files": 96,
     "native_tests": 119,
-    "failure_guides": 325
+    "failure_guides": 327
   },
-  "counts_basis": "Counts describe 0.3.0. python_tests is the pytest collection count (see docs/validation.md for the result). native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
+  "counts_basis": "Counts describe 0.3.1. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
     "configured_api_baselines": 9,
     "python_tests": 917,
@@ -120,7 +120,7 @@
       "id": "05",
       "area": "Help and contextual tips",
       "entry": "adapt help-me; adapt explain; adapt tips; adapt guide",
-      "capability": "Full command inventory, 82 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
+      "capability": "Full command inventory, 83 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
       "maturity": "Offline-tested",
       "evidence": "Offline-tested in tests/test_help_system.py, tests/test_hints.py, tests/test_cli_help.py, tests/test_failure_guide.py, tests/test_failure_report.py and tests/test_failure_cli.py.",
       "boundary": "Tips are automatically silenced when stdout is not a TTY or when --json is passed to keep machine output clean. Failure guidance runs nothing. Errors and refused or failed results get a specific guide where ADAPT tagged them and the generic internal.unclassified guide otherwise; the dex receiver-* commands are the exception (their refusals carry no guidance, and receiver-status explains a receiver reason code in its own last_failure block). Failure guidance has offline tests only and has not been seen on a real failure.",
@@ -262,13 +262,14 @@
       "id": "12",
       "area": "App/build/debug validation",
       "entry": "adapt app; adapt debug; adapt input",
-      "capability": "Package installation status, version code, and debuggability validation; debug app inspection and command planning; build terminology; since 0.3.0, exact text input into the focused field.",
+      "capability": "Package installation status, version code, and debuggability validation; debug app inspection and command planning; build terminology; since 0.3.0, exact text input into the focused field. Since 0.3.1, approved uninstall of one user-installed app.",
       "maturity": "Offline-tested",
-      "evidence": "Tested across app validation, debug configuration, and build mode fixtures in tests/test_development.py.",
+      "evidence": "Tested across app validation, debug configuration, and build mode fixtures in tests/test_development.py. Uninstall scenarios use a simulated device in tests/test_app_uninstall.py.",
       "boundary": "Validates installed state via pm/dumpsys. Does not attach debugger, launch processes, verify cryptographic APK signatures, or infer R8.",
       "mapped_cli_commands": [
         "adapt app validate",
         "adapt app build-modes",
+        "adapt app uninstall",
         "adapt debug inspect",
         "adapt debug plan",
         "adapt input text"

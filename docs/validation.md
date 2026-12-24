@@ -91,13 +91,6 @@ USB speed reporting remains unobserved. Completing QR pairing, scrcpy 5.1
 runtime behavior, granting/revoking ACCESS_LOCAL_NETWORK and recognizing an
 actual memory-limiter exit remain separate physical acceptance checks.
 
-Umbrella's refinement thread records successful installs and bounded log
-checks through the plain `adapt` command. Its recorded commands do not bind
-those observations to this checkout; the installed uv tool receipt still points
-to an older editable checkout. Those observations therefore do not establish
-acceptance of these upgrades. Later device-panel UI/performance checks validate
-Umbrella behavior, rather than ADAPT's new interfaces.
-
 ## Scope of the records
 
 ADAPT 0.2.0 is an alpha pre-release. It contains changes that 0.1.1 does not

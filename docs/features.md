@@ -1,8 +1,8 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **87 visible CLI leaf commands in 16 groups** and **38 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.3.1; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **87 visible CLI leaf commands in 16 groups** and **38 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.3.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
-Counts, flags and examples are taken from the 0.3.1 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
+Counts, flags and examples are taken from the 0.3.2 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
 ## At a glance
 
@@ -17,10 +17,10 @@ Counts, flags and examples are taken from the 0.3.1 source. See the [command ref
 | Authored help topics | **84** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.1: 3,714 collected Python tests and 119 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
-| Failure guides (`adapt explain --list`) | **328**, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.3.2: 3,724 collected Python tests and 119 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Failure guides (`adapt explain --list`) | **328** in 0.3.2, including 33 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
-`adapt mirror` is new since 0.3.1. ADAPT 0.3.1 adds `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
+ADAPT 0.3.2 adds `adapt mirror`. 0.3.1 added `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
 
 ### Evidence levels used below
 
@@ -203,7 +203,7 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 
 ## 14. Screen mirroring and desktop app testing
 
-`adapt mirror` *(unreleased)* shows one device's own screen in a scrcpy window, with mouse and keyboard control unless `--view-only` is given. It mirrors the main display of a phone, tablet or watch, previews without `--yes`, and reports whether scrcpy is still running after 4 seconds, not whether the picture is correct.
+`adapt mirror` *(since 0.3.2)* shows one device's own screen in a scrcpy window, with mouse and keyboard control unless `--view-only` is given. It mirrors the main display of a phone, tablet or watch, previews without `--yes`, and reports whether scrcpy is still running after 4 seconds, not whether the picture is correct.
 
 **`adapt desktop inspect|plan|enable|start`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
 

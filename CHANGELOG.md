@@ -4,7 +4,7 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
-## Unreleased
+## 0.3.2
 
 ### Added
 

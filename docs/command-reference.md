@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **86 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 102 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **87 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 103 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.3.1, which adds `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.3.1, which adds `adapt app uninstall`, plus the unreleased `adapt mirror`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -115,7 +115,7 @@ Learn workflows or explore everything this installed ADAPT can do.
 | `all_commands` | `--all` | flag | no | off | Show every registered command and option. |
 | `json_output` | `--json` | flag | no | off | Emit the guide as JSON. |
 
-- 83 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
+- 84 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
 - `--all` lists every registered command and option of the installed build. A failure ID (for example `adb.not_found`) shows the same guide as `adapt explain`. An unknown topic exits 2.
 
 ```text
@@ -367,6 +367,27 @@ Connect to an Android device over Wi-Fi (official adb connect).
 
 ```text
 adapt connect 192.0.2.10:CONNECT_PORT
+```
+
+### `adapt mirror`
+
+Show and control one device's screen in a window: phone, tablet or watch.
+
+**Effects.** Without `--yes`, reads the Android version, model and device type. With `--yes`, launches one scrcpy window, which copies its server to the device while it runs.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from adapt devices. Never inferred. |
+| `view_only` | `--view-only` | flag | no | off | Show the screen without sending clicks or keys. |
+| `scrcpy` | `--scrcpy` | path | no |  | Explicit scrcpy executable path. |
+| `yes` | `--yes` `-y` | flag | no | off | Open the window. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Needs Android 5 or newer and scrcpy 2.0+. Sound is not forwarded. Exit 0 for a preview or a window that is still running after 4 seconds, 2 otherwise. The picture itself is not checked. Close the window to stop.
+
+```text
+adapt mirror -s SERIAL
+adapt mirror -s SERIAL --yes
 ```
 
 ### `adapt guide`

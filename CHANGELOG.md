@@ -4,6 +4,14 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **`adapt mirror`** shows one phone, tablet or watch screen in a window on your computer, where you can
+  control it with the mouse and keyboard. By default it only previews; `--yes` opens the window and
+  `--view-only` stops clicks and keys from reaching the device. It needs scrcpy 2.0 or newer.
+
 ## 0.3.1
 
 ### Added

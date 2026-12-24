@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 102,
-    "visible_leaf_commands": 86,
+    "visible_cli_entries": 103,
+    "visible_leaf_commands": 87,
     "visible_groups_including_root": 16,
     "hidden_aliases": 2,
     "mcp_tools": 38,
@@ -14,15 +14,15 @@
     "manual_catalog_entries": 14,
     "developer_profiles": 14,
     "inspected_settings": 13,
-    "authored_help_topics": 83,
+    "authored_help_topics": 84,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 3714,
-    "python_test_files": 96,
+    "python_tests": 3724,
+    "python_test_files": 97,
     "native_tests": 119,
-    "failure_guides": 327
+    "failure_guides": 328
   },
-  "counts_basis": "Counts describe 0.3.1. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
+  "counts_basis": "Counts describe 0.3.1 plus the unreleased adapt mirror. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
     "configured_api_baselines": 9,
     "python_tests": 917,
@@ -120,7 +120,7 @@
       "id": "05",
       "area": "Help and contextual tips",
       "entry": "adapt help-me; adapt explain; adapt tips; adapt guide",
-      "capability": "Full command inventory, 83 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
+      "capability": "Full command inventory, 84 authored help topics with generic examples, contextual guidance tips, saved user tip preferences, and (since 0.2.0) failure guidance: a Why/Try/More block after errors, a failure object in JSON and MCP errors, and offline lookup with adapt explain.",
       "maturity": "Offline-tested",
       "evidence": "Offline-tested in tests/test_help_system.py, tests/test_hints.py, tests/test_cli_help.py, tests/test_failure_guide.py, tests/test_failure_report.py and tests/test_failure_cli.py.",
       "boundary": "Tips are automatically silenced when stdout is not a TTY or when --json is passed to keep machine output clean. Failure guidance runs nothing. Errors and refused or failed results get a specific guide where ADAPT tagged them and the generic internal.unclassified guide otherwise; the dex receiver-* commands are the exception (their refusals carry no guidance, and receiver-status explains a receiver reason code in its own last_failure block). Failure guidance has offline tests only and has not been seen on a real failure.",
@@ -313,9 +313,9 @@
     },
     {
       "id": "14",
-      "area": "Generic desktop app testing",
-      "entry": "adapt desktop enable/inspect/plan/start",
-      "capability": "Inspect secondary display eligibility, apply recoverable desktop/freeform options, and launch apps in isolated virtual displays via scrcpy.",
+      "area": "Screen mirroring and desktop app testing",
+      "entry": "adapt mirror; adapt desktop enable/inspect/plan/start",
+      "capability": "Mirror and control one device's main screen in a scrcpy window. Inspect secondary display eligibility, apply recoverable desktop/freeform options, and launch apps in isolated virtual displays via scrcpy.",
       "maturity": "Offline-tested",
       "evidence": "Virtual display planning, parameter validation, and scrcpy command construction tested in tests/test_desktop.py. desktop inspect read values with 0.1.1 on three Samsung devices on 2026-11-14.",
       "boundary": "Virtual displays test Android multi-window app behavior; they do not prove Samsung DeX or desktop window manager decorations.",
@@ -323,13 +323,15 @@
         "adapt desktop enable",
         "adapt desktop inspect",
         "adapt desktop plan",
-        "adapt desktop start"
+        "adapt desktop start",
+        "adapt mirror"
       ],
       "mapped_mcp_tools": [],
       "generic_examples": [
         "adapt desktop inspect -s SERIAL --json",
         "adapt desktop plan -s SERIAL --app com.example.app --size 1920x1080 --dpi 160 --json",
-        "adapt desktop start -s SERIAL --app com.example.app --size 1920x1080 --dpi 160 --yes"
+        "adapt desktop start -s SERIAL --app com.example.app --size 1920x1080 --dpi 160 --yes",
+        "adapt mirror -s SERIAL --yes"
       ]
     },
     {

@@ -111,11 +111,11 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Remote access | `tailscale`, `ssh` |
 | Device inspection | `android`, `detect` |
 | Developer testing | `dev-options`, `app`, `debug`, `logs`, `rapid` |
-| Displays and Samsung DeX | `desktop`, `dex` |
+| Displays and Samsung DeX | `mirror`, `desktop`, `dex` |
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-86 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+87 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 

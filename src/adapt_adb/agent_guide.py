@@ -236,7 +236,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "console": "acts_on_device", "everything": "changes_host", "help-me": "reads_host", "explain": "reads_host",
     "tips": "changes_host", "doctor": "reads_device", "devices": "reads_device", "setup": "changes_host",
     "mcp": "acts_on_device", "adb": "acts_on_device", "pair": "acts_on_device", "connect": "acts_on_device",
-    "guide": "reads_host",
+    "guide": "reads_host", "mirror": "acts_on_device",
     "dev-options inspect": "reads_device", "dev-options apply": "acts_on_device",
     "dev-options restore": "acts_on_device", "dev-options profiles": "reads_device",
     "dev-options catalog": "reads_host", "dev-options pixel-16kb-check": "reads_device",

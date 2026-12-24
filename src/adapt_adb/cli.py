@@ -34,6 +34,7 @@ from adapt_adb.android_support import android_app
 from adapt_adb.dex_pc import dex_app
 from adapt_adb.device_state import detect_app
 from adapt_adb.desktop import desktop_app
+from adapt_adb.mirror import mirror_command
 from adapt_adb.ssh_worker import ssh_app
 from adapt_adb.development import app_app, debug_app
 from adapt_adb.diagnostics import logs_app
@@ -131,7 +132,7 @@ def _group_exists(name: str) -> bool | None:
 # Commands that can start or talk to adb get the root/elevated warning.
 _PRIVILEGE_WARNING_COMMANDS = frozenset({
     "doctor", "setup", "devices", "adb", "pair", "connect", "everything", "give-me-everything",
-    "dev-options", "android", "dex", "detect", "desktop", "app", "logs", "debug", "rapid", "tailscale",
+    "dev-options", "android", "dex", "detect", "desktop", "mirror", "app", "logs", "debug", "rapid", "tailscale",
 })
 
 
@@ -786,6 +787,7 @@ def console_command(ctx: typer.Context, no_redraw: bool = typer.Option(False, "-
 
 
 app.command("home", hidden=True)(console_command)
+app.command("mirror")(mirror_command)
 
 
 @app.command("everything")

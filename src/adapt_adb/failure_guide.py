@@ -1154,7 +1154,7 @@ _GUIDE_LIST: tuple[FailureGuide, ...] = (
         docs="docs/device-detection.md",
         diagnose="adapt devices",
         aliases=("invalid_serial", "nonblank", "unsupported characters", "-s/--serial", "serial is required"),
-        commands=(*_KIND_DEVICE_CMDS, "detect inspect", "desktop inspect", "desktop plan", "desktop start", "desktop enable", "app validate", "logs capture", "logs diagnostic", "debug inspect", "debug plan", "rapid plan", "dex pc-plan", "dex pc-probe", "dex pc-attach", "dex pc-start", "dex pc-restore"),
+        commands=(*_KIND_DEVICE_CMDS, "detect inspect", "desktop inspect", "desktop plan", "desktop start", "desktop enable", "mirror", "app validate", "logs capture", "logs diagnostic", "debug inspect", "debug plan", "rapid plan", "dex pc-plan", "dex pc-probe", "dex pc-attach", "dex pc-start", "dex pc-restore"),
         mcp=McpHint("list_devices", (), "with_changed_arguments", False,
                     argument_hint="Pass `device` with one exact value from `devices[].device`."),
     ),
@@ -2035,7 +2035,7 @@ _GUIDE_LIST: tuple[FailureGuide, ...] = (
         docs="docs/scrcpy.md",
         diagnose=None,
         aliases=("missing_scrcpy", "scrcpy was not found"),
-        commands=("dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
+        commands=("mirror", "dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
     ),
     FailureGuide(
         id="scrcpy.too_old",
@@ -2051,7 +2051,7 @@ _GUIDE_LIST: tuple[FailureGuide, ...] = (
         docs="docs/scrcpy.md",
         diagnose=None,
         aliases=("requires scrcpy 2.0", "scrcpy_version"),
-        commands=("dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
+        commands=("mirror", "dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
     ),
     FailureGuide(
         id="scrcpy.version_unverified",
@@ -2068,7 +2068,7 @@ _GUIDE_LIST: tuple[FailureGuide, ...] = (
         avoid=("Disabling security software entirely; allow only the scrcpy file if it was blocked.",),
         diagnose=None,
         aliases=("scrcpy version could not be verified", "scrcpy version check timed out", "scrcpy version check could not start"),
-        commands=("dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
+        commands=("mirror", "dex mirror", "desktop start", "dex pc-attach", "dex pc-start"),
     ),
     # ------------------------------------------------------------------ android (Phase 2)
     FailureGuide(
@@ -2690,7 +2690,7 @@ def _p4(failure_id: str, summary: str, causes: tuple[Cause | str, ...], steps: t
 
 _RERUN = Step("When adapt devices lists it as 'device', run the same command again.", effect="manual")
 _QUERY_CMDS = ("app validate", "logs capture", "logs diagnostic", "debug inspect", "detect inspect", "desktop inspect",
-               "desktop start", "dex pc-probe", "dex pc-attach", "dex pc-start", "dex pc-restore")
+               "desktop start", "mirror", "dex pc-probe", "dex pc-attach", "dex pc-start", "dex pc-restore")
 _APP_CMDS = ("app validate", "logs capture", "debug plan", "rapid plan", "desktop plan", "desktop start")
 _LOGS_CMDS = ("logs capture", "logs diagnostic")
 _DETECT_CMDS = ("detect scan", "detect inspect")
@@ -3730,6 +3730,17 @@ _PHASE4_GUIDES: tuple[FailureGuide, ...] = (
         help_topic="tools install", docs=_TOOLS_DOCS, commands=("tools install",),
         aliases=("unsupported_tool", "supports only scrcpy")),
     # ------------------------------------------------------------------ scrcpy installer (Phase 4)
+    _p4("scrcpy.mirror_ended",
+        "The mirror window did not start, or scrcpy ended within a few seconds.",
+        ("The device disconnected, or has not approved this computer.",
+         "The device's video encoder refused the screen size.",
+         Cause("Security software blocked scrcpy.", when=ON_WINDOWS, if_unknown="On Windows"),
+         "The device runs an Android version older than 5."),
+        (Step("Check that the device is listed as 'device':", "adapt devices", mcp_tool="list_devices"),
+         Step("Preview the exact scrcpy arguments, then run them yourself in a terminal to see all of its messages:", "adapt mirror -s SERIAL")),
+        help_topic="mirror", docs=_SCRCPY_DOCS, commands=("mirror",), diagnose="adapt devices",
+        avoid=("Disabling security software entirely; allow only the scrcpy file if it was blocked.",),
+        aliases=("scrcpy ended", "mirror window")),
     _p4("scrcpy.unsupported_host",
         "ADAPT has no approved scrcpy download for this operating system and processor, so nothing was installed.",
         (Cause("This computer is a Mac; ADAPT's scrcpy installer covers Windows and Linux only.", when=ON_MACOS, if_unknown="On macOS"),

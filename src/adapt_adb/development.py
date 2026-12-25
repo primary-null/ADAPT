@@ -23,7 +23,7 @@ from adapt_adb.failure_report import (FailureContext, UNANSWERED_STATUSES, attac
 from adapt_adb.progress import operation
 from adapt_adb.safety import is_log_mark
 
-app_app = typer.Typer(help="Validate installed app identity, version and debug flags without launching it; uninstall one app after approval.")
+app_app = typer.Typer(help="Validate an installed app, read its last crash, measure its performance; uninstall one app after approval.")
 logs_app = typer.Typer(help="Extract bounded app or focused system diagnostics; read guidance without changing logging switches.")
 debug_app = typer.Typer(help="Inspect debug-app configuration and preview deliberate debugger setup.")
 PACKAGE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")

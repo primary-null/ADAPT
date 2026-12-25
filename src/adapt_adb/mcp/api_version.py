@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-API_VERSION = "1.1"
+API_VERSION = "1.2"
 # An MCP `_meta` key: optional prefix (dot-separated labels, then a slash) and a name that starts
 # and ends with a letter or digit. The `adapt/` prefix is ours; MCP reserves only prefixes whose
 # second label is `modelcontextprotocol` or `mcp`.

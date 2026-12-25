@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import adapt_adb.adb as _adb_mod
-from adapt_adb import adb_proto
+from adapt_adb import adb_proto, flow, metrics
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import UNSAFE_SHARED_SERVER_MESSAGE, classify, tag_payload
+from adapt_adb.mcp import ui_refs
 from adapt_adb.mcp.access import MAX_DEVICE_LENGTH
+from adapt_adb.mcp.ui_select import MATCH_MODES
 from adapt_adb.render.screenshot import capture_screenshot_jpeg
 from adapt_adb.render.ui_summary import UiDumpError, UiDumpUnavailableError, capture_ui_summary
 from adapt_adb.safety import is_log_mark
@@ -45,6 +47,14 @@ MAX_COORDINATE = 20000
 DEFAULT_MAX_STRING_LENGTH = 4096
 # Cap for any error message or log line built from adb/device output.
 MAX_OUTPUT_TEXT_CHARS = 2000
+# What an acting tool can return about the screen afterwards (see `adapt_adb.mcp.observe`).
+OBSERVE_MODES = ("none", "ui", "screenshot")
+MAX_INSTALL_DEVICES = 8
+INSTALL_TIMEOUT_SECONDS = 120
+MAX_DISPLAY_ID = 2147483647
+# Kept below the 60 s after which common MCP clients give up on a call.
+DEFAULT_RUN_STEPS_SECONDS = 45
+MAX_RUN_STEPS_SECONDS = 55
 
 
 def _device_prop(*, explicit: bool = False) -> dict[str, Any]:
@@ -80,8 +90,26 @@ REFUSED_COMMAND_MESSAGE = (
 )
 
 
+# Preferred guide for a display id the phone does not list; see display_error() for the fallback.
+DISPLAY_UNKNOWN_FAILURE_ID = "mcp.display_unknown"
+
+
 def _coordinate_prop() -> dict[str, Any]:
     return {"type": "integer", "minimum": 0, "maximum": MAX_COORDINATE}
+
+
+def _observe_prop() -> dict[str, Any]:
+    return {
+        "type": "string", "enum": list(OBSERVE_MODES), "default": "none",
+        "description": "Also return the screen once it settles after the action: `ui` (as ui_summary) or `screenshot`.",
+    }
+
+
+def _display_prop() -> dict[str, Any]:
+    return {
+        "type": "integer", "minimum": 0, "maximum": MAX_DISPLAY_ID,
+        "description": "Logical display id from dex_displays; omit for the default display.",
+    }
 
 
 def _since_prop() -> dict[str, Any]:
@@ -98,9 +126,42 @@ def _package_prop(description: str = "Exact application ID, for example com.exam
 def _selector_props() -> dict[str, Any]:
     return {
         "text": {"type": "string", "minLength": 1, "maxLength": 200,
-                 "description": "Exact visible text or content description of the element (pass this or `resource_id`)."},
+                 "description": "Visible text or content description of the element (pass this or `resource_id`)."},
         "resource_id": {"type": "string", "minLength": 1, "maxLength": 200,
-                        "description": "Exact resource id such as com.example.app:id/login (pass this or `text`)."},
+                        "description": "Resource id such as com.example.app:id/login (pass this or `text`)."},
+        "match": {"type": "string", "enum": list(MATCH_MODES), "default": "exact",
+                  "description": "How to compare: `exact`, `ignore_case` or `contains` (part of it, any case)."},
+    }
+
+
+def _step_args_prop() -> dict[str, Any]:
+    """A step's `args`: every argument the step tools take, because strict clients need closed objects.
+
+    `flow.validate_steps` enforces these bounds and which tool takes which argument. No `default` is
+    advertised: a client that fills defaults in would add arguments the step's tool does not take.
+    """
+    selector = _selector_props()
+    flag = {"type": "boolean"}
+    return {
+        "type": "object", "additionalProperties": False,
+        "description": "Only the arguments the step's tool takes, as in that tool's own schema.",
+        "properties": {
+            **{name: _coordinate_prop() for name in ("x", "y", "x1", "y1", "x2", "y2")},
+            "duration_ms": {"type": "integer", "minimum": 1, "maximum": flow.MAX_SWIPE_DURATION_MS},
+            "key": {"type": "string", "enum": list(flow.ALLOWED_KEYS)},
+            "text": {"type": "string", "maxLength": flow.MAX_TYPE_TEXT_CHARS,
+                     "description": "type: the text to send. ui_tap_text, ui_wait: the visible text to find (1 to 200 characters)."},
+            "char_delay_ms": {"type": "integer", "minimum": 0, "maximum": MAX_TYPE_CHAR_DELAY_MS},
+            "resource_id": selector["resource_id"],
+            "match": {key: value for key, value in selector["match"].items() if key != "default"},
+            "index": {"type": "integer", "minimum": 0, "maximum": flow.MAX_UI_TAP_INDEX},
+            "scroll_to": flag, "gone": flag,
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": flow.MAX_UI_WAIT_SECONDS, "description": "ui_wait only."},
+            "package": _package_prop(),
+            "activity": {"type": "string", "minLength": 1, "maxLength": 255},
+            "wait": flag,
+            "uri": {"type": "string", "minLength": 1, "maxLength": 2000},
+        },
     }
 
 
@@ -155,7 +216,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "name": "ui_summary",
         "description": "Read the screen and return compact interactive/labeled nodes with bounds and centers (no raw XML). "
                        "`source` says which reader answered: ADAPT's own helper (does not wait for an idle screen, reads every "
-                       "app window, lists them in `windows`) or `uiautomator` dump.",
+                       "app window, lists them in `windows`) or `uiautomator` dump. Each node's `ref` can be passed to ui_tap_text.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -172,6 +233,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "device": _device_prop(explicit=True),
                 "x": _coordinate_prop(),
                 "y": _coordinate_prop(),
+                "display": _display_prop(),
+                "observe": _observe_prop(),
             },
             "required": ["x", "y"],
         },
@@ -188,6 +251,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "x2": _coordinate_prop(),
                 "y2": _coordinate_prop(),
                 "duration_ms": {"type": "integer", "default": 300, "minimum": 1, "maximum": 10000},
+                "display": _display_prop(),
+                "observe": _observe_prop(),
             },
             "required": ["x1", "y1", "x2", "y2"],
         },
@@ -203,6 +268,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": list(ALLOWED_KEYS),
                 },
+                "display": _display_prop(),
+                "observe": _observe_prop(),
             },
             "required": ["key"],
         },
@@ -222,17 +289,24 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "device": _device_prop(explicit=True),
                 "text": {"type": "string", "maxLength": 2000},
                 "char_delay_ms": {"type": "integer", "minimum": 0, "maximum": MAX_TYPE_CHAR_DELAY_MS, "default": 0},
+                "display": _display_prop(),
+                "observe": _observe_prop(),
             },
             "required": ["text"],
         },
     },
     {
         "name": "install_apk",
-        "description": "Install an APK on the target device (`-r` by default to keep app data)." + ACTS_ON_PHONE_NOTE,
+        "description": "Install an APK on `device`, or on each phone in `devices` one after another (`-r` by default to keep "
+                       "app data). With `devices`, `results` has one entry per phone and `ok` means all succeeded." + ACTS_ON_PHONE_NOTE,
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(explicit=True),
+                "devices": {
+                    "type": "array", "minItems": 1, "maxItems": MAX_INSTALL_DEVICES, "items": _device_prop(),
+                    "description": "Several exact transport names, instead of `device`.",
+                },
                 "apk": {"type": "string", "minLength": 1, "maxLength": 1024},
                 "reinstall": {"type": "boolean", "default": True},
                 "grant": {"type": "boolean", "default": False},
@@ -297,6 +371,7 @@ TOOL_SCHEMAS.extend([
          "activity": {"type": "string", "minLength": 1, "maxLength": 255,
                       "description": "Optional activity class, such as .MainActivity or com.example.app.MainActivity. Default: the launcher activity."},
          "wait": {"type": "boolean", "default": True, "description": "Wait for the launch to complete (at most 30 s). False returns at once."},
+         "observe": _observe_prop(),
      }, "required": ["package"]}},
     {"name": "app_stop",
      "description": "Stop an app's processes (force-stop) to test a cold start or end a hung app. App data and the installed build are untouched. "
@@ -314,6 +389,7 @@ TOOL_SCHEMAS.extend([
          "device": _device_prop(explicit=True),
          "uri": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "For example https://example.com/path or myapp://item/42. Percent-encode special characters."},
          "package": _package_prop("Optional: only this app may handle the link."),
+         "observe": _observe_prop(),
      }, "required": ["uri"]}},
     {"name": "log_mark",
      "description": "Take a log mark: the device's current time. Call it just before a step, then pass the mark as `since` to app_logs or logcat_tail "
@@ -369,12 +445,17 @@ TOOL_SCHEMAS.extend([
          "permission": {"type": "string", "minLength": 1, "maxLength": 255, "description": "For example android.permission.CAMERA."},
      }, "required": ["package", "permission"]}},
     {"name": "ui_tap_text",
-     "description": "Tap an element by its visible text or resource id: takes a fresh UI dump, then taps the centre of the one match. Prefer this to `tap`: "
-                    "no stale coordinates. Fails clearly on no match, or on several matches unless you pass `index`. Next: ui_summary or ui_wait."
-                    + ACTS_ON_PHONE_NOTE,
+     "description": "Tap an element by exactly one of `text`, `resource_id` or `ref`: reads the screen again, then taps the centre of the one match. "
+                    "Prefer this to `tap`: no stale coordinates. Taps nothing on no match (see `suggestions`), on several matches unless you pass "
+                    "`index`, or when the element behind a `ref` changed. Next: ui_summary or ui_wait." + ACTS_ON_PHONE_NOTE,
      "inputSchema": {"type": "object", "properties": {
          "device": _device_prop(explicit=True), **_selector_props(),
+         "ref": {"type": "string", "minLength": 2, "maxLength": 10, "pattern": ui_refs.REF_PATTERN,
+                 "description": "A node's `ref` from a recent ui_summary of this device; used alone."},
          "index": {"type": "integer", "minimum": 0, "maximum": 499, "description": "Which match to tap (0-based, screen order) when several match."},
+         "scroll_to": {"type": "boolean", "default": False,
+                       "description": "If nothing matches, scroll down and look again (at most 8 times)."},
+         "observe": _observe_prop(),
      }}},
     {"name": "ui_wait",
      "description": "Wait for a screen to settle instead of sleeping: polls the UI until an element with this text or resource id appears (or, with `gone`, "
@@ -384,6 +465,29 @@ TOOL_SCHEMAS.extend([
          "gone": {"type": "boolean", "default": False, "description": "Wait for the element to disappear instead."},
          "timeout_s": {"type": "integer", "default": 10, "minimum": 1, "maximum": 55},
      }, "required": ["device"]}},
+    {"name": "run_steps",
+     "description": "Run 1 to 20 steps you already know on one phone in a single call, for example open an app, tap, type and check. All steps are "
+                    "checked first; the run stops at the first step that fails and says which steps were done. Give a step `expect` to wait for the "
+                    "next screen. For a screen you have not seen, act one step at a time." + ACTS_ON_PHONE_NOTE,
+     "inputSchema": {"type": "object", "properties": {
+         "device": _device_prop(explicit=True),
+         "steps": {"type": "array", "minItems": flow.MIN_STEPS, "maxItems": flow.MAX_STEPS, "items": {
+             "type": "object", "required": ["tool"], "additionalProperties": False, "properties": {
+                 "tool": {"type": "string", "enum": list(flow.ALLOWED_STEP_TOOLS)},
+                 "args": _step_args_prop(),
+                 "label": {"type": "string", "minLength": 1, "maxLength": 120},
+                 "expect": {"type": "object", "additionalProperties": False,
+                            "description": "Wait after the step until this element shows (or, with `gone`, disappears); the step fails if it does not.",
+                            "properties": {
+                                **_selector_props(),
+                                "gone": {"type": "boolean", "default": False},
+                                "timeout_s": {"type": "integer", "default": flow.DEFAULT_EXPECT_TIMEOUT_S,
+                                              "minimum": flow.MIN_EXPECT_TIMEOUT_S, "maximum": flow.MAX_EXPECT_TIMEOUT_S}}},
+             }}},
+         "timeout_s": {"type": "integer", "default": DEFAULT_RUN_STEPS_SECONDS, "minimum": 1, "maximum": MAX_RUN_STEPS_SECONDS,
+                       "description": "No new step starts after this many seconds."},
+         "observe": _observe_prop(),
+     }, "required": ["steps"]}},
 ])
 # Offline guidance as a tool, for clients that do not surface MCP resources. Same text as `adapt://`.
 from adapt_adb.mcp.resources import HELP_TOPICS
@@ -654,6 +758,30 @@ def _spawn(argv: list[str], *, cleanup: bool = False, **kwargs: Any) -> subproce
 
 
 # ---------------------------------------------------------------------------
+# What one call found out
+# ---------------------------------------------------------------------------
+
+class CallNotes:
+    """What the current tool call resolved, for the steps after the tool itself: `observe` and the
+    call log. The dispatcher makes a new one per call, so nothing in it outlives the call."""
+
+    def __init__(self) -> None:
+        self.adb_path: Path | None = None
+        self.devices: list[str] = []
+
+
+_CALL_NOTES: contextvars.ContextVar[CallNotes | None] = contextvars.ContextVar("adapt_call_notes", default=None)
+
+
+def set_call_notes(notes: CallNotes) -> contextvars.Token:
+    return _CALL_NOTES.set(notes)
+
+
+def reset_call_notes(token: contextvars.Token) -> None:
+    _CALL_NOTES.reset(token)
+
+
+# ---------------------------------------------------------------------------
 # Device leases (see `adapt_adb.mcp.leases`)
 # ---------------------------------------------------------------------------
 # Set by the MCP dispatcher only for a tool that acts on the phone. Called with adb's path and the
@@ -886,6 +1014,46 @@ def attach_resolved_device(payload: Any) -> Any:
     return filled
 
 
+def _match_device(
+    adb_path: Path, devices: list[dict[str, Any]], requested: str
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The ready device `requested` names in this listing, or the error payload."""
+    matched = next((d for d in devices if d["device"] == requested), None)
+    if matched is None:
+        alias = device_groups.resolve_device_name(requested, group_devices(adb_path, devices, requested=requested))
+        matched = next((d for d in devices if d["device"] == alias), None) if alias else None
+    if matched is None:
+        return None, {
+            "error": "unknown_device",
+            "message": f"Device '{requested}' not found among connected transports.",
+            "devices": _compact_device_list(devices),
+        }
+    if matched.get("state") != "device":
+        return None, {
+            "error": "no_device",
+            "message": (
+                f"Device '{requested}' is in state '{matched.get('state')}'. "
+                "Check unauthorized RSA prompt, missing WinUSB/udev, or run 'adapt doctor'."
+            ),
+            "devices": _compact_device_list(devices),
+        }
+    return matched, None
+
+
+def _use_device(adb_path: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+    """Make `record` this call's target: remember it, then take its lease. A payload refuses the call."""
+    serial = record["device"]
+    _RESOLVED_DEVICE.set(serial)
+    notes = _CALL_NOTES.get()
+    if notes is not None:
+        notes.adb_path = adb_path
+        if serial not in notes.devices:
+            notes.devices.append(serial)
+    # The model is in the listing just read, so the call log can name it without another command.
+    metrics.note_device_facts(record.get("model"), None, device=serial)
+    return _lease_refusal(adb_path, record)
+
+
 def resolve_target_device(
     adb_path: Path,
     requested_device: str | None = None,
@@ -927,35 +1095,10 @@ def resolve_target_device(
             devices,
         )
     if req:
-        matched = next((d for d in devices if d["device"] == req), None)
+        matched, error = _match_device(adb_path, devices, req)
         if matched is None:
-            alias = device_groups.resolve_device_name(req, group_devices(adb_path, devices, requested=req))
-            matched = next((d for d in devices if d["device"] == alias), None) if alias else None
-        if matched is None:
-            return (
-                None,
-                {
-                    "error": "unknown_device",
-                    "message": f"Device '{req}' not found among connected transports.",
-                    "devices": compact,
-                },
-                devices,
-            )
-        if matched.get("state") != "device":
-            return (
-                None,
-                {
-                    "error": "no_device",
-                    "message": (
-                        f"Device '{req}' is in state '{matched.get('state')}'. "
-                        "Check unauthorized RSA prompt, missing WinUSB/udev, or run 'adapt doctor'."
-                    ),
-                    "devices": compact,
-                },
-                devices,
-            )
-        _RESOLVED_DEVICE.set(matched["device"])
-        refusal = _lease_refusal(adb_path, matched)
+            return None, error, devices
+        refusal = _use_device(adb_path, matched)
         if refusal is not None:
             return None, refusal, devices
         return matched["device"], None, devices
@@ -985,8 +1128,7 @@ def resolve_target_device(
             devices,
         )
 
-    _RESOLVED_DEVICE.set(ready[0]["device"])
-    refusal = _lease_refusal(adb_path, ready[0])
+    refusal = _use_device(adb_path, ready[0])
     if refusal is not None:
         return None, refusal, devices
     return ready[0]["device"], None, devices
@@ -1000,6 +1142,45 @@ def resolve_action_target(
     if (requested_device or "").strip():
         return resolve_target_device(adb_path, requested_device)
     return resolve_target_device(adb_path, None, require_explicit=True)
+
+
+def resolve_action_targets(adb_path: Path, requested: list[str]) -> tuple[list[str], dict[str, Any] | None]:
+    """Resolve and lease every named phone from one listing, before anything is sent to any of them.
+
+    Returns (serials, None), or ([], error) when one is missing, not ready, named twice (under two
+    transport names) or in use by another session.
+    """
+    try:
+        devices = list_connected_devices(adb_path)
+    except UnsafeAdbServerError as exc:
+        return [], unsafe_server_error(exc)
+    except (AdbProbeError, subprocess.TimeoutExpired, OSError, ValueError):
+        return [], {
+            "error": "adb_probe_failed",
+            "message": "ADB device enumeration failed; target state is unknown.",
+            "devices": [],
+        }
+    records: list[dict[str, Any]] = []
+    phones: set[str] = set()
+    for name in requested:
+        matched, error = _match_device(adb_path, devices, name.strip())
+        if matched is None:
+            return [], error
+        phone = phone_key(adb_path, matched)
+        if phone in phones:
+            return [], {
+                "error": "invalid_params",
+                "message": f"`devices` names one phone twice ('{name}' is already in the list under another name).",
+                "invalid_arguments": ["devices"],
+                "devices": _compact_device_list(devices),
+            }
+        phones.add(phone)
+        records.append(matched)
+    for record in records:
+        refusal = _use_device(adb_path, record)
+        if refusal is not None:
+            return [], refusal
+    return [record["device"] for record in records], None
 
 
 def _extract_version_number(adb_path: Path) -> str | None:
@@ -1454,12 +1635,13 @@ def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
     try:
-        return capture_ui_summary(
+        summary = capture_ui_summary(
             adb_path,
             serial,
             runner=guarded_runner(adb_path),
             allow_device_file=allow_device_file,
         )
+        return {**summary, "nodes": ui_refs.assign(serial, summary["nodes"])}
     except UiDumpUnavailableError:
         return {
             "error": "ui_summary_unavailable_read_only",
@@ -1475,7 +1657,48 @@ def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True
         return ui_dump_error_payload(exc, "ui_summary_failed", serial)
 
 
-def tool_tap(x: int, y: int, device: str | None = None) -> dict[str, Any]:
+def display_error(adb_path: Path, serial: str, display: int | None) -> dict[str, Any] | None:
+    """None when input may go to `display`: the default one (None), or an id the phone lists right now.
+
+    Display ids change when a monitor or receiver reconnects, so the list is read for every call.
+    """
+    if display is None:
+        return None
+    from adapt_adb.dex import parse_logical_displays
+
+    proc = run_adb(adb_path, ["shell", "dumpsys", "display"], serial=serial, timeout=10)
+    listing = parse_logical_displays(proc.stdout or "") if proc.returncode == 0 else {"status": "unknown", "items": []}
+    known = [item["id"] for item in listing["items"]]
+    if display in known:
+        return None
+    observed = listing["status"] == "observed"
+    payload = {
+        "error": "unknown_display",
+        "message": (
+            f"This phone has no display {display} right now, so nothing was sent. Use an id from `displays`, or omit `display`."
+            if observed else
+            "The phone's display list could not be read, so nothing was sent. Omit `display` to use the default display."
+        ),
+        "displays": known,
+        "devices": [],
+    }
+    guide = DISPLAY_UNKNOWN_FAILURE_ID if DISPLAY_UNKNOWN_FAILURE_ID in GUIDES else "mcp.invalid_params"
+    return tag_payload(payload, guide)
+
+
+def input_argv(display: int | None, *command: str) -> list[str]:
+    """`shell input [-d DISPLAY] COMMAND...`; without `display` Android uses the default display."""
+    return ["shell", "input", *(["-d", str(int(display))] if display is not None else []), *command]
+
+
+def send_swipe(
+    adb_path: Path, serial: str, start: tuple[int, int], end: tuple[int, int], duration_ms: int, display: int | None = None
+) -> subprocess.CompletedProcess[Any]:
+    points = [str(int(v)) for v in (*start, *end)]
+    return run_adb(adb_path, input_argv(display, "swipe", *points, str(int(duration_ms))), serial=serial)
+
+
+def tool_tap(x: int, y: int, device: str | None = None, display: int | None = None) -> dict[str, Any]:
     """Execute the `tap` MCP tool."""
     adb_path = resolve_adb()
     if adb_path is None:
@@ -1489,8 +1712,11 @@ def tool_tap(x: int, y: int, device: str | None = None) -> dict[str, Any]:
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
+    refusal = display_error(adb_path, serial, display)
+    if refusal is not None:
+        return refusal
     ix, iy = int(x), int(y)
-    proc = run_adb(adb_path, ["shell", "input", "tap", str(ix), str(iy)], serial=serial)
+    proc = run_adb(adb_path, input_argv(display, "tap", str(ix), str(iy)), serial=serial)
     if proc.returncode != 0:
         return {
             "error": "adb_error",
@@ -1507,6 +1733,7 @@ def tool_swipe(
     y2: int,
     duration_ms: int = 300,
     device: str | None = None,
+    display: int | None = None,
 ) -> dict[str, Any]:
     """Execute the `swipe` MCP tool."""
     adb_path = resolve_adb()
@@ -1521,17 +1748,10 @@ def tool_swipe(
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
-    args = [
-        "shell",
-        "input",
-        "swipe",
-        str(int(x1)),
-        str(int(y1)),
-        str(int(x2)),
-        str(int(y2)),
-        str(int(duration_ms)),
-    ]
-    proc = run_adb(adb_path, args, serial=serial)
+    refusal = display_error(adb_path, serial, display)
+    if refusal is not None:
+        return refusal
+    proc = send_swipe(adb_path, serial, (x1, y1), (x2, y2), duration_ms, display)
     if proc.returncode != 0:
         return {
             "error": "adb_error",
@@ -1541,7 +1761,7 @@ def tool_swipe(
     return {"ok": True}
 
 
-def tool_key(key: str, device: str | None = None) -> dict[str, Any]:
+def tool_key(key: str, device: str | None = None, display: int | None = None) -> dict[str, Any]:
     """Execute the `key` MCP tool."""
     key_norm = (key or "").strip().upper()
     if key_norm not in ALLOWED_KEYS:
@@ -1563,7 +1783,10 @@ def tool_key(key: str, device: str | None = None) -> dict[str, Any]:
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
-    proc = run_adb(adb_path, ["shell", "input", "keyevent", f"KEYCODE_{key_norm}"], serial=serial)
+    refusal = display_error(adb_path, serial, display)
+    if refusal is not None:
+        return refusal
+    proc = run_adb(adb_path, input_argv(display, "keyevent", f"KEYCODE_{key_norm}"), serial=serial)
     if proc.returncode != 0:
         return {
             "error": "adb_error",
@@ -1576,7 +1799,7 @@ def tool_key(key: str, device: str | None = None) -> dict[str, Any]:
 _TYPE_SLEEP = time.sleep
 
 
-def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0) -> dict[str, Any]:
+def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0, display: int | None = None) -> dict[str, Any]:
     """Execute the `type` MCP tool: one `input text` per chunk (per character when paced)."""
     try:
         chunks, escaped, delay = plan_input_text(text, char_delay_ms)
@@ -1588,6 +1811,7 @@ def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0) -> d
                 "type accepts single-line text without control characters, `char_delay_ms` from 0 to "
                 f"{MAX_TYPE_CHAR_DELAY_MS}, and at most {MAX_PACED_TYPE_CHARS} characters when paced."
             ),
+            "invalid_arguments": ["text"],
             "devices": [],
         }
     if not escaped:
@@ -1604,11 +1828,14 @@ def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0) -> d
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
 
+    refusal = display_error(adb_path, serial, display)
+    if refusal is not None:
+        return refusal
     sent = 0
     for index, (chunk, arg) in enumerate(zip(chunks, escaped)):
         if index and delay and pause(delay / 1000, _TYPE_SLEEP):
             raise CallCancelled()  # stop between characters; the dispatcher drops the result
-        proc = run_adb(adb_path, ["shell", "input", "text", arg], serial=serial)
+        proc = run_adb(adb_path, input_argv(display, "text", arg), serial=serial)
         if proc.returncode != 0:
             return {
                 "error": "adb_error",
@@ -1626,13 +1853,65 @@ def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0) -> d
     return result
 
 
+def _install(adb_path: Path, serial: str, args: list[str]) -> dict[str, Any] | None:
+    """Run one `adb install`; None on success, else the error payload."""
+    proc = run_adb(adb_path, args, serial=serial, timeout=INSTALL_TIMEOUT_SECONDS)
+    if proc.returncode == 0:
+        return None
+    return {
+        "error": "install_failed",
+        "message": _adb_error_message(proc, "install failed"),
+        "devices": [],
+    }
+
+
+def _install_on_each(adb_path: Path, names: list[str], args: list[str], base: dict[str, Any]) -> dict[str, Any]:
+    """Install on every named phone in turn. One failure does not stop the others."""
+    serials, error = resolve_action_targets(adb_path, names)
+    if error is not None:
+        return error
+    results: list[dict[str, Any]] = []
+    for serial in serials:
+        try:
+            failed = _install(adb_path, serial, args)
+        except UnsafeAdbServerError as exc:
+            failed = unsafe_server_error(exc)
+        except SafetyError:
+            failed = refused_command_error()
+        except subprocess.TimeoutExpired:
+            failed = {"error": "adb_timeout", "message": f"The install did not finish within {INSTALL_TIMEOUT_SECONDS} s."}
+        except OSError:
+            failed = {"error": "adb_launch_failed", "message": "Could not execute ADB."}
+        results.append({"device": serial, "ok": True} if failed is None else
+                       {"device": serial, "ok": False, "error": failed["error"], "message": failed["message"]})
+    done = sum(1 for item in results if item["ok"])
+    if done == len(results):
+        return {**base, "results": results}
+    return {
+        **base,
+        "ok": False,
+        "error": "install_failed",
+        "message": f"Installed on {done} of {len(results)} phones; `results` says what happened on each.",
+        "results": results,
+        "devices": [{"device": serial, "state": "device"} for serial in serials],
+    }
+
+
 def tool_install_apk(
     apk: str,
     reinstall: bool = True,
     grant: bool = False,
     device: str | None = None,
+    devices: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Execute the `install_apk` MCP tool (`-r` when reinstall=True)."""
+    """Execute the `install_apk` MCP tool (`-r` when reinstall=True) on `device`, or on each of `devices`."""
+    if device is not None and devices is not None:
+        return {
+            "error": "invalid_params",
+            "message": "Pass exactly one of `device` or `devices`.",
+            "invalid_arguments": ["device", "devices"],
+            "devices": [],
+        }
     adb_path = resolve_adb()
     if adb_path is None:
         return {
@@ -1641,29 +1920,20 @@ def tool_install_apk(
             "devices": [],
         }
 
-    serial, err, _ = resolve_action_target(adb_path, device)
-    if err is not None or serial is None:
-        return err or {"error": "no_device", "message": "No target device.", "devices": []}
-
     args = ["install"]
     if reinstall:
         args.append("-r")
     if grant:
         args.append("-g")
     args.append(str(apk))
+    base = {"ok": True, "apk": Path(apk).name, "reinstall": bool(reinstall)}
+    if devices is not None:
+        return _install_on_each(adb_path, devices, args, base)
 
-    proc = run_adb(adb_path, args, serial=serial, timeout=120)
-    if proc.returncode != 0:
-        return {
-            "error": "install_failed",
-            "message": _adb_error_message(proc, "install failed"),
-            "devices": [],
-        }
-    return {
-        "ok": True,
-        "apk": Path(apk).name,
-        "reinstall": bool(reinstall),
-    }
+    serial, err, _ = resolve_action_target(adb_path, device)
+    if err is not None or serial is None:
+        return err or {"error": "no_device", "message": "No target device.", "devices": []}
+    return _install(adb_path, serial, args) or base
 
 
 def tool_logcat_tail(
@@ -1682,6 +1952,7 @@ def tool_logcat_tail(
         return {
             "error": "invalid_params",
             "message": "`since` must be a mark returned by log_mark (MM-DD HH:MM:SS.mmm).",
+            "invalid_arguments": ["since"],
             "devices": [],
         }
     adb_path = resolve_adb()

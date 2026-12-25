@@ -125,7 +125,15 @@ def test_resource_text_holds_no_device_data_no_process_and_no_private_values(mon
 
 
 def test_workflow_texts_name_only_real_tools_and_real_commands():
-    allowed_words = {"apk", "device", "expected_debuggable", "expected_version_code", "package", "ok"}
+    def names(schema):  # nested ones too, such as the `expect` of a step
+        for name, prop in schema.get("properties", {}).items():
+            yield name
+            yield from names(prop)
+        yield from names(schema["items"]) if "items" in schema else ()
+
+    arguments = {name for schema in mcp_tools.TOOL_SCHEMAS for name in names(schema["inputSchema"])}
+    allowed_words = arguments | {"expected_debuggable", "expected_version_code", "ok", "suggestions", "observe_error",
+                                 "ui_no_match", "ui_ref_stale", "step_failed", "ui"}
     for topic in ("build-install-test", "ui-testing", "session"):
         text = resources.read_topic(topic)["text"]
         assert set(re.findall(r"`([a-z_]+)`", text)) - TOOL_NAMES <= allowed_words, topic

@@ -116,11 +116,45 @@ def _parse_bounds(bounds_str: str) -> tuple[int, int, int, int] | None:
     return x1, y1, x2, y2
 
 
-def parse_ui_summary(xml_text: str, max_nodes: int = 80) -> dict[str, list[dict[str, Any]]]:
+def _union(boxes: list[list[int]]) -> list[int] | None:
+    """The smallest box around all `boxes`, or None when there are none."""
+    if not boxes:
+        return None
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def _xml_geometry(root: ET.Element) -> dict[str, Any]:
+    """The active window's box and its scrollable areas, from a `uiautomator dump` tree."""
+    tops = [list(b) for b in (_parse_bounds(e.attrib.get("bounds", "")) for e in root.findall("node")) if b]
+    scrollables = []
+    for elem in root.iter("node"):
+        if elem.attrib.get("scrollable", "false").lower() != "true" or elem.attrib.get("visible-to-user", "true").lower() == "false":
+            continue
+        box = _parse_bounds(elem.attrib.get("bounds", ""))
+        if box is not None:
+            scrollables.append({"class": (elem.attrib.get("class") or "").strip(), "bounds": list(box)})
+    window = _union(tops)
+    return {"screen": window, "window": window, "scrollables": scrollables}
+
+
+def _helper_geometry(windows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The same from the helper's window list; the helper does not report which areas scroll.
+
+    An open keyboard is cut off the window: a swipe there would type instead of scroll.
+    """
+    boxes = [w["bounds"] for w in windows if w.get("bounds")]
+    active = next((w["bounds"] for w in windows if w.get("active") and w.get("bounds")), None)
+    keyboard = next((w["bounds"] for w in windows if w.get("type") == "input_method" and w.get("bounds")), None)
+    if active and keyboard and active[1] < keyboard[1] < active[3]:
+        active = [active[0], active[1], active[2], keyboard[1]]
+    return {"screen": _union(boxes), "window": active, "scrollables": []}
+
+
+def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = False) -> dict[str, Any]:
     """Parse uiautomator XML dump into compact interactive node objects.
 
     Drops invisible, zero-size, and non-interactive container nodes.
-    Never returns raw XML.
+    Never returns raw XML. With `geometry`, adds where the window and its scrollable areas are.
     """
     start_idx = xml_text.find("<hierarchy")
     end_idx = xml_text.rfind("</hierarchy>")
@@ -132,7 +166,7 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80) -> dict[str, list[dict[
         xml_slice = xml_text.strip()
 
     if not xml_slice:
-        return {"nodes": []}
+        return {"nodes": [], "geometry": _helper_geometry([])} if geometry else {"nodes": []}
 
     try:
         root = ET.fromstring(xml_slice)
@@ -186,7 +220,7 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80) -> dict[str, list[dict[
             }
         )
 
-    return {"nodes": nodes}
+    return {"nodes": nodes, "geometry": _xml_geometry(root)} if geometry else {"nodes": nodes}
 
 
 def capture_ui_summary(
@@ -198,6 +232,7 @@ def capture_ui_summary(
     allow_device_file: bool = True,
     backend: str | None = None,
     helper_timeout_ms: int | None = None,
+    geometry: bool = False,
 ) -> dict[str, Any]:
     """Read the current screen of device `serial` and return a compact JSON summary.
 
@@ -215,7 +250,8 @@ def capture_ui_summary(
     helper fails for any reason except `automation_busy` (uiautomator would be refused the same
     slot); `helper` never falls back. Read-only sessions (`allow_device_file=False`) always use
     `uiautomator dump`. `helper_timeout_ms` lowers the helper's own hard time limit (a caller
-    with a deadline passes what is left, so the helper never outlives the wait).
+    with a deadline passes what is left, so the helper never outlives the wait). `geometry` adds
+    `geometry` to the result: the `screen` and active `window` boxes and the `scrollables`.
     """
     if not serial:
         raise ValueError("Target device serial is required for ui_summary.")
@@ -238,9 +274,10 @@ def capture_ui_summary(
                 limit = ui_bridge.HELPER_TIMEOUT_MS
                 if helper_timeout_ms is not None:
                     limit = max(ui_bridge.MIN_HELPER_TIMEOUT_MS, min(limit, int(helper_timeout_ms)))
-                return ui_bridge.capture_with_helper(
+                read = ui_bridge.capture_with_helper(
                     adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit
                 )
+                return {**read, "geometry": _helper_geometry(read["windows"])} if geometry else read
             except UiDumpError as exc:
                 exc.source = "helper"
                 if choice == "helper" or exc.reason == "automation_busy":
@@ -248,7 +285,7 @@ def capture_ui_summary(
                 helper_reason = exc.reason
     try:
         result: dict[str, Any] = _capture_with_uiautomator(
-            adb_path, serial, max_nodes, runner, allow_device_file=allow_device_file
+            adb_path, serial, max_nodes, runner, allow_device_file=allow_device_file, geometry=geometry
         )
     except UiDumpError as exc:
         exc.source = "uiautomator"
@@ -268,6 +305,7 @@ def _capture_with_uiautomator(
     runner: Any,
     *,
     allow_device_file: bool,
+    geometry: bool = False,
 ) -> dict[str, Any]:
     """`uiautomator dump` to `/dev/tty`, then (if allowed) to a temporary `/sdcard` file."""
     try:
@@ -332,7 +370,7 @@ def _capture_with_uiautomator(
     if "<hierarchy" not in xml_out:
         raise UiDumpError("failed", "uiautomator dump returned no hierarchy XML.", exit_code=proc.returncode)
 
-    return parse_ui_summary(xml_out, max_nodes=max_nodes)
+    return parse_ui_summary(xml_out, max_nodes=max_nodes, geometry=geometry)
 
 
 _REASON_MESSAGES = {

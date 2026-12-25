@@ -402,6 +402,9 @@ def _bound_cases():
         base = {}
         for key in schema.get("required", []):
             prop = schema["properties"][key]
+            if key == "steps":  # bounds inside a step: tests/test_mcp_steps.py
+                base[key] = [{"tool": "log_mark"}]
+                continue
             base[key] = prop.get("enum", [None])[0] if "enum" in prop else (
                 "com.example.app" if key == "package" else "A" if prop["type"] == "string" else prop.get("minimum", 0)
             )
@@ -421,10 +424,10 @@ def _bound_cases():
 
 @pytest.mark.parametrize("name,base,key,valid,invalid", list(_bound_cases()))
 def test_all_advertised_bounds_enforced(name, base, key, valid, invalid, monkeypatch):
-    from adapt_adb.mcp import agent_tools, server, tools
+    from adapt_adb.mcp import agent_tools, server, steps, tools
 
     # Keep semantic/device validation out of this schema boundary test.
-    for module in (tools, agent_tools):
+    for module in (tools, agent_tools, steps):
         for attr in dir(module):
             if attr.startswith("tool_"):
                 monkeypatch.setattr(module, attr, lambda *a, **k: {"ok": True})

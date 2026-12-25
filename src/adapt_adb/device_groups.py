@@ -9,19 +9,31 @@ read-only `getprop ro.serialno` probe to learn it. Pure functions: no adb, no I/
 from __future__ import annotations
 
 import re
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 _SERIAL_RE = re.compile(r"[A-Za-z0-9._]{1,64}")
-_MDNS_RE = re.compile(r"adb-(?P<body>.+)-[A-Za-z0-9]+\._adb(?:-tls-connect)?\._tcp\.?")
+_MDNS_RE = re.compile(
+    r"adb-(?P<body>.+)-[A-Za-z0-9]+(?: \((?P<instance>[1-9][0-9]{0,5})\))?\._adb(?:-tls-connect)?\._tcp(?:\.local)?\.?"
+)
 
 
 def mdns_hardware_serial(transport: str) -> str | None:
-    """`adb-SERIAL-XXXXXX._adb-tls-connect._tcp` (or `._adb._tcp`) -> `SERIAL`; else None."""
+    """`adb-SERIAL-XXXXXX[ (N)]._adb-tls-connect._tcp` (or `._adb._tcp`) -> `SERIAL`; else None."""
     match = _MDNS_RE.fullmatch(transport or "")
     if match is None:
         return None
     serial = match.group("body")
     return serial if _SERIAL_RE.fullmatch(serial) else None
+
+
+def mdns_instance_generation(transport: str) -> int:
+    """The `(N)` conflict number of an adb mDNS name (1 when unsuffixed, 0 when not mDNS)."""
+    match = _MDNS_RE.fullmatch(transport or "")
+    if match is None or not _SERIAL_RE.fullmatch(match.group("body")):
+        return 0
+    instance = match.group("instance")
+    return int(instance) if instance is not None else 1
 
 
 def _is_mdns(name: str) -> bool:
@@ -59,6 +71,15 @@ def _rank(item: Mapping[str, Any]) -> int:
     return 1 if _is_mdns(str(item.get("device", ""))) else 2
 
 
+def _preference_key(item: Mapping[str, Any], index: int) -> tuple[int, int, int, str, int]:
+    rank = _rank(item)
+    name = str(item.get("device", ""))
+    if rank == 1:
+        tls_rank = 0 if "._adb-tls-connect." in name else 1
+        return (rank, -mdns_instance_generation(name), tls_rank, name, index)
+    return (rank, 0, 0, "", index)
+
+
 def annotate_device_groups(
     devices: Sequence[Mapping[str, Any]], probed: Mapping[str, str | None]
 ) -> list[dict[str, Any]]:
@@ -94,7 +115,7 @@ def annotate_device_groups(
         if len(members) <= 1:
             continue
         ready = [m for m in members if m.get("state") == "device"] or members
-        best = min(ready, key=lambda m: (_rank(m), members.index(m)))
+        best = min(ready, key=lambda m: _preference_key(m, members.index(m)))
         best["preferred"] = True
     return result
 

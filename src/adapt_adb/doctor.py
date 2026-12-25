@@ -63,6 +63,7 @@ from adapt_adb.adb_proto import read_mdns_services, read_server_status
 from adapt_adb.failure_guide import doctor_remediation_text
 from adapt_adb.failure_report import tagged
 from adapt_adb.hints import find_udev_rules_file
+from adapt_adb.win_listener import listener_pids, process_owner
 
 _PROC_ROOT = Path("/proc")
 _TMP_5037_PATH = Path("/tmp/5037")
@@ -572,7 +573,7 @@ def preflight_adb_server(
         raise tagged(UnsafeAdbServerError(
             "Listening ADB server ownership/version is unverified or unsafe."
         ), "adb.server.foreign_owner" if foreign else "adb.server.unverified")
-    client_raw = _query_adb_version_raw(adb_path, None)
+    client_raw = _adb_version_raw_once(adb_path)
     server_tuple = parse_platform_tools_version(observed.server_version_raw).get("version_tuple")
     client_tuple = parse_platform_tools_version(client_raw).get("version_tuple")
     if server_tuple is None or client_tuple is None or server_tuple != client_tuple:
@@ -716,6 +717,30 @@ def _query_adb_version_raw(adb_bin: Path, env: DoctorEnv | None = None) -> str |
         return combined or None
     except (subprocess.SubprocessError, OSError):
         return None
+
+
+# `adb version` answers, reused while the file is unchanged. The preflight runs before every adb
+# command and only ever asks the binary ADAPT selected; replacing that file changes its key.
+_ADB_VERSION_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _adb_version_raw_once(adb_bin: Path, env: DoctorEnv | None = None) -> str | None:
+    """`_query_adb_version_raw`, asked once per unchanged adb file in this process."""
+    if env is not None:
+        return _query_adb_version_raw(adb_bin, env)
+    try:
+        stat = adb_bin.stat()
+    except OSError:
+        return _query_adb_version_raw(adb_bin, None)
+    key = (str(adb_bin), stat.st_size, stat.st_mtime_ns)
+    cached = _ADB_VERSION_CACHE.get(key)
+    if cached is not None:
+        return cached
+    raw = _query_adb_version_raw(adb_bin, None)
+    if raw and parse_platform_tools_version(raw).get("version_tuple") is not None:
+        _ADB_VERSION_CACHE.clear()  # one selected adb at a time
+        _ADB_VERSION_CACHE[key] = raw
+    return raw
 
 
 def _read_source_properties(adb_bin: Path, env: DoctorEnv | None = None) -> str | None:
@@ -923,15 +948,23 @@ def _apply_windows_owner(
 # A full CIM answer (executable path and owner) for the PID listening on 5037, reused briefly.
 # PowerShell's cold start can exceed the query timeout when the host is busy; the tasklist
 # fallback has no executable path, so the server version could not be verified and every adb
-# call was refused as `adb.server.unverified`. netstat still runs on every preflight, so a
+# call was refused as `adb.server.unverified`. The listener is still read on every preflight, so a
 # cached answer is only used while the same PID is the listener.
 _WINDOWS_PID_INFO_TTL_S = 60.0
 _WINDOWS_PID_INFO_CACHE: dict[tuple[int, str], tuple[float, tuple[Path | None, str, str, Any, bool]]] = {}
 
 
 def _probe_windows_pid_info(pid: int, cur_user: str) -> tuple[Path | None, str, str, Any, bool]:
-    """`_query_windows_pid_info`, reusing a complete answer for the same PID for up to 60 s."""
+    """Executable and owner of a PID: from Windows directly, otherwise `_query_windows_pid_info`.
+
+    The direct answer is read fresh every time. A complete answer from the slower query is reused
+    for the same PID for up to 60 s.
+    """
     import time as _time
+
+    direct = process_owner(pid)
+    if direct is not None:
+        return direct[0], direct[1], direct[2], 0, True
 
     key = (pid, cur_user)
     now = _time.monotonic()
@@ -1311,7 +1344,50 @@ def _trusted_server_version(server_exe: Path, trusted_adb: Path | None, env: Doc
             return None
     except OSError:
         return None
-    return _query_adb_version_raw(trusted_adb, env)
+    return _adb_version_raw_once(trusted_adb, env)
+
+
+def _read_netstat_listener(state: Server5037State) -> None:
+    """Fill `listening`, `pid` and `probe_error` from `netstat -ano`."""
+    try:
+        proc = subprocess.run(
+            ["netstat", "-ano"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            timeout=4,
+        )
+        if proc.returncode != 0:
+            state.probe_error = "Local TCP listener inspection failed."
+            return
+        for line in proc.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].upper() == "TCP" and parts[1].endswith(":5037"):
+                if len(parts) != 5:
+                    state.probe_error = "Cannot classify local TCP 5037 row."
+                    continue
+                remote = parts[2]
+                if remote.rpartition(":")[2].isdigit() and not remote.endswith(":0"):
+                    # Connected or closing socket, not a listener. Windows reports
+                    # sockets in TIME_WAIT with PID 0, so the PID is not judged here.
+                    continue
+                if remote not in {"0.0.0.0:0", "[::]:0", "*:*"}:
+                    state.probe_error = "Cannot classify local TCP 5037 row."
+                    continue
+                try:
+                    pid = int(parts[-1])
+                    if pid <= 0:
+                        raise ValueError("Invalid PID")
+                except ValueError:
+                    state.probe_error = "Cannot classify local TCP 5037 row."
+                    continue
+                if state.pid is not None and state.pid != pid:
+                    state.probe_error = "Multiple local TCP 5037 listener owners."
+                state.listening = True
+                state.pid = pid
+    except (subprocess.SubprocessError, OSError):
+        state.probe_error = "Local TCP listener inspection failed."
 
 
 def _probe_server_5037(host_os: str, home: Path, env: DoctorEnv | None = None, *, trusted_adb: Path | None = None) -> Server5037State:
@@ -1469,46 +1545,17 @@ def _probe_server_5037(host_os: str, home: Path, env: DoctorEnv | None = None, *
                 ):
                     state.server_version_raw = _trusted_server_version(state.server_exe, trusted_adb, env)
     else:
-        # Windows: read-only check of TCP 5037 listener via netstat -ano
-        try:
-            proc = subprocess.run(
-                ["netstat", "-ano"],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                check=False,
-                timeout=4,
-            )
-            if proc.returncode != 0:
-                state.probe_error = "Local TCP listener inspection failed."
-                return state
-            for line in proc.stdout.splitlines():
-                parts = line.split()
-                if len(parts) >= 2 and parts[0].upper() == "TCP" and parts[1].endswith(":5037"):
-                    if len(parts) != 5:
-                        state.probe_error = "Cannot classify local TCP 5037 row."
-                        continue
-                    remote = parts[2]
-                    if remote.rpartition(":")[2].isdigit() and not remote.endswith(":0"):
-                        # Connected or closing socket, not a listener. Windows reports
-                        # sockets in TIME_WAIT with PID 0, so the PID is not judged here.
-                        continue
-                    if remote not in {"0.0.0.0:0", "[::]:0", "*:*"}:
-                        state.probe_error = "Cannot classify local TCP 5037 row."
-                        continue
-                    try:
-                        pid = int(parts[-1])
-                        if pid <= 0:
-                            raise ValueError("Invalid PID")
-                    except ValueError:
-                        state.probe_error = "Cannot classify local TCP 5037 row."
-                        continue
-                    if state.pid is not None and state.pid != pid:
-                        state.probe_error = "Multiple local TCP 5037 listener owners."
-                    state.listening = True
-                    state.pid = pid
-        except (subprocess.SubprocessError, OSError):
-            state.probe_error = "Local TCP listener inspection failed."
+        # Windows: read-only check of the TCP 5037 listener, with netstat as the fallback.
+        pids = listener_pids(5037)
+        if pids is None:
+            _read_netstat_listener(state)
+        else:
+            state.listening = bool(pids)
+            state.pid = next((pid for pid in pids if pid > 0), None)
+            if any(pid <= 0 for pid in pids):
+                state.probe_error = "Cannot classify local TCP 5037 row."
+            elif len(pids) > 1:
+                state.probe_error = "Multiple local TCP 5037 listener owners."
 
         if state.listening and state.pid is not None:
             cur_user = (env.windows_current_account if env is not None else _current_windows_account()) or ""
@@ -2337,7 +2384,11 @@ def run_doctor_checks(
                     "id": "windows_pnp",
                     "status": "warn",
                     "exit_code": EXIT_OK,
-                    "summary": "Unable to probe Windows PnP devices (Get-PnpDevice and pnputil unavailable or failed).",
+                    "summary": (
+                        "The Windows USB device check timed out; your computer may be busy. Run 'adapt doctor' again."
+                        if "timed out" in (pnp_probe_reason or "")
+                        else "Unable to probe Windows PnP devices (Get-PnpDevice and pnputil unavailable or failed)."
+                    ),
                     "details": {
                         "reason": pnp_probe_reason or "Windows PnP probe unavailable",
                         "probe_available": False,

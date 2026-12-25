@@ -1,0 +1,25 @@
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 2026-12-25 00:25:55.298
+  package: com.android.settings
+    Historical Process Exit for uid=1000
+        ApplicationExitInfo #0:
+          timestamp=2026-12-24 23:17:38.353 pid=2764 realUid=1000 packageUid=1000 definingUid=1000 user=0
+          process=com.android.settings reason=10 (USER REQUESTED) subreason=22 (REMOVE TASK) status=0
+          importance=400 pss=92MB rss=201MB description=remove task state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2026-11-02 14:20:11.102 pid=4120 realUid=1000 packageUid=1000 definingUid=1000 user=0
+          process=com.android.settings reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          importance=400 pss=93MB rss=155MB description=null state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2026-10-07 05:59:08.715 pid=2665 realUid=1000 packageUid=1000 definingUid=1000 user=0
+          process=com.android.settings reason=9 (EXCESSIVE RESOURCE USAGE) subreason=7 (EXCESSIVE CPU USAGE) status=0
+          importance=400 pss=68MB rss=179MB description=excessive cpu 12230 during 300124 dur=7811275 limit=2 state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2026-09-12 00:47:38.879 pid=2730 realUid=1000 packageUid=1000 definingUid=1000 user=0
+          process=com.android.settings reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9
+          importance=100 pss=0.00 rss=0.00 description=null state=empty trace=null
+    Historical Process Exit for uid=1001000
+        ApplicationExitInfo #0:
+          timestamp=2026-02-20 06:12:23.396 pid=10149 realUid=1001000 packageUid=1001000 definingUid=1001000 user=10
+          process=com.android.settings reason=13 (OTHER KILLS BY SYSTEM) subreason=6 (MEMORY PRESSURE) status=0
+          importance=400 pss=56MB rss=148MB description=screen-on memory reclaim state=empty trace=null

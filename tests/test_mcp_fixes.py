@@ -212,8 +212,10 @@ def _tool(policy: AccessPolicy, name: str) -> Any:
 
 @pytest.mark.parametrize("name", sorted(MUTATING_ARGS))
 def test_advertised_schemas_show_the_explicit_device_requirement(name):
+    # install_apk takes `device` or `devices`, so its schema can require neither; the call still does.
+    listed = name != "install_apk"
     unrestricted = _tool(AccessPolicy(), name)
-    assert "device" in unrestricted["inputSchema"]["required"]
+    assert ("device" in unrestricted["inputSchema"]["required"]) is listed
     assert "device" in unrestricted["inputSchema"]["properties"]
     assert "explicit" in unrestricted["description"]
     assert "explicit" in unrestricted["inputSchema"]["properties"]["device"]["description"] or "Required" in unrestricted["inputSchema"]["properties"]["device"]["description"]
@@ -221,7 +223,7 @@ def test_advertised_schemas_show_the_explicit_device_requirement(name):
         assert required in unrestricted["inputSchema"]["required"]
 
     multi = _tool(AccessPolicy(allowed_devices=("A", "B")), name)
-    assert "device" in multi["inputSchema"]["required"]
+    assert ("device" in multi["inputSchema"]["required"]) is listed
     assert multi["inputSchema"]["properties"]["device"]["enum"] == ["A", "B"]
 
     single = _tool(AccessPolicy(allowed_devices=("A",)), name)

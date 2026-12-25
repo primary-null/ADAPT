@@ -32,7 +32,7 @@ APK installation, and bounded log capture. Added tools are:
   workflows, guides, the error reference, one failure guide), the same text as
   the `adapt://` resources. Offline; no device.
 
-The current server exposes 38 tools: 24 observation tools and 14 tools that act
+The current server exposes 39 tools: 24 observation tools and 15 tools that act
 on the phone (input, installation, app launch and stop, test runs, Developer
 Options profiles, permissions). The complete list and access configuration are in
 [MCP access](mcp-access.md). Use protocol tool discovery for the authoritative installed list. Later
@@ -46,7 +46,7 @@ Users install the published wheel with pipx, adding the `mcp` extra. This is
 the form from the root [README](../README.md#download-and-install):
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.3.2/adapt_adb-0.3.2-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.0/adapt_adb-0.4.0-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```
@@ -278,7 +278,7 @@ What to try, in order:
 
 1. Registration: the client starts ADAPT and shows it as connected, with no error in its MCP log.
 2. Tool list: the client lists ADAPT's tools. A read-only session with one `--device` offers 23
-   tools; a read-only session without `--device` offers 24; `--allow-actions` offers all 38.
+   tools; a read-only session without `--device` offers 24; `--allow-actions` offers all 39.
 3. `list_devices`: the result names the test phone's transport.
 4. `screenshot` with `device` set to `SERIAL`: the client shows the image, not only the JSON
    text that follows it.

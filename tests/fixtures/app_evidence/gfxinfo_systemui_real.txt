@@ -1,0 +1,30 @@
+Applications Graphics Acceleration Info:
+Uptime: 164330114 Realtime: 210400974
+
+** Graphics info for pid 2225 [com.android.systemui] **
+
+Stats since: 140945258139905ns
+Total frames rendered: 724441
+Janky frames: 4857 (0.67%)
+Janky frames (legacy): 5147 (0.71%)
+50th percentile: 5ms
+90th percentile: 5ms
+95th percentile: 6ms
+99th percentile: 13ms
+Number Missed Vsync: 4588
+Number High input latency: 939406
+Number Slow UI thread: 2887
+Number Slow bitmap uploads: 12
+Number Slow issue draw commands: 156
+Number Frame deadline missed: 4857
+Number Frame deadline missed (legacy): 243
+50th gpu percentile: 3ms
+90th gpu percentile: 3ms
+95th gpu percentile: 3ms
+99th gpu percentile: 7ms
+
+Pipeline=Skia (Vulkan)
+
+Total ViewRootImpl   : 8
+Total attached Views : 959
+Total RenderNode     : 1253.23 kB (used) / 1455.20 kB (capacity)

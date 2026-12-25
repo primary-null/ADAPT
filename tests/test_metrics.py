@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -155,6 +156,44 @@ def test_note_device_facts_rejects_bad_values_and_failed_device_info_is_ignored(
     assert metrics.device_facts_for("U") == {"device_model": None, "android_sdk": None}
 
 
+def test_the_model_adb_lists_and_the_facts_the_phone_reports_are_combined(state):
+    metrics.note_device_facts("SM_S938U", None, device="S")  # as adb lists it
+    assert metrics.device_facts_for("S") == {"device_model": "SM-S938U", "android_sdk": None}
+    metrics.note_device_facts("SM-S938U", 36, device="S")
+    metrics.note_device_facts("SM_S938U", None, device="S")  # a later listing keeps the API level
+    assert metrics.device_facts_for("S") == {"device_model": "SM-S938U", "android_sdk": 36}
+    metrics.note_device_facts("moto g(60)", 31, device="M")
+    metrics.note_device_facts("moto_g_60_", None, device="M")
+    assert metrics.device_facts_for("M") == {"device_model": "moto g(60)", "android_sdk": 31}
+    metrics.note_device_facts("Pixel_8_Pro", None, device="S")  # another phone under the same name
+    assert metrics.device_facts_for("S") == {"device_model": "Pixel 8 Pro", "android_sdk": None}
+
+
+def test_list_devices_and_app_state_results_fill_the_facts(state):
+    metrics.record_tool_call("list_devices", {"devices": [{"device": "A", "model": "Pixel_8_Pro"}, {"device": "B", "model": None}]}, 0.1)
+    metrics.record_tool_call("app_state", {"device": "A", "api_level": 36}, 0.1)
+    metrics.record_tool_call("tap", {"ok": True}, 0.1, device="A")
+    metrics.record_tool_call("tap", {"ok": True}, 0.1, device="B")
+    assert [(l["device_model"], l["android_sdk"]) for l in _lines(state)[2:]] == [("Pixel 8 Pro", 36), (None, None)]
+
+
+def test_a_call_on_several_phones_names_only_what_they_share(state):
+    metrics.note_device_facts("Pixel 8 Pro", 36, device="A")
+    metrics.note_device_facts("SM-F926B", 36, device="B")
+    assert metrics.device_facts_for(["A", "B"]) == {"device_model": None, "android_sdk": 36}
+    assert metrics.device_facts_for(["A"]) == {"device_model": "Pixel 8 Pro", "android_sdk": 36}
+
+
+def test_wrong_argument_names_are_written_only_as_the_schema_spells_them(state):
+    wrong = {"error": "invalid_params", "invalid_arguments": ["x", "hunter2", "/home/alice", 5, "x", "observe"]}
+    metrics.record_tool_call("tap", wrong, 0.1)
+    metrics.record_tool_call("list_devices", {**wrong, "invalid_arguments": ["x"]}, 0.1)  # not an argument of this tool
+    metrics.record_tool_call("tap", {**wrong, "error": "adb_error"}, 0.1)  # only for invalid_params
+    metrics.record_tool_call("tap", {**wrong, "invalid_arguments": "x"}, 0.1)
+    metrics.record_tool_call("tap", {"ok": True}, 0.1)
+    assert [l["invalid_args"] for l in _lines(state)] == [["x", "unknown", "observe"], ["unknown"], None, None, None]
+
+
 def test_rotation_at_the_size_cap_keeps_two_files(state, monkeypatch):
     monkeypatch.setattr(metrics, "MAX_BYTES", 2000)
     for _ in range(40):
@@ -290,3 +329,35 @@ def test_the_mcp_server_records_each_call(state):
     first, second = _lines(state)
     assert (first["tool"], first["ok"]) == ("android_versions", True)
     assert (second["tool"], second["ok"], second["error"]) == ("tap", False, "access_denied")
+
+
+def test_every_call_that_resolved_a_phone_is_logged_with_its_model(state, monkeypatch):
+    """The model comes from the listing the call reads anyway: no device command is added for it."""
+    pytest.importorskip("mcp")
+    from adapt_adb.mcp import server, tools
+
+    listing = ("List of devices attached\nSERIAL_A\tdevice product:a model:SM_S938U device:a transport_id:1\n"
+               "SERIAL_B\tdevice product:b model:Pixel_8_Pro device:b transport_id:2\n")
+    commands: list[str] = []
+
+    def run(argv, **kwargs):
+        if "devices" in argv:
+            return subprocess.CompletedProcess(argv, 0, listing, "")
+        commands.append(" ".join(argv[3:]))
+        return subprocess.CompletedProcess(argv, 1 if "KEYCODE_BACK" in argv else 0, "", "")
+
+    monkeypatch.setattr("adapt_adb.doctor.preflight_adb_server", lambda *a, **k: None)
+    monkeypatch.setattr(tools, "resolve_adb", lambda: "/mock/adb")
+    monkeypatch.setattr(subprocess, "run", run)
+    phone = {"device": "SERIAL_A"}
+    server._dispatch_and_record("tap", {**phone, "x": 1, "y": 1})
+    server._dispatch_and_record("key", {**phone, "key": "BACK"})  # a failed call too
+    server._dispatch_and_record("app_stop", {"device": "SERIAL_B", "package": "com.example.app"})
+    server._dispatch_and_record("install_apk", {"devices": ["SERIAL_A", "SERIAL_B"], "apk": "app.apk"})
+    server._dispatch_and_record("tap", {**phone, "x": "typed secret", "y": 1})
+    lines = _lines(state)
+    assert [l["device_model"] for l in lines] == ["SM-S938U", "SM-S938U", "Pixel 8 Pro", None, "SM-S938U"]
+    assert lines[1]["error"] == "adb_error" and lines[4]["invalid_args"] == ["x"]
+    assert commands[:2] == ["shell input tap 1 1", "shell input keyevent KEYCODE_BACK"]
+    raw = (state / metrics.CALLS_FILE).read_text(encoding="utf-8")
+    assert "SERIAL_" not in raw and "typed secret" not in raw and "com.example" not in raw

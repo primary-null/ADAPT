@@ -1,0 +1,31 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 164290614 Realtime: 210361474
+
+** MEMINFO in pid 14397 [com.android.settings] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap     8544     8540        0        4     9852    16196     7281     4953
+  Dalvik Heap     1232     1204        4        8     2444     9850     1658     8192
+ Dalvik Other     1604     1588        0        0     1788
+        Stack      428      428        0        0      432
+      Unknown     2289     2284        4        3     2920
+        TOTAL    18807    15652     1292       42   123284    26046     8939    13145
+
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:     2660                          31236
+         Native Heap:     8540                           9852
+                Code:     1436                          73980
+               Stack:      428                            432
+            Graphics:        0                              0
+       Private Other:     3880
+              System:     1863
+             Unknown:                                    7784
+
+           TOTAL PSS:    18807            TOTAL RSS:   123284       TOTAL SWAP PSS:       42
+
+ Objects
+               Views:        0         ViewRootImpl:        0
+         AppContexts:        3           Activities:        0

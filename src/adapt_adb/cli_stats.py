@@ -19,11 +19,13 @@ from adapt_adb import metrics
 
 STATS_SCHEMA = "adapt.stats/1"
 TOP_FAILURES = 10
+TOP_INVALID_ARGUMENTS = 10
 WIDTH = 100
 
 STATS_HELP = (
     "Summarise this computer's MCP tool-call log: calls, failure rate and p50/p95 time per tool, "
-    "and the top failure ids. Local only; ADAPT_METRICS=0 turns recording off."
+    "the top failure ids and the arguments that were most often wrong. Local only; ADAPT_METRICS=0 "
+    "turns recording off."
 )
 
 stats_app = typer.Typer(help=STATS_HELP, add_completion=False, subcommand_metavar="")
@@ -68,6 +70,7 @@ def summarize(
     failures: Counter[tuple[str | None, str | None]] = Counter()
     failure_tools: dict[tuple[str | None, str | None], Counter[str]] = defaultdict(Counter)
     phones: dict[tuple[Any, Any], dict[str, int]] = defaultdict(lambda: {"calls": 0, "failures": 0})
+    wrong_arguments: Counter[tuple[str, str]] = Counter()
     sessions: set[str] = set()
     for _, record in selected:
         name = str(record.get("tool"))
@@ -83,6 +86,8 @@ def summarize(
             key = (record.get("failure_id"), record.get("error"))
             failures[key] += 1
             failure_tools[key][name] += 1
+            wrong = record.get("invalid_args")
+            wrong_arguments.update((name, arg) for arg in (wrong if isinstance(wrong, list) else []) if isinstance(arg, str))
         if isinstance(record.get("session"), str):
             sessions.add(record["session"])
 
@@ -125,6 +130,10 @@ def summarize(
                 "tools": [{"tool": t, "count": c} for t, c in sorted(failure_tools[(fid, err)].items(), key=lambda kv: (-kv[1], kv[0]))],
             }
             for (fid, err), count in top
+        ],
+        "invalid_arguments": [
+            {"tool": name, "argument": argument, "count": count}
+            for (name, argument), count in sorted(wrong_arguments.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_INVALID_ARGUMENTS]
         ],
         "phones": sorted(
             ({"device_model": model, "android_sdk": sdk, **counts} for (model, sdk), counts in phones.items()),
@@ -179,6 +188,11 @@ def render_text(summary: dict[str, Any], log_hint: str | None = None) -> str:
             label = item["failure_id"] or (f"error {item['error']}" if item["error"] else "(no id)")
             tools = ", ".join(f"{t['tool']} ({t['count']})" for t in item["tools"])
             lines.append(_cut(f"{_cut(label, 48):<48} {item['count']:>6}  {tools}", WIDTH))
+
+    if summary["invalid_arguments"]:
+        lines += ["", f"{'WRONG ARGUMENT':<48} {'COUNT':>6}  TOOL"]
+        for item in summary["invalid_arguments"]:
+            lines.append(_cut(f"{_cut(item['argument'], 48):<48} {item['count']:>6}  {item['tool']}", WIDTH))
 
     if summary["phones"]:
         lines += ["", f"{'PHONE MODEL':<32} {'API':>5} {'CALLS':>8} {'FAILED':>8}"]

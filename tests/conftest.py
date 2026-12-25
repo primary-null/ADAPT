@@ -41,3 +41,15 @@ def _device_leases_in_a_temporary_folder(tmp_path_factory, monkeypatch):
 
     folder = tmp_path_factory.mktemp("leases")
     monkeypatch.setattr(leases, "default_lease_dir", lambda: folder)
+
+
+@pytest.fixture(autouse=True)
+def _no_direct_windows_listener_answers(monkeypatch):
+    """Tests describe the adb server through faked `netstat` and process queries. The direct
+    Windows calls would describe the computer running the tests instead, so they give no answer
+    here; tests/test_win_listener.py covers them on their own."""
+    import adapt_adb.doctor as doctor_mod
+
+    monkeypatch.setattr(doctor_mod, "listener_pids", lambda port: None)
+    monkeypatch.setattr(doctor_mod, "process_owner", lambda pid: None)
+    monkeypatch.setattr(doctor_mod, "_ADB_VERSION_CACHE", {})

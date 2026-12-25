@@ -15,13 +15,15 @@ from functools import partial
 from typing import Any
 
 from adapt_adb import __version__ as ADAPT_VERSION
-from adapt_adb import agent_guide, failure_report, metrics
+from adapt_adb import agent_guide, failure_report, flow, metrics
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.mcp import agent_tools
 from adapt_adb.mcp import api_version
 from adapt_adb.mcp import leases as mcp_leases
+from adapt_adb.mcp import observe as mcp_observe
 from adapt_adb.mcp import resources as mcp_resources
+from adapt_adb.mcp import steps as mcp_steps
 from adapt_adb.mcp import tools as mcp_tools
 from adapt_adb.mcp.access import (
     AccessPolicy,
@@ -63,50 +65,52 @@ def _matches_json_type(value: Any, expected: str) -> bool:
     return False
 
 
-def _arguments_match_schema(name: str, arguments: Any) -> bool:
-    """Validate the simple JSON-schema subset used by ADAPT tools."""
+def _value_matches(value: Any, prop: dict[str, Any]) -> bool:
+    """Whether one argument value (or list item) satisfies its schema."""
+    expected = prop.get("type")
+    if expected and not _matches_json_type(value, expected):
+        return False
+    if "enum" in prop and value not in prop["enum"]:
+        return False
+    if isinstance(value, list):
+        items = prop.get("items", {})
+        if not prop.get("minItems", 0) <= len(value) <= prop.get("maxItems", 16):
+            return False
+        # A list of names must not repeat one; a list of objects (steps) may repeat a step.
+        if items.get("type") != "object" and len(set(map(repr, value))) != len(value):
+            return False
+        return all(_value_matches(item, items) for item in value)
+    if isinstance(value, str):
+        if not prop.get("minLength", 0) <= len(value) <= prop.get("maxLength", mcp_tools.DEFAULT_MAX_STRING_LENGTH):
+            return False
+        if "pattern" in prop and re.search(prop["pattern"], value) is None:
+            return False
+    if "minimum" in prop and value < prop["minimum"]:
+        return False
+    return not ("maximum" in prop and value > prop["maximum"])
+
+
+def _invalid_arguments(name: str, arguments: Any) -> list[str]:
+    """Names of the arguments that break the tool's schema: missing, wrong, or `unknown` for a name
+    the tool does not have (such a name is the caller's own text, so it is not repeated)."""
     schema = _TOOL_SCHEMAS.get(name)
     if schema is None:
-        return True
+        return []
     if not isinstance(arguments, dict):
-        return False
+        return ["unknown"]
     properties = schema.get("properties", {})
-    if schema.get("additionalProperties") is False and any(k not in properties for k in arguments):
-        return False
-    if any(key not in arguments for key in schema.get("required", [])):
-        return False
-    for key, value in arguments.items():
-        prop = properties.get(key)
-        if prop is None:
-            continue
-        expected = prop.get("type")
-        if expected and not _matches_json_type(value, expected):
-            return False
-        if "enum" in prop and value not in prop["enum"]:
-            return False
-        if isinstance(value, list):
-            items = prop.get("items", {})
-            if len(value) > prop.get("maxItems", 16) or len(set(map(repr, value))) != len(value):
-                return False
-            for item in value:
-                if items.get("type") and not _matches_json_type(item, items["type"]):
-                    return False
-                if "enum" in items and item not in items["enum"]:
-                    return False
-        if isinstance(value, str):
-            if len(value) < prop.get("minLength", 0):
-                return False
-            if len(value) > prop.get("maxLength", mcp_tools.DEFAULT_MAX_STRING_LENGTH):
-                return False
-            if "pattern" in prop and re.search(prop["pattern"], value) is None:
-                return False
-        if "minimum" in prop and value < prop["minimum"]:
-            return False
-        if "maximum" in prop and value > prop["maximum"]:
-            return False
-    if name == "type" and any(ord(ch) < 32 or ord(ch) == 127 for ch in arguments.get("text", "")):
-        return False
-    return True
+    wrong = [key for key in schema.get("required", []) if key not in arguments]
+    wrong += [key for key, value in arguments.items() if key in properties and not _value_matches(value, properties[key])]
+    if name == "type" and "text" not in wrong and any(ord(ch) < 32 or ord(ch) == 127 for ch in arguments.get("text", "")):
+        wrong.append("text")
+    if schema.get("additionalProperties") is False and any(key not in properties for key in arguments):
+        wrong.append("unknown")
+    return wrong
+
+
+def _arguments_match_schema(name: str, arguments: Any) -> bool:
+    """Validate the simple JSON-schema subset used by ADAPT tools."""
+    return not _invalid_arguments(name, arguments)
 
 
 def _with_failure(
@@ -150,8 +154,8 @@ def _json_result(types: Any, payload: dict[str, Any], *, is_error: bool) -> Any:
     return _tool_result(types, [types.TextContent(type="text", text=json.dumps(payload))], is_error=is_error)
 
 
-def _error_result(types: Any, error: str, message: str, failure: dict[str, Any] | None = None) -> Any:
-    payload = {"error": error, "message": message, "devices": []}
+def _error_result(types: Any, error: str, message: str, failure: dict[str, Any] | None = None, **extra: Any) -> Any:
+    payload = {"error": error, "message": message, **extra, "devices": []}
     if failure is not None:
         payload["failure"] = failure
     return _json_result(types, payload, is_error=True)
@@ -208,10 +212,13 @@ def get_mcp_tools(policy: AccessPolicy | None = None) -> list[Any]:
         restricted = policy.allowed_devices is not None and schema["name"] in DEVICE_TOOLS
         if (restricted or schema["name"] in MUTATING_TOOLS) and implicit is None:
             inputs.setdefault("required", [])
-            if "device" not in inputs["required"]:
+            # A tool that takes `device` or `devices` cannot list either as required.
+            if "device" not in inputs["required"] and "devices" not in inputs["properties"]:
                 inputs["required"].append("device")
         if restricted:
             inputs["properties"]["device"]["enum"] = list(policy.allowed_devices)
+            if "devices" in inputs["properties"]:
+                inputs["properties"]["devices"]["items"]["enum"] = list(policy.allowed_devices)
         if implicit is not None:
             description += (
                 " This session was started with a single --device, so `device` may be omitted "
@@ -249,11 +256,20 @@ def device_busy_payload(device: str, holder: mcp_leases.Holder) -> dict[str, Any
 
 def call_seconds(name: str, args: dict[str, Any]) -> float:
     """How long an acting call may run, so its lease does not lapse while it is still running."""
+    if args.get("observe", "none") != "none":
+        return 60 + call_seconds(name, {**args, "observe": "none"})
     if name == "install_apk":
-        return 180
+        # Every phone is leased before the first install, so each lease covers all of them.
+        return 60 + mcp_tools.INSTALL_TIMEOUT_SECONDS * len(args.get("devices") or [None])
     if name == "type":
         text = args.get("text") if isinstance(args.get("text"), str) else ""
         return 30 + len(text) * int(args.get("char_delay_ms", 0) or 0) / 1000
+    if name == "ui_tap_text" and args.get("scroll_to"):
+        return mcp_leases.DEFAULT_CALL_SECONDS + 2 * agent_tools.SCROLL_LIMIT_SECONDS
+    if name == "run_steps":
+        # The time limit ends the run between two steps, so the last one may still take its own time.
+        return args.get("timeout_s", mcp_tools.DEFAULT_RUN_STEPS_SECONDS) + max(
+            call_seconds(step["tool"], step["args"]) for step in args["steps"])
     if name == "test_run":
         return 30 + int(args.get("timeout_s", agent_tools.MAX_TEST_WAIT_SECONDS))
     if name in {"dev_options_apply", "dev_options_restore"}:
@@ -273,40 +289,51 @@ def dispatch_tool_call(
     policy: AccessPolicy | None = None,
     leases: mcp_leases.LeaseManager | None = None,
     cancel: threading.Event | None = None,
+    notes: mcp_tools.CallNotes | None = None,
 ) -> Any:
     """Execute a named ADAPT MCP tool and return `mcp.types.CallToolResult`.
 
     With `leases`, a tool that acts on a phone first takes that phone's lease (`device_busy` when
-    another session holds it). With `cancel`, long tools stop early once the event is set.
+    another session holds it). With `cancel`, long tools stop early once the event is set. `notes`
+    receives which phones the call resolved.
     """
     _, types, _ = _require_mcp_sdk()
     policy = policy or AccessPolicy()
-    def refused(error: str, message: str) -> Any:
+    def refused(error: str, message: str, **extra: Any) -> Any:
         failure = _with_failure({"error": error}, policy, name=name)["failure"]
-        return _error_result(types, error, message, failure)
+        return _error_result(types, error, message, failure, **extra)
 
     if name not in _TOOL_SCHEMAS:
         return refused("unknown_tool", "Unknown ADAPT tool.")
     raw_args: Any = {} if arguments is None else arguments
-    if not _arguments_match_schema(name, raw_args):
-        return refused("invalid_params", "Arguments do not match tool schema.")
+    wrong = _invalid_arguments(name, raw_args)
+    if wrong:
+        return refused("invalid_params", "Arguments do not match tool schema.", invalid_arguments=wrong)
     args = dict(raw_args)
     default_device = policy.default_device(name)
-    if default_device is not None and "device" not in args:
+    if default_device is not None and "device" not in args and "devices" not in args:
         # The operator named exactly one target with --device: that is an explicit choice.
         args["device"] = default_device
     if not policy.permits(name, args):
         return refused("access_denied", "This tool or target is not allowed in this MCP session.")
+    if name == "run_steps":
+        try:
+            args["steps"] = mcp_steps.check_steps(args)
+        except flow.FlowValidationError as exc:
+            return refused("invalid_params", exc.message + " No step ran.", invalid_arguments=["steps"])
 
-    claimed: list[str] = []
+    claimed: dict[str, bool] = {}
     gate_token = None
     if leases is not None and name in LEASED_TOOLS:
         gate_token = mcp_tools.set_lease_gate(partial(_lease_gate, leases, call_seconds(name, args), claimed))
     cancel_token = mcp_tools.set_cancel_event(cancel)
     resolved_token = mcp_tools.reset_resolved_device()
+    notes = notes or mcp_tools.CallNotes()
+    notes_token = mcp_tools.set_call_notes(notes)
     try:
-        return _dispatch_resolved(name, args, policy, types)
+        return _dispatch_resolved(name, args, policy, types, notes)
     finally:
+        mcp_tools.reset_call_notes(notes_token)
         mcp_tools.restore_resolved_device(resolved_token)
         mcp_tools.reset_cancel_event(cancel_token)
         if gate_token is not None:
@@ -317,10 +344,14 @@ def dispatch_tool_call(
 
 
 def _lease_gate(
-    leases: mcp_leases.LeaseManager, seconds: float, claimed: list[str], adb_path: Any, record: dict[str, Any]
+    leases: mcp_leases.LeaseManager, seconds: float, claimed: dict[str, bool], adb_path: Any, record: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """Take the resolved phone's lease before the first command on it; a payload refuses the call."""
+    """Take the resolved phone's lease before the first command on it; a payload refuses the call.
+
+    `claimed` collects this call's phones: lease key -> whether this session did not hold it before.
+    """
     key = mcp_tools.phone_key(adb_path, record)
+    newly = key not in leases.held_keys
     try:
         holder = leases.acquire(key, call_s=seconds)
     except (OSError, mcp_leases.LeaseLockTimeout):
@@ -328,198 +359,239 @@ def _lease_gate(
         _LOG.warning("Device lease unavailable; continuing without one.")
         return None
     if holder is not None:
+        # Nothing will be sent to any phone: give back the ones this call had only just leased.
+        for other in [other for other, new in claimed.items() if new]:
+            leases.release(other)
+            del claimed[other]
         return device_busy_payload(str(record.get("device") or ""), holder)
-    if key not in claimed:
-        claimed.append(key)
+    claimed.setdefault(key, newly)
     return None
 
 
-def _dispatch_resolved(name: str, args: dict[str, Any], policy: AccessPolicy, types: Any) -> Any:
-    """Run an already validated and permitted tool call (the body of `dispatch_tool_call`)."""
-    try:
-        if name == "doctor":
-            payload = mcp_tools.tool_doctor()
-        elif name in {"app_validate", "app_logs", "debug_app_inspect", "build_modes", "diagnostic_logs", "logging_guide"}:
-            payload = mcp_tools.tool_development(name, **args)
-            if name == "app_logs":
-                payload = agent_tools.bound_payload(payload)
-        elif name == "dex_inspect":
-            payload = mcp_tools.tool_dex_inspect(device=args["device"])
-        elif name == "dex_displays":
-            payload = mcp_tools.tool_dex_inspect(device=args["device"], displays_only=True)
-        elif name == "help":
-            payload = mcp_resources.tool_help(policy, str(args["topic"]), args.get("id"))
-        elif name == "android_versions":
-            payload = mcp_tools.tool_android_versions()
-        elif name == "android_capabilities":
-            payload = mcp_tools.tool_android_capabilities(device=args["device"])
-        elif name == "developer_options_inspect":
-            payload = mcp_tools.tool_developer_options_inspect(device=args["device"])
-        elif name == "tool_catalog":
-            payload = mcp_tools.tool_catalog(goal=args.get("goal"))
-        elif name == "setup_status":
-            payload = mcp_tools.tool_setup_status()
-        elif name == "list_devices":
-            payload = mcp_tools.tool_list_devices()
-        elif name == "device_info":
-            payload = mcp_tools.tool_device_info(device=args.get("device"))
-        elif name == "screenshot":
-            b64_jpeg, meta_or_err = mcp_tools.tool_screenshot(
-                device=args.get("device"),
-                max_dimension=int(args.get("max_dimension", 1024)),
-                quality=int(args.get("quality", 80)),
-            )
-            screenshot_failure_id = getattr(meta_or_err, "failure_id", None)
-            if b64_jpeg is None:
-                meta_or_err = mcp_tools.attach_resolved_device(meta_or_err)
-            meta_or_err = policy.filter_result(meta_or_err)
-            if b64_jpeg is None:
-                meta_or_err = _with_failure(meta_or_err, policy, name=name, arguments=args, failure_id=screenshot_failure_id)
-                return _json_result(types, meta_or_err, is_error=True)
-            meta_or_err = {**meta_or_err, "content_trust": CONTENT_TRUST, "content_notice": CONTENT_NOTICE}
-            return _tool_result(
-                types,
-                [
-                    types.ImageContent(type="image", data=b64_jpeg, mimeType="image/jpeg"),
-                    types.TextContent(type="text", text=json.dumps(meta_or_err)),
-                ],
-                is_error=False,
-            )
-        elif name == "ui_summary":
-            payload = mcp_tools.tool_ui_summary(
-                device=args.get("device"),
-                allow_device_file=not policy.read_only,
-            )
-        elif name == "tap":
-            if "x" not in args or "y" not in args:
-                payload = {
-                    "error": "invalid_params",
-                    "message": "'x' and 'y' integer coordinates are required.",
-                    "devices": [],
-                }
-            else:
-                payload = mcp_tools.tool_tap(
-                    x=int(args["x"]),
-                    y=int(args["y"]),
-                    device=args.get("device"),
-                )
-        elif name == "swipe":
-            missing = [k for k in ("x1", "y1", "x2", "y2") if k not in args]
-            if missing:
-                payload = {
-                    "error": "invalid_params",
-                    "message": f"Missing required swipe coordinates: {', '.join(missing)}",
-                    "devices": [],
-                }
-            else:
-                payload = mcp_tools.tool_swipe(
-                    x1=int(args["x1"]),
-                    y1=int(args["y1"]),
-                    x2=int(args["x2"]),
-                    y2=int(args["y2"]),
-                    duration_ms=int(args.get("duration_ms", 300)),
-                    device=args.get("device"),
-                )
-        elif name == "key":
-            if "key" not in args:
-                payload = {
-                    "error": "invalid_params",
-                    "message": "'key' parameter is required.",
-                    "devices": [],
-                }
-            else:
-                payload = mcp_tools.tool_key(
-                    key=str(args["key"]),
-                    device=args.get("device"),
-                )
-        elif name == "type":
-            if "text" not in args:
-                payload = {
-                    "error": "invalid_params",
-                    "message": "'text' parameter is required.",
-                    "devices": [],
-                }
-            else:
-                payload = mcp_tools.tool_type(
-                    text=str(args["text"]),
-                    device=args.get("device"),
-                    char_delay_ms=int(args.get("char_delay_ms", 0)),
-                )
-        elif name == "install_apk":
-            if "apk" not in args:
-                payload = {
-                    "error": "invalid_params",
-                    "message": "'apk' parameter is required.",
-                    "devices": [],
-                }
-            else:
-                payload = mcp_tools.tool_install_apk(
-                    apk=str(args["apk"]),
-                    reinstall=bool(args.get("reinstall", True)),
-                    grant=bool(args.get("grant", False)),
-                    device=args.get("device"),
-                )
-        elif name == "logcat_tail":
-            payload = mcp_tools.tool_logcat_tail(
-                lines=int(args.get("lines", 100)),
-                tag=args.get("tag"),
-                level=args.get("level"),
-                device=args.get("device"),
-                **({"since": args["since"]} if "since" in args else {}),
-            )
+def _screenshot_result(args: dict[str, Any], policy: AccessPolicy, types: Any) -> Any:
+    """The `screenshot` tool: its result is an image and JSON, not a JSON payload."""
+    name = "screenshot"
+    b64_jpeg, meta_or_err = mcp_tools.tool_screenshot(
+        device=args.get("device"),
+        max_dimension=int(args.get("max_dimension", 1024)),
+        quality=int(args.get("quality", 80)),
+    )
+    screenshot_failure_id = getattr(meta_or_err, "failure_id", None)
+    if b64_jpeg is None:
+        meta_or_err = mcp_tools.attach_resolved_device(meta_or_err)
+    meta_or_err = policy.filter_result(meta_or_err)
+    if b64_jpeg is None:
+        meta_or_err = _with_failure(meta_or_err, policy, name=name, arguments=args, failure_id=screenshot_failure_id)
+        return _json_result(types, meta_or_err, is_error=True)
+    meta_or_err = {**meta_or_err, "content_trust": CONTENT_TRUST, "content_notice": CONTENT_NOTICE}
+    return _tool_result(
+        types,
+        [
+            types.ImageContent(type="image", data=b64_jpeg, mimeType="image/jpeg"),
+            types.TextContent(type="text", text=json.dumps(meta_or_err)),
+        ],
+        is_error=False,
+    )
+
+
+def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str, Any]:
+    """Run one tool that returns a JSON payload (all but `screenshot`) and return the payload.
+
+    `run_steps` uses this for each step: the phone's lease, the cancel event and the call notes of
+    the outer call apply to every step.
+    """
+    if name == "doctor":
+        payload = mcp_tools.tool_doctor()
+    elif name in {"app_validate", "app_logs", "debug_app_inspect", "build_modes", "diagnostic_logs", "logging_guide"}:
+        payload = mcp_tools.tool_development(name, **args)
+        if name == "app_logs":
             payload = agent_tools.bound_payload(payload)
-        elif name in agent_tools.AGENT_TOOLS:
-            payload = agent_tools.call_tool(
-                name, args, allow_device_file=not policy.read_only, allowed_devices=policy.allowed_devices,
-            )
-        else:
+    elif name == "dex_inspect":
+        payload = mcp_tools.tool_dex_inspect(device=args["device"])
+    elif name == "dex_displays":
+        payload = mcp_tools.tool_dex_inspect(device=args["device"], displays_only=True)
+    elif name == "help":
+        payload = mcp_resources.tool_help(policy, str(args["topic"]), args.get("id"))
+    elif name == "android_versions":
+        payload = mcp_tools.tool_android_versions()
+    elif name == "android_capabilities":
+        payload = mcp_tools.tool_android_capabilities(device=args["device"])
+    elif name == "developer_options_inspect":
+        payload = mcp_tools.tool_developer_options_inspect(device=args["device"])
+    elif name == "tool_catalog":
+        payload = mcp_tools.tool_catalog(goal=args.get("goal"))
+    elif name == "setup_status":
+        payload = mcp_tools.tool_setup_status()
+    elif name == "list_devices":
+        payload = mcp_tools.tool_list_devices()
+    elif name == "device_info":
+        payload = mcp_tools.tool_device_info(device=args.get("device"))
+    elif name == "ui_summary":
+        payload = mcp_tools.tool_ui_summary(
+            device=args.get("device"),
+            allow_device_file=not policy.read_only,
+        )
+    elif name == "tap":
+        if "x" not in args or "y" not in args:
             payload = {
-                "error": "unknown_tool",
-                "message": f"Unknown tool: {name}",
+                "error": "invalid_params",
+                "message": "'x' and 'y' integer coordinates are required.",
                 "devices": [],
             }
+        else:
+            payload = mcp_tools.tool_tap(
+                x=int(args["x"]),
+                y=int(args["y"]),
+                device=args.get("device"),
+                display=args.get("display"),
+            )
+    elif name == "swipe":
+        missing = [k for k in ("x1", "y1", "x2", "y2") if k not in args]
+        if missing:
+            payload = {
+                "error": "invalid_params",
+                "message": f"Missing required swipe coordinates: {', '.join(missing)}",
+                "devices": [],
+            }
+        else:
+            payload = mcp_tools.tool_swipe(
+                x1=int(args["x1"]),
+                y1=int(args["y1"]),
+                x2=int(args["x2"]),
+                y2=int(args["y2"]),
+                duration_ms=int(args.get("duration_ms", 300)),
+                device=args.get("device"),
+                display=args.get("display"),
+            )
+    elif name == "key":
+        if "key" not in args:
+            payload = {
+                "error": "invalid_params",
+                "message": "'key' parameter is required.",
+                "devices": [],
+            }
+        else:
+            payload = mcp_tools.tool_key(
+                key=str(args["key"]),
+                device=args.get("device"),
+                display=args.get("display"),
+            )
+    elif name == "type":
+        if "text" not in args:
+            payload = {
+                "error": "invalid_params",
+                "message": "'text' parameter is required.",
+                "devices": [],
+            }
+        else:
+            payload = mcp_tools.tool_type(
+                text=str(args["text"]),
+                device=args.get("device"),
+                char_delay_ms=int(args.get("char_delay_ms", 0)),
+                display=args.get("display"),
+            )
+    elif name == "install_apk":
+        if "apk" not in args:
+            payload = {
+                "error": "invalid_params",
+                "message": "'apk' parameter is required.",
+                "devices": [],
+            }
+        else:
+            payload = mcp_tools.tool_install_apk(
+                apk=str(args["apk"]),
+                reinstall=bool(args.get("reinstall", True)),
+                grant=bool(args.get("grant", False)),
+                device=args.get("device"),
+                devices=args.get("devices"),
+            )
+    elif name == "logcat_tail":
+        payload = mcp_tools.tool_logcat_tail(
+            lines=int(args.get("lines", 100)),
+            tag=args.get("tag"),
+            level=args.get("level"),
+            device=args.get("device"),
+            **({"since": args["since"]} if "since" in args else {}),
+        )
+        payload = agent_tools.bound_payload(payload)
+    elif name == "run_steps":
+        payload = mcp_steps.tool_run_steps(
+            args.get("device"), args["steps"], int(args.get("timeout_s", mcp_tools.DEFAULT_RUN_STEPS_SECONDS)),
+            partial(_run_step, policy),
+        )
+    elif name in agent_tools.AGENT_TOOLS:
+        payload = agent_tools.call_tool(
+            name, args, allow_device_file=not policy.read_only, allowed_devices=policy.allowed_devices,
+        )
+    else:
+        payload = {
+            "error": "unknown_tool",
+            "message": f"Unknown tool: {name}",
+            "devices": [],
+        }
+    return payload
+
+
+def _exception_payload(exc: Exception) -> dict[str, Any]:
+    """The error payload for an exception a tool raised. No argv, path or exception text is returned."""
+    if isinstance(exc, UnsafeAdbServerError):
+        # Fail closed: the shared server was not contacted.
+        return mcp_tools.unsafe_server_error(exc)
+    if isinstance(exc, SafetyError):
+        # The safety guard refused an adb argv (ForbiddenCommandError is a ForbiddenArgv, a SafetyError).
+        return mcp_tools.refused_command_error()
+    if isinstance(exc, subprocess.TimeoutExpired):
+        error, message = "adb_timeout", "ADB operation timed out."
+    elif isinstance(exc, AdbProbeError):
+        error, message = "adb_probe_failed", "ADB device enumeration failed; target state is unknown."
+    elif isinstance(exc, OSError):
+        error, message = "adb_launch_failed", "Could not execute ADB."
+    else:
+        error, message = "internal_error", "Tool execution failed."
+    return {"error": error, "message": message, "devices": []}
+
+
+def _run_step(policy: AccessPolicy, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """One step of `run_steps`: what the same tool would answer on its own. Only a cancel raises."""
+    try:
+        return _run_tool(name, args, policy)
+    except mcp_tools.CallCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001 - mapped to the payload the tool alone would return
+        return _exception_payload(exc)
+
+
+def _dispatch_resolved(name: str, args: dict[str, Any], policy: AccessPolicy, types: Any, notes: mcp_tools.CallNotes) -> Any:
+    """Run an already validated and permitted tool call (the body of `dispatch_tool_call`)."""
+    observe = args.get("observe", "none")
+    image: str | None = None
+    try:
+        if name == "screenshot":
+            return _screenshot_result(args, policy, types)
+        payload = _run_tool(name, args, policy)
+        # A run of steps that stopped part-way changed the screen too: show where it stopped.
+        if observe != "none" and ("error" not in payload or payload.get("steps_run")):
+            payload, image = mcp_observe.add_screen(
+                payload, name, observe, notes, allow_device_file=not policy.read_only, display=args.get("display"),
+            )
     except mcp_tools.CallCancelled:
         # The client cancelled the call: the SDK never sends this result, it only ends the worker.
         payload = {"error": "cancelled", "message": "The MCP client cancelled this call.", "devices": []}
-    except UnsafeAdbServerError as exc:
-        # Fail closed before the generic handler: the shared server was not contacted.
-        payload = mcp_tools.unsafe_server_error(exc)
-    except SafetyError:
-        # The safety guard refused an adb argv (ForbiddenCommandError is a ForbiddenArgv, a SafetyError).
-        # Neither the argv nor the exception text is returned.
-        payload = mcp_tools.refused_command_error()
-    except subprocess.TimeoutExpired:
-        payload = {
-            "error": "adb_timeout",
-            "message": "ADB operation timed out.",
-            "devices": [],
-        }
-    except AdbProbeError:
-        payload = {
-            "error": "adb_probe_failed",
-            "message": "ADB device enumeration failed; target state is unknown.",
-            "devices": [],
-        }
-    except OSError:
-        payload = {
-            "error": "adb_launch_failed",
-            "message": "Could not execute ADB.",
-            "devices": [],
-        }
-    except Exception:
-        payload = {
-            "error": "internal_error",
-            "message": "Tool execution failed.",
-            "devices": [],
-        }
+    except Exception as exc:  # noqa: BLE001 - every failure becomes an error payload
+        payload = _exception_payload(exc)
 
     refined_failure_id = getattr(payload, "failure_id", None)
     payload = mcp_tools.attach_resolved_device(payload)
     payload = policy.filter_result(payload)
     payload = _with_failure(payload, policy, name=name, arguments=args, failure_id=refined_failure_id)
     is_err = "error" in payload
-    if not is_err and name in DEVICE_TEXT_TOOLS:
+    if (not is_err or payload.get("steps_run")) and (name in DEVICE_TEXT_TOOLS or observe != "none"):
         payload = mark_untrusted_device_text(payload)
+    if image is not None:
+        return _tool_result(types, [
+            types.ImageContent(type="image", data=image, mimeType="image/jpeg"),
+            types.TextContent(type="text", text=json.dumps(payload)),
+        ], is_error=is_err)
     return _json_result(types, payload, is_error=is_err)
 
 
@@ -541,8 +613,10 @@ def _device_call_limiter() -> Any:
 def _dispatch_and_record(name: str, arguments: Any, **options: Any) -> Any:
     """`dispatch_tool_call`, plus one line in this computer's tool-call log (`ADAPT_METRICS=0` turns it off)."""
     started = time.monotonic()
-    result = dispatch_tool_call(name, arguments, **options)
-    device = arguments.get("device") if isinstance(arguments, dict) else None
+    notes = mcp_tools.CallNotes()
+    result = dispatch_tool_call(name, arguments, notes=notes, **options)
+    # Tools with their own target resolution leave no note: the name the caller gave is then the key.
+    device = notes.devices or (arguments.get("device") if isinstance(arguments, dict) else None)
     metrics.record_tool_call(name, result, time.monotonic() - started, device=device)
     return result
 

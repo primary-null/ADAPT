@@ -95,6 +95,18 @@ def test_top_failures_are_capped_at_ten(folder):
     assert len(_json()["top_failures"]) == 10
 
 
+def test_wrong_arguments_are_counted_per_tool(folder):
+    bad = [{**_rec("tap", 1, error="invalid_params"), "invalid_args": args} for args in (["x"], ["x", "y"], None, "x")]
+    _write(folder, [*bad, {**_rec("swipe", 1, error="invalid_params"), "invalid_args": ["unknown"]}, _rec("tap", 1)])
+    assert _json()["invalid_arguments"] == [
+        {"tool": "tap", "argument": "x", "count": 2}, {"tool": "swipe", "argument": "unknown", "count": 1},
+        {"tool": "tap", "argument": "y", "count": 1}]
+    text = runner.invoke(cli_stats.stats_app, []).output
+    assert "WRONG ARGUMENT" in text and max(map(len, text.splitlines()[5:])) <= 100
+    _write(folder, [_rec("tap", 1)])
+    assert _json()["invalid_arguments"] == [] and "WRONG ARGUMENT" not in runner.invoke(cli_stats.stats_app, []).output
+
+
 def test_days_window_and_all(folder):
     _write(folder, [_rec("tap", 1, age_s=60), _rec("tap", 1, age_s=3 * DAY), _rec("tap", 1, age_s=30 * DAY)])
     assert _json()["total_calls"] == 2
@@ -180,7 +192,7 @@ def test_clear_with_yes_does_not_ask(folder):
     assert again.exit_code == 0 and "No metrics files" in again.output
 
 
-def test_stats_is_an_adapt_command():
+def test_stats_is_an_adapt_command(folder):
     from adapt_adb.cli import app
 
     result = CliRunner().invoke(app, ["--no-banner", "--no-tips", "stats", "--json"])

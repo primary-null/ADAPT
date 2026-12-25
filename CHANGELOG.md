@@ -4,6 +4,41 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.4.0
+
+### Added
+
+- **AI agents can act and see the result in one step.** `tap`, `swipe`, `key`, `type`, `ui_tap_text`,
+  `app_launch` and `app_open_link` take `observe`, which waits for the screen to settle and returns it
+  with the result.
+- **AI agents can run several steps in one call.** `run_steps` runs up to 20 steps on one phone, can wait
+  for the screen each step should lead to, and stops at the first step that fails, saying which steps were
+  done.
+- **Tapping by label is more forgiving.** `match` can ignore upper and lower case or find part of a
+  label, `scroll_to` scrolls until the label shows, and a label that is not found returns the closest
+  ones on the screen. Every element also has a short `ref` that can be tapped directly.
+- **`install_apk` installs on up to 8 phones in one call** with `devices`.
+- **`tap`, `swipe`, `key` and `type` can use another display**, such as a DeX desktop, with `display`.
+- **`adapt flow`** saves a short list of steps in a file, checks it, and replays it on one or more phones.
+- **`adapt find`** lists the wireless phones on your network and reconnects the ones you have paired.
+- **`adapt app crash`** shows an app's last crash or freeze: the exception, the stack and the first line
+  in the app's own code.
+- **`adapt app perf`** shows an app's frame times and memory use, and how long it takes to open.
+- **`adapt record`** records a phone's screen to an MP4 file.
+
+### Changed
+
+- **ADAPT is faster on Windows.** The safety check before each command takes milliseconds instead of
+  up to a few seconds.
+- The tool-call log holds the phone model for each call that uses a phone, and names the arguments that
+  were wrong. It still holds no argument values.
+- The MCP tool interface is version 1.2. Existing calls work as before.
+- The Windows receiver uses a newer `serde_json` with security fixes.
+
+### Fixed
+
+- A phone that reconnects under a name ending in "(2)" is recognised, and its newest connection is used.
+
 ## 0.3.2
 
 ### Added

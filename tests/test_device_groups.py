@@ -13,12 +13,15 @@ import pytest
 from adapt_adb.device_groups import (
     annotate_device_groups,
     mdns_hardware_serial,
+    mdns_instance_generation,
     needs_probe,
     resolve_device_name,
 )
 
 IP1 = "192.0.2.10:37001"
 MDNS1 = "adb-SERIAL1-AbC123._adb-tls-connect._tcp"
+MDNS1_DUP2 = "adb-SERIAL1-AbC123 (2)._adb-tls-connect._tcp"
+MDNS1_DUP10 = "adb-SERIAL1-AbC123 (10)._adb-tls-connect._tcp"
 IP2 = "192.0.2.11:37002"
 
 
@@ -28,9 +31,19 @@ def _dev(name: str, transport: str = "tcp", state: str = "device", model: str = 
 
 @pytest.mark.parametrize("name,serial", [
     (MDNS1, "SERIAL1"),
+    (MDNS1_DUP2, "SERIAL1"),
+    (MDNS1_DUP10, "SERIAL1"),
+    ("adb-SERIAL1-AbC123 (2)._adb._tcp", "SERIAL1"),
+    ("adb-SERIAL1-AbC123 (2)._adb-tls-connect._tcp.local", "SERIAL1"),
+    ("adb-SERIAL1-AbC123 (2)._adb-tls-connect._tcp.local.", "SERIAL1"),
     ("adb-SERIAL1-AbC123._adb._tcp", "SERIAL1"),
     ("adb-SERIAL1-AbC123._adb-tls-connect._tcp.", "SERIAL1"),
+    ("adb-SERIAL1-AbC123 (0)._adb-tls-connect._tcp", None),
+    ("adb-SERIAL1-AbC123 ()._adb-tls-connect._tcp", None),
+    ("adb-SERIAL1-AbC123 (two)._adb-tls-connect._tcp", None),
+    ("adb-SERIAL1-AbC123(2)._adb-tls-connect._tcp", None),
     ("adb-AB-CD-x1Y2._adb-tls-connect._tcp", None),
+    ("adb-AB-CD-x1Y2 (2)._adb-tls-connect._tcp", None),
     (IP1, None),
     ("SERIAL1", None),
     ("adb-._adb-tls-connect._tcp", None),
@@ -38,6 +51,37 @@ def _dev(name: str, transport: str = "tcp", state: str = "device", model: str = 
 ])
 def test_mdns_hardware_serial(name: str, serial: str | None) -> None:
     assert mdns_hardware_serial(name) == serial
+
+
+def test_mdns_instance_generation() -> None:
+    assert mdns_instance_generation(MDNS1) == 1
+    assert mdns_instance_generation(MDNS1_DUP2) == 2
+    assert mdns_instance_generation(MDNS1_DUP10) == 10
+    assert mdns_instance_generation(IP1) == 0
+
+
+def test_duplicate_mdns_names_pick_deterministic_preferred_regardless_of_order() -> None:
+    forward = annotate_device_groups([_dev(MDNS1), _dev(MDNS1_DUP2), _dev(IP1)], {IP1: "SERIAL1"})
+    reverse = annotate_device_groups([_dev(IP1), _dev(MDNS1_DUP2), _dev(MDNS1)], {IP1: "SERIAL1"})
+    assert [d["device"] for d in forward if d["preferred"]] == [MDNS1_DUP2]
+    assert [d["device"] for d in reverse if d["preferred"]] == [MDNS1_DUP2]
+    assert resolve_device_name("SERIAL1", forward) == MDNS1_DUP2
+    assert resolve_device_name("SERIAL1", reverse) == MDNS1_DUP2
+
+    # Numeric suffix comparison: (10) beats (2), and USB still beats every mDNS and IP:PORT transport.
+    high_suffix = annotate_device_groups([_dev(MDNS1_DUP2), _dev(MDNS1_DUP10)], {})
+    assert [d["device"] for d in high_suffix if d["preferred"]] == [MDNS1_DUP10]
+
+    with_usb = annotate_device_groups([_dev(MDNS1_DUP2), _dev("SERIAL1", transport="usb"), _dev(IP1)], {IP1: "SERIAL1"})
+    assert [d["device"] for d in with_usb if d["preferred"]] == ["SERIAL1"]
+
+    # Tie between two unsuffixed mDNS names is broken deterministically independent of input order.
+    mdns_a = "adb-SERIAL1-Aa1111._adb-tls-connect._tcp"
+    mdns_b = "adb-SERIAL1-Zz9999._adb-tls-connect._tcp"
+    tie_ab = annotate_device_groups([_dev(mdns_a), _dev(mdns_b)], {})
+    tie_ba = annotate_device_groups([_dev(mdns_b), _dev(mdns_a)], {})
+    assert [d["device"] for d in tie_ab if d["preferred"]] == [mdns_a]
+    assert [d["device"] for d in tie_ba if d["preferred"]] == [mdns_a]
 
 
 def test_needs_probe_only_for_ready_ip_transports_with_a_possible_twin() -> None:

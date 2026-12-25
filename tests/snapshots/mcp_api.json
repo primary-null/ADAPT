@@ -1,5 +1,5 @@
 {
-  "api_version": "1.1",
+  "api_version": "1.2",
   "meta_key": "adapt/api_version",
   "resource_templates": [
     "adapt://failures/{id}",
@@ -138,6 +138,16 @@
           "device": {
             "maxLength": 128,
             "minLength": 1,
+            "type": "string"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
             "type": "string"
           },
           "package": {
@@ -307,6 +317,16 @@
           "device": {
             "maxLength": 128,
             "minLength": 1,
+            "type": "string"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
             "type": "string"
           },
           "package": {
@@ -1244,6 +1264,16 @@
             "minLength": 1,
             "type": "string"
           },
+          "devices": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
           "grant": {
             "default": false,
             "type": "boolean"
@@ -1254,8 +1284,7 @@
           }
         },
         "required": [
-          "apk",
-          "device"
+          "apk"
         ],
         "type": "object"
       },
@@ -1301,6 +1330,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "display": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
           "key": {
             "enum": [
               "BACK",
@@ -1309,6 +1343,16 @@
               "APP_SWITCH",
               "POWER",
               "DEL"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
             ],
             "maxLength": 4096,
             "type": "string"
@@ -1690,6 +1734,254 @@
         }
       }
     },
+    "run_steps": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "char_delay_ms": {
+                      "maximum": 2000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "duration_ms": {
+                      "maximum": 10000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "gone": {
+                      "type": "boolean"
+                    },
+                    "index": {
+                      "maximum": 499,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "key": {
+                      "enum": [
+                        "BACK",
+                        "HOME",
+                        "ENTER",
+                        "APP_SWITCH",
+                        "POWER",
+                        "DEL"
+                      ],
+                      "type": "string"
+                    },
+                    "match": {
+                      "enum": [
+                        "exact",
+                        "ignore_case",
+                        "contains"
+                      ],
+                      "type": "string"
+                    },
+                    "package": {
+                      "maxLength": 255,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    "resource_id": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "scroll_to": {
+                      "type": "boolean"
+                    },
+                    "text": {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    "timeout_s": {
+                      "maximum": 55,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "uri": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "wait": {
+                      "type": "boolean"
+                    },
+                    "x": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "x1": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "x2": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "y": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "y1": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "y2": {
+                      "maximum": 20000,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "expect": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "gone": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "match": {
+                      "default": "exact",
+                      "enum": [
+                        "exact",
+                        "ignore_case",
+                        "contains"
+                      ],
+                      "type": "string"
+                    },
+                    "resource_id": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "timeout_s": {
+                      "default": 10,
+                      "maximum": 30,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "label": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tool": {
+                  "enum": [
+                    "tap",
+                    "swipe",
+                    "key",
+                    "type",
+                    "ui_tap_text",
+                    "ui_wait",
+                    "app_launch",
+                    "app_stop",
+                    "app_open_link",
+                    "app_state",
+                    "log_mark"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "timeout_s": {
+            "default": 45,
+            "maximum": 55,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "steps",
+          "device"
+        ],
+        "type": "object"
+      },
+      "results": {
+        "no_adb": {
+          "content": [
+            "text"
+          ],
+          "error": "no_adb",
+          "isError": true,
+          "keys": [
+            "devices",
+            "error",
+            "failure",
+            "message"
+          ]
+        },
+        "one_device": {
+          "content": [
+            "text"
+          ],
+          "isError": false,
+          "keys": [
+            "content_notice",
+            "content_trust",
+            "device",
+            "duration_ms",
+            "ok",
+            "steps",
+            "steps_run",
+            "steps_total"
+          ]
+        }
+      }
+    },
     "screenshot": {
       "annotations": {
         "destructiveHint": false,
@@ -1808,11 +2100,26 @@
             "minLength": 1,
             "type": "string"
           },
+          "display": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
           "duration_ms": {
             "default": 300,
             "maximum": 10000,
             "minimum": 1,
             "type": "integer"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
+            "type": "string"
           },
           "x1": {
             "maximum": 20000,
@@ -1882,6 +2189,21 @@
           "device": {
             "maxLength": 128,
             "minLength": 1,
+            "type": "string"
+          },
+          "display": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
             "type": "string"
           },
           "x": {
@@ -2159,6 +2481,21 @@
             "minLength": 1,
             "type": "string"
           },
+          "display": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
           "text": {
             "maxLength": 2000,
             "type": "string"
@@ -2262,10 +2599,40 @@
             "minimum": 0,
             "type": "integer"
           },
+          "match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "ignore_case",
+              "contains"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "observe": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ui",
+              "screenshot"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 10,
+            "minLength": 2,
+            "pattern": "^e[1-9][0-9]{0,8}$",
+            "type": "string"
+          },
           "resource_id": {
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "scroll_to": {
+            "default": false,
+            "type": "boolean"
           },
           "text": {
             "maxLength": 200,
@@ -2327,6 +2694,16 @@
           "gone": {
             "default": false,
             "type": "boolean"
+          },
+          "match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "ignore_case",
+              "contains"
+            ],
+            "maxLength": 4096,
+            "type": "string"
           },
           "resource_id": {
             "maxLength": 200,

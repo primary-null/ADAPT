@@ -155,7 +155,7 @@ def test_every_mcp_tool_is_in_the_primer_with_its_classification():
         assert record["hidden_by_read_only"] == (name in access.MUTATING_TOOLS)
         assert record["title"] and record["summary"]
     counts = agent_guide.build_primer()["mcp"]["exposed_tool_counts"]
-    assert counts == {"adapt mcp": 38, "adapt mcp --read-only": 24, "adapt mcp --device SERIAL": 37,
+    assert counts == {"adapt mcp": 39, "adapt mcp --read-only": 24, "adapt mcp --device SERIAL": 38,
                       "adapt mcp --read-only --device SERIAL": 23}
 
 

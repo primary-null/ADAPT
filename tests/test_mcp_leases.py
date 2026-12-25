@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from adapt_adb.mcp import api_version
 from adapt_adb.mcp import leases as L
 from adapt_adb.mcp import tools as mcp_tools
 from adapt_adb.mcp.access import LEASED_TOOLS, MUTATING_TOOLS, OBSERVATION_TOOLS, AccessPolicy
@@ -334,7 +335,7 @@ def test_second_session_gets_device_busy_and_no_command(tmp_path: Path, adb: Fak
     assert data["failure"]["retry"] == "after_user_action" and data["failure"]["ask_user"]
     assert data["devices"] == [{"device": ADDRESS, "state": "device"}]
     assert len(adb.acted()) == 1  # nothing ran for the second session
-    assert busy.meta == {"adapt/api_version": "1.1"}
+    assert busy.meta == api_version.result_meta()
 
     # Read-only tools of the second session still work while the phone is leased.
     shot = dispatch_tool_call("screenshot", {"device": SERIAL}, policy=policy_b, leases=second)

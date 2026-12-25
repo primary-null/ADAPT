@@ -32,7 +32,7 @@ ADAPT wraps Google's official Platform-Tools (`adb`) in a command-line toolkit a
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then:
 
 ```text
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.3.2/adapt_adb-0.3.2-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.4.0/adapt_adb-0.4.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -40,10 +40,10 @@ adapt --help
 For the MCP server, install with the `mcp` extra instead:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.3.2/adapt_adb-0.3.2-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.0/adapt_adb-0.4.0-py3-none-any.whl"
 ```
 
-ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.3.2) and [Release process](docs/releasing.md).
+ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.4.0) and [Release process](docs/releasing.md).
 
 What changed in each version is in the [changelog](CHANGELOG.md). To upgrade, close any AI client that is running `adapt mcp`, then run the same command with `pipx install --force`.
 
@@ -59,7 +59,7 @@ python -m pip install -e ".[mcp]"
 
 ### Upgrading
 
-`adapt --version` prints `adapt 0.3.2` for a release; a build from a checkout adds its commit, for example `adapt 0.3.2 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
+`adapt --version` prints `adapt 0.4.0` for a release; a build from a checkout adds its commit, for example `adapt 0.4.0 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
 
 If you installed ADAPT with [uv](https://docs.astral.sh/uv/) (`uv tool install "adapt-adb[mcp] @ PATH_OR_RELEASE_URL"`), upgrade with `adapt upgrade` rather than running `uv tool install --force` again. While an AI client has ADAPT's MCP server running, `uv tool install --force` can fail half-way on Windows and leave no working `adapt`. `adapt upgrade` names the running servers and the apps that started them, and refuses unless you close them or add `--stop-servers`. If the new build fails its checks, it puts the old install back. *(since 0.3.0)*
 
@@ -86,6 +86,7 @@ Wireless debugging (Android 11+) uses two different ports, one to pair and one t
 adapt pair --qr                          # scan a QR code (Platform-Tools 37.0.3+)
 adapt pair 192.0.2.10:PAIR_PORT          # or: prompts for the pairing code
 adapt connect 192.0.2.10:CONNECT_PORT
+adapt find --connect                     # later: find and reconnect paired phones
 ```
 
 Inspect a device by the serial shown in `adapt devices`:
@@ -95,6 +96,15 @@ adapt android capabilities -s SERIAL
 adapt dev-options inspect -s SERIAL
 adapt app validate -s SERIAL --package com.example.app
 adapt logs capture -s SERIAL --package com.example.app --lines 200 --output app-logs.json
+```
+
+Find out why an app crashed, measure it, record it, or replay [saved steps](docs/flows.md) on several phones:
+
+```text
+adapt app crash -s SERIAL --package com.example.app
+adapt app perf -s SERIAL --package com.example.app
+adapt record -s SERIAL --output clip.mp4
+adapt flow run login.flow.json -s SERIAL_1 -s SERIAL_2 --yes
 ```
 
 `adapt app uninstall -s SERIAL --package com.example.app` previews app removal. Applying it requires
@@ -107,15 +117,15 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Area | Commands |
 |---|---|
 | Host setup and checks | `setup`, `doctor`, `everything` |
-| ADB and wireless | `devices`, `adb`, `pair`, `connect` |
+| ADB and wireless | `devices`, `find`, `adb`, `pair`, `connect` |
 | Remote access | `tailscale`, `ssh` |
 | Device inspection | `android`, `detect` |
-| Developer testing | `dev-options`, `app`, `debug`, `logs`, `rapid` |
-| Displays and Samsung DeX | `mirror`, `desktop`, `dex` |
+| Developer testing | `dev-options`, `app`, `flow`, `debug`, `logs`, `rapid` |
+| Displays and Samsung DeX | `mirror`, `record`, `desktop`, `dex` |
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-87 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+93 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 
@@ -139,7 +149,7 @@ ADAPT changes a client's settings only when you run `adapt agent install`, shows
 }
 ```
 
-`adapt mcp` is a local stdio server with 38 tools and no network listener. `--read-only` keeps the 24 observation tools, and `--device` limits calls to the devices you list. The 14 tools that act on a phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`) never choose a device themselves. Thirteen of the 38 (launch, stop and state of an app, log marks, test runs, reversible Developer Options profiles, permissions, tapping by text, waiting for the screen) support a build, install, launch, observe, act and restore loop; most are offline-tested only, and a few were run on one phone ([validation](docs/validation.md)). Read-only mode still lets a model see screens and logs, so treat it as sensitive. The server sends short orientation instructions, a title and standard annotations for each tool, and its guidance as `adapt://` resources and a `help` tool. These and `adapt agent install` are offline-tested only; no AI client has yet been observed reading them and no client registration has been live-checked.
+`adapt mcp` is a local stdio server with 39 tools and no network listener. `--read-only` keeps the 24 observation tools, and `--device` limits calls to the devices you list. The 15 tools that act on a phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`, `run_steps`) never choose a device themselves. Thirteen of the 39 (launch, stop and state of an app, log marks, test runs, reversible Developer Options profiles, permissions, tapping by text, waiting for the screen) support a build, install, launch, observe, act and restore loop; most are offline-tested only, and a few were run on one phone ([validation](docs/validation.md)). Read-only mode still lets a model see screens and logs, so treat it as sensitive. The server sends short orientation instructions, a title and standard annotations for each tool, and its guidance as `adapt://` resources and a `help` tool. These and `adapt agent install` are offline-tested only; no AI client has yet been observed reading them and no client registration has been live-checked.
 
 
 More in [MCP access](docs/mcp-access.md) and the [client examples](examples/README.md).

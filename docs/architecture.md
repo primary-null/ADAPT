@@ -57,7 +57,7 @@ ADAPT/
 |   |                               config, install and docs/clients.md
 |   |-- agent_setup.py, agent_files.py, agent_skill.py
 |   |                               plan/diff/backup/atomic write/manifest, the Agent Skill, AGENTS.md
-|   |-- mcp/                        server.py, tools.py (38 tools), agent_tools.py (the
+|   |-- mcp/                        server.py, tools.py (39 tools), agent_tools.py (the
 |   |                               build-test loop tools), access.py (policy, titles,
 |   |                               annotation hints), resources.py (adapt:// resources,
 |   |                               help tool)
@@ -86,7 +86,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 82 commands  |                      | 38 tools, policy:     |
+ | 93 commands  |                      | 39 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |
@@ -258,4 +258,4 @@ Recovery is best-effort and explicit: a conflict (a setting someone else changed
 
 ## Where each feature lives
 
-See [features](features.md) for the 20 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 38 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.
+See [features](features.md) for the 20 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 39 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.

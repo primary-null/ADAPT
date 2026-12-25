@@ -1,0 +1,31 @@
+{
+  "schema": "adapt.flow/1",
+  "name": "Search in Settings",
+  "description": "Opens Android Settings, searches for QUERY and checks that the text arrived in the search box.",
+  "package": "com.android.settings",
+  "variables": ["QUERY"],
+  "steps": [
+    {
+      "label": "Close Settings",
+      "tool": "app_stop",
+      "args": { "package": "com.android.settings" }
+    },
+    {
+      "label": "Open Settings",
+      "tool": "app_launch",
+      "args": { "package": "com.android.settings" },
+      "expect": { "text": "search", "match": "contains", "timeout_s": 15 }
+    },
+    {
+      "label": "Open the search box",
+      "tool": "ui_tap_text",
+      "args": { "text": "search", "match": "contains", "index": 0 }
+    },
+    {
+      "label": "Search",
+      "tool": "type",
+      "args": { "text": "${QUERY}" },
+      "expect": { "text": "${QUERY}", "match": "contains" }
+    }
+  ]
+}

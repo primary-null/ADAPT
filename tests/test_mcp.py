@@ -159,6 +159,7 @@ def test_mcp_registered_tools_and_client_session(monkeypatch):
         "permission_revoke",
         "ui_tap_text",
         "ui_wait",
+        "run_steps",
         "help",
     ]
     assert names == expected
@@ -388,6 +389,7 @@ def test_ui_summary_compacts_nodes_without_raw_xml(monkeypatch):
     assert "nodes" in summary
     assert len(summary["nodes"]) == 1
     node = summary["nodes"][0]
+    assert node.pop("ref").startswith("e")
     assert node == {
         "text": "Checkout",
         "content_desc": "",

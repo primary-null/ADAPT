@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +55,7 @@ def no_adb(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     from adapt_adb.adb import resolve_adb
 
     assert resolve_adb() is None
+    platform.uname()  # Python itself starts a process for this once, and then remembers the answer
     started: list[Any] = []
 
     def refuse(argv: Any, *args: Any, **kwargs: Any) -> Any:

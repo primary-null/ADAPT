@@ -16,7 +16,7 @@ The tool API version is `MAJOR.MINOR`, set in `src/adapt_adb/mcp/api_version.py`
 
 Where an agent sees it:
 
-- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.1"}`: successes,
+- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.2"}`: successes,
   errors, refusals and image results alike. It is not added to the JSON payload text.
 - The server's `instructions` (sent at `initialize`) end with one line naming it.
   `serverInfo.version` stays the package version.
@@ -52,6 +52,37 @@ To change the interface:
    or if this file has no heading for the new version.
 
 Commit the code, the snapshot and this file together.
+
+## API 1.2
+
+Acting and seeing the result in one call (2026-12-25). Additive: existing calls and results work as
+before.
+
+- New tool `run_steps`: 1 to 20 steps on one phone in one call. Each step is `tap`, `swipe`, `key`,
+  `type`, `ui_tap_text`, `ui_wait`, `app_launch`, `app_stop`, `app_open_link`, `app_state` or
+  `log_mark`, and may name the screen it should lead to in `expect`. New error codes `step_failed`
+  and `steps_timed_out`; both list the steps that were done.
+- `observe` on `tap`, `swipe`, `key`, `type`, `ui_tap_text`, `app_launch`, `app_open_link` and
+  `run_steps`: `none`
+  (default), `ui` or `screenshot`. After the action ADAPT waits for the screen to settle and returns
+  it in the same result: `observed`, `settled`, and `ui` (the `ui_summary` result) or an image with
+  `screenshot` (its metadata). If the action was done but the screen could not be read, the call
+  still succeeds and carries `observe_error`. `observe_note` appears when `display` names a display
+  other than the default one.
+- `match` on `ui_tap_text` and `ui_wait`: `exact` (default), `ignore_case` or `contains`.
+- `ui_no_match` carries `suggestions`: up to 5 labels close to the request, each with the `match`
+  value that would find it when there is one.
+- `scroll_to` on `ui_tap_text`: scrolls down until the element shows. The result adds `scrolls` and
+  `scroll_ended`.
+- `ref` on every `ui_summary` node and every `ui_ambiguous` match, and as a third selector of
+  `ui_tap_text`. New error code `ui_ref_stale`: the element changed, moved or is gone, or the `ref`
+  is too old; nothing was tapped.
+- `devices` on `install_apk`: 1 to 8 phones instead of `device`. The result has `results`, one entry
+  per phone. `device` is no longer listed as required in this tool's schema, because a call names
+  either one; a call with neither still returns `need_device`.
+- `display` on `tap`, `swipe`, `key` and `type`: a logical display id. New error code
+  `unknown_display`, with the ids the phone lists in `displays`.
+- `invalid_params` errors carry `invalid_arguments`, the names of the arguments that were wrong.
 
 ## API 1.1
 

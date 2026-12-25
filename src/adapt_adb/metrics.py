@@ -16,15 +16,19 @@ Each line has exactly these fields (see `docs/metrics.md`):
     device_model  the phone model, only if this process already knows it (else null)
     android_sdk   the phone's Android API level, only if already known (else null)
     adapt_version the ADAPT package version
+    invalid_args  for an `invalid_params` error, the names of the arguments that were wrong, as the
+                  tool's own schema spells them ("unknown" for any other name); else null
 
-Never recorded: tool arguments, typed text, screen or UI text, logs, package names, file paths,
+Never recorded: argument values, typed text, screen or UI text, logs, package names, file paths,
 serials, IP addresses, host names or user names. Every field is either produced here or checked
 against a strict pattern, so a value carrying such data is dropped (null, "other" or "unknown"),
-never written. The device serial a caller passes is used only as an in-memory cache key.
+never written. An argument name is written only when the tool's schema has it, so a name a caller
+made up never is. The device serial a caller passes is used only as an in-memory cache key.
 
-Device facts come from a small per-process cache: a successful `device_info` result fills it
-(`record_tool_call` does this itself), so later calls for that phone carry its model and API
-level. No adb command is ever run to find them.
+Device facts come from a small per-process cache. The MCP server notes the model in adb's own
+device list whenever a call uses a phone; successful `list_devices`, `device_info` and `app_state`
+results add models and API levels (`record_tool_call` does this itself). No adb command is ever run
+to find them. A call that used several phones carries a fact only if they all share it.
 
 Writes: the file is opened in append mode and each line is one `os.write` call, so lines from
 several ADAPT processes do not interleave in practice (each line is far below the size the OS
@@ -47,7 +51,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -60,8 +64,10 @@ CALLS_FILE = "calls.jsonl"
 ROTATED_FILE = "calls.1.jsonl"
 FIELDS = (
     "ts", "tool", "ok", "error", "failure_id", "duration_ms", "api_version", "session",
-    "device_model", "android_sdk", "adapt_version",
+    "device_model", "android_sdk", "adapt_version", "invalid_args",
 )
+MAX_INVALID_ARGS = 8
+UNKNOWN_ARGUMENT = "unknown"
 
 # Strict shapes: anything else is not written as given.
 _TOOL_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -138,7 +144,14 @@ def _clean_model(model: Any) -> str | None:
     text = " ".join(model.split())
     if not text or text.lower() == "unknown" or not _MODEL_RE.fullmatch(text) or _ADDRESS_RE.search(text):
         return None
-    return text
+    # adb's device list prints "Pixel_8_Pro" and "SM_S938U" for "Pixel 8 Pro" and "SM-S938U".
+    # Only a name that passed the checks above is respelled: they look at the text as given.
+    return re.sub(r"^SM (?=[A-Z]\d)", "SM-", " ".join(text.replace("_", " ").split()))
+
+
+def _same_model(one: str, other: str) -> bool:
+    """adb replaces the punctuation in a model name, so only letters and digits are compared."""
+    return re.sub(r"[^a-z0-9]", "", one.lower()) == re.sub(r"[^a-z0-9]", "", other.lower())
 
 
 def _clean_sdk(sdk: Any) -> int | None:
@@ -153,13 +166,21 @@ def note_device_facts(model: Any, sdk: Any, *, device: str | None = None) -> Non
     """Remember a phone's model and API level for later records in this process.
 
     `device` (the transport serial) is only the in-memory key; it is never written. Without it the
-    facts are stored under "" and used only when a call names no device.
+    facts are stored under "" and used only when a call names no device. A fact that is missing here
+    keeps its known value, unless the model shows that the serial now belongs to another phone.
     """
-    facts = (_clean_model(model), _clean_sdk(sdk))
-    if facts == (None, None):
+    new_model, new_sdk = _clean_model(model), _clean_sdk(sdk)
+    if new_model is None and new_sdk is None:
         return
     key = device if isinstance(device, str) else ""
     with _LOCK:
+        old_model, old_sdk = _DEVICE_FACTS.get(key, (None, None))
+        if new_model is None or old_model is None or _same_model(new_model, old_model):
+            # The phone's own spelling (it comes with the API level) wins over adb's.
+            if new_model is None or (old_model is not None and new_sdk is None):
+                new_model = old_model
+            new_sdk = old_sdk if new_sdk is None else new_sdk
+        facts = (new_model, new_sdk)
         if key not in _DEVICE_FACTS and len(_DEVICE_FACTS) >= _MAX_CACHED_DEVICES:
             _DEVICE_FACTS.pop(next(iter(_DEVICE_FACTS)))
         _DEVICE_FACTS[key] = facts
@@ -171,11 +192,28 @@ def note_device_info(payload: Any) -> None:
         note_device_facts(payload.get("model"), payload.get("sdk"), device=payload.get("device"))
 
 
-def device_facts_for(device: str | None) -> dict[str, Any]:
-    """`{"device_model": ..., "android_sdk": ...}` from the cache (nulls when unknown)."""
+def _note_result(tool: str, data: dict[str, Any]) -> None:
+    """Fill the cache from the results that already carry device facts."""
+    if tool == "device_info":
+        note_device_info(data)
+    elif tool == "app_state":
+        note_device_facts(None, data.get("api_level"), device=data.get("device"))
+    elif tool == "list_devices" and isinstance(data.get("devices"), list):
+        for item in data["devices"]:
+            if isinstance(item, dict) and isinstance(item.get("device"), str):
+                note_device_facts(item.get("model"), None, device=item["device"])
+
+
+def device_facts_for(device: str | Iterable[str] | None) -> dict[str, Any]:
+    """`{"device_model": ..., "android_sdk": ...}` from the cache (nulls when unknown).
+
+    For several devices, a fact they do not share is null.
+    """
+    keys = [device] if isinstance(device, str) else [key for key in device or () if isinstance(key, str)]
     with _LOCK:
-        model, sdk = _DEVICE_FACTS.get(device if isinstance(device, str) else "", (None, None))
-    return {"device_model": model, "android_sdk": sdk}
+        facts = {_DEVICE_FACTS.get(key, (None, None)) for key in keys or [""]}
+    models, sdks = {model for model, _ in facts}, {sdk for _, sdk in facts}
+    return {"device_model": models.pop() if len(models) == 1 else None, "android_sdk": sdks.pop() if len(sdks) == 1 else None}
 
 
 def clear_device_facts() -> None:
@@ -230,6 +268,19 @@ def _failure_id(value: Any) -> str | None:
     return value if isinstance(value, str) and value in GUIDES else "other"
 
 
+def _invalid_args(tool: str, names: Any) -> list[str] | None:
+    """The argument names to write: only names the tool's own schema has, else "unknown"."""
+    if not isinstance(names, list) or not names:
+        return None
+    try:
+        from adapt_adb.mcp.tools import TOOL_SCHEMAS
+    except Exception:  # pragma: no cover - the module is part of the package
+        return [UNKNOWN_ARGUMENT]
+    known = next((schema["inputSchema"].get("properties", {}) for schema in TOOL_SCHEMAS if schema["name"] == tool), {})
+    cleaned = [name if isinstance(name, str) and name in known else UNKNOWN_ARGUMENT for name in names]
+    return list(dict.fromkeys(cleaned))[:MAX_INVALID_ARGS]
+
+
 def _versions() -> tuple[str | None, str | None]:
     try:
         from adapt_adb import __version__ as adapt_version
@@ -249,11 +300,11 @@ def build_record(
     duration_s: float,
     *,
     device_facts: Mapping[str, Any] | None = None,
-    device: str | None = None,
+    device: str | Iterable[str] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """The record `record_tool_call` would write (no file access). Fills the device cache from a
-    `device_info` result as a side effect."""
+    """The record `record_tool_call` would write (no file access). Fills the device cache from
+    results that carry device facts as a side effect."""
     data, flagged = _payload_dict(payload)
     error = _error_code(data.get("error")) if data is not None and "error" in data else None
     if error is None and flagged:
@@ -261,14 +312,14 @@ def build_record(
     failure = data.get("failure") if data is not None else None
     failure_id = _failure_id(failure.get("id")) if isinstance(failure, dict) else None
     name = tool if isinstance(tool, str) and _TOOL_RE.fullmatch(tool) and error != "unknown_tool" else "unknown"
-    if name == "device_info" and error is None and data is not None:
-        note_device_info(data)
+    if error is None and data is not None:
+        _note_result(name, data)
     if device_facts is not None:
         facts = {"device_model": _clean_model(device_facts.get("device_model", device_facts.get("model"))),
                  "android_sdk": _clean_sdk(device_facts.get("android_sdk", device_facts.get("sdk")))}
     else:
-        key = device if isinstance(device, str) else (data.get("device") if data is not None else None)
-        facts = device_facts_for(key if isinstance(key, str) else None)
+        key = device if isinstance(device, str) or device else (data.get("device") if data is not None else None)
+        facts = device_facts_for(key if isinstance(key, (str, list, tuple)) else None)
     try:
         duration_ms = max(0, int(round(float(duration_s) * 1000)))
     except (TypeError, ValueError, OverflowError):
@@ -287,6 +338,7 @@ def build_record(
         "device_model": facts["device_model"],
         "android_sdk": facts["android_sdk"],
         "adapt_version": adapt_version,
+        "invalid_args": _invalid_args(name, data.get("invalid_arguments")) if data is not None and error == "invalid_params" else None,
     }
 
 
@@ -314,14 +366,14 @@ def record_tool_call(
     duration_s: float,
     *,
     device_facts: Mapping[str, Any] | None = None,
-    device: str | None = None,
+    device: str | Iterable[str] | None = None,
 ) -> None:
     """Append one record for a finished MCP tool call. Never raises; never changes `payload`.
 
     `payload` may be the final payload dict, the `CallToolResult` the server returns (text content
     is parsed for `error` and `failure.id`; an image-only result counts as success), or a
-    screenshot `(image, meta)` tuple. `device` is the serial the call targeted, used only to look up
-    cached device facts; `device_facts` (`device_model`/`android_sdk`) overrides the cache.
+    screenshot `(image, meta)` tuple. `device` is the serial the call targeted (or several), used
+    only to look up cached device facts; `device_facts` (`device_model`/`android_sdk`) overrides it.
 
     The MCP server calls this from `_dispatch_and_record` in `mcp/server.py`, which covers every path,
     including early refusals and screenshots.

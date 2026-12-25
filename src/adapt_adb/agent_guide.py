@@ -74,7 +74,8 @@ FIRST_STEPS: tuple[dict[str, Any], ...] = (
             "the adb and fastboot transports as JSON. The serial is the first column (a USB serial, or a wireless "
             "`host:port`). One phone can appear twice, over USB and over Wi-Fi; they are different targets. "
             "Only a device whose state is `device` is usable: `unauthorized` means the user must accept the "
-            "debugging prompt on the phone. With several devices, ask the user which one; never guess."
+            "debugging prompt on the phone. With several devices, ask the user which one; never guess. If a paired wireless phone is missing, `adapt find` "
+            "looks for it on the local network and `adapt find --connect --serial SERIAL` reconnects it."
         ),
     },
     {
@@ -148,6 +149,27 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
         "explanation": (
             "A finite snapshot of the app's main and crash logs; it never clears buffers. Empty output is "
             "not a passing test. Logs can contain secrets: keep them local unless the user says otherwise."
+        ),
+    },
+    {
+        "id": "crash",
+        "title": "Check for a crash",
+        "commands": ["adapt app crash -s SERIAL --package com.example.app --json"],
+        "needs_user_approval": False,
+        "explanation": (
+            "Reports the app's last crash or freeze with its exception, stack and the first frame in the app's own "
+            "code. `none_found` covers only what the phone still holds; `unknown` means a source could not be read. "
+            "`adapt app perf` reads frame times and memory; its `--cold-start` closes and reopens the app."
+        ),
+    },
+    {
+        "id": "replay",
+        "title": "Repeat the same steps on one or more phones",
+        "commands": ["adapt flow check login.flow.json", "adapt flow run login.flow.json -s SERIAL --yes --json"],
+        "needs_user_approval": True,
+        "explanation": (
+            "A flow file holds up to 20 steps (open, tap by label, type, wait). `check` contacts no phone, and `run` only "
+            "previews without `--yes`. Repeat `-s` for several phones. Ask the user before running one: it acts on the phone."
         ),
     },
     {
@@ -236,7 +258,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "console": "acts_on_device", "everything": "changes_host", "help-me": "reads_host", "explain": "reads_host",
     "tips": "changes_host", "doctor": "reads_device", "devices": "reads_device", "setup": "changes_host",
     "mcp": "acts_on_device", "adb": "acts_on_device", "pair": "acts_on_device", "connect": "acts_on_device",
-    "guide": "reads_host", "mirror": "acts_on_device",
+    "guide": "reads_host", "mirror": "acts_on_device", "record": "acts_on_device", "find": "acts_on_device",
     "dev-options inspect": "reads_device", "dev-options apply": "acts_on_device",
     "dev-options restore": "acts_on_device", "dev-options profiles": "reads_device",
     "dev-options catalog": "reads_host", "dev-options pixel-16kb-check": "reads_device",
@@ -253,7 +275,8 @@ COMMAND_EFFECTS: dict[str, str] = {
     "desktop enable": "acts_on_device",
     "ssh status": "reads_host", "ssh plan": "reads_host", "ssh run": "reads_device", "ssh mcp-config": "reads_host",
     "app validate": "reads_device", "input text": "acts_on_device", "app build-modes": "reads_host",
-    "app uninstall": "acts_on_device",
+    "app uninstall": "acts_on_device", "app crash": "reads_device", "app perf": "acts_on_device",
+    "flow check": "reads_host", "flow run": "acts_on_device",
     "logs capture": "reads_device", "logs guide": "reads_host", "logs diagnostic": "reads_device",
     "debug inspect": "reads_device", "debug plan": "reads_host", "rapid plan": "reads_host",
     "tailscale peers": "reads_host", "tailscale status": "reads_host", "tailscale guide": "reads_host",
@@ -530,9 +553,9 @@ def mcp_instructions(policy: Any = None) -> str:
         parts.append("Ask the user before you install an app or change the phone.")
         parts.append(
             "Loop: build with the project's own tool, then `install_apk`, `app_launch`, `ui_summary`, one action "
-            "(`ui_tap_text` beats `tap`: no stale coordinates), `ui_summary` again, then `app_state` and `app_logs` "
-            "with since set to a `log_mark` taken before the step. Observe again after every action. Prefer "
-            "`ui_summary` to `screenshot`: it is smaller and gives tap centers. Use `ui_wait`, not sleeps. If "
+            "with observe set to ui (it returns the new screen), then `app_state` and `app_logs` with since set to a "
+            "`log_mark` taken before the step. `ui_tap_text` beats `tap`: no stale coordinates. Use `run_steps` for steps you already know. "
+            "Prefer `ui_summary` to `screenshot`: it is smaller. Use `ui_wait`, not sleeps. If "
             "`test_run` returns running, poll `test_status`. Before you finish, call `dev_options_restore`."
         )
     else:

@@ -28,7 +28,7 @@ Users install the published wheel with [pipx](https://pipx.pypa.io/stable/how-to
 adding the `mcp` extra because the MCP server needs the MCP SDK:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.3.2/adapt_adb-0.3.2-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.0/adapt_adb-0.4.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -48,10 +48,10 @@ transport name that `adapt devices` prints (a USB serial, or a wireless
 `host:port`); repeat `--device` to allow several. Do not commit your real path
 or device identifier back into these examples. Read-only observation may expose
 screens, logs and identifiers to the AI client. Remove `--read-only` only when
-you intend to expose the 14 tools that act on the phone: `tap`, `swipe`,
+you intend to expose the 15 tools that act on the phone: `tap`, `swipe`,
 `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`,
 `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`,
-`permission_revoke` and `ui_tap_text`.
+`permission_revoke`, `ui_tap_text` and `run_steps`.
 
 ## If `--device` is omitted
 

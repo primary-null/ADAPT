@@ -3,7 +3,8 @@ Developer Options profiles, runtime permissions and UI waits.
 
 Every device command here is an exact, allowlisted argv shape (`safety.AGENT_SHELL_SHAPES`)
 whose values passed a strict pattern first; a shape that does not match is refused before adb
-runs. Every tool is bounded in time and in output (`bound_payload`, about 20 KB). Nothing here
+runs. The one exception is `scroll_to`, which sends the `swipe` tool's own command with
+coordinates ADAPT computed. Every tool is bounded in time and in output (`bound_payload`, about 20 KB). Nothing here
 uses root or `kill-server`, clears data or uninstalls, and nothing chooses a device the caller
 did not name. Tools return payload dicts (an `error` key marks a failure) and do not raise
 project exceptions; the dispatcher turns an unexpected exception into its generic error.
@@ -26,8 +27,10 @@ from pathlib import Path
 from typing import Any
 
 from adapt_adb import dev_options, safety
+from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import classify, tag_payload
 from adapt_adb.mcp import tools as _t
+from adapt_adb.mcp import ui_refs, ui_select
 from adapt_adb.mcp.access import mark_untrusted_device_text
 from adapt_adb.render.ui_summary import UiDumpUnavailableError, capture_ui_summary
 
@@ -46,6 +49,14 @@ MAX_UI_NODES = 500
 DEFAULT_UI_WAIT_SECONDS = 10
 MAX_UI_WAIT_SECONDS = 55
 UI_POLL_SECONDS = 1.0
+# `scroll_to`: slow swipes, so the list stops close to where the finger does.
+MAX_SCROLLS = 8
+SCROLL_SWIPE_MS = 600
+SCROLL_PAUSE_SECONDS = 0.4
+# Clients cut a call at about 60 s; no new swipe starts after this long.
+SCROLL_LIMIT_SECONDS = 40
+# Preferred guide for a ref whose element changed; see _stale_ref() for the fallback.
+REF_STALE_FAILURE_ID = "app.ui_ref_stale"
 EXIT_INFO_MIN_SDK = 30
 
 _RUN_ID_RE = re.compile(r"[0-9a-f]{12}")
@@ -404,7 +415,7 @@ def tool_app_launch(device: str | None, package: str, activity: str | None = Non
         component = _activity_component(package, activity)
         if component is None:
             return _error("invalid_params", "`activity` must be a class name such as .MainActivity or com.example.app.MainActivity "
-                          "(or `package/class` for this package); no `$` or other characters.")
+                          "(or `package/class` for this package); no `$` or other characters.", invalid_arguments=["activity"])
     target = _target(device)
     if isinstance(target, dict):
         return target
@@ -610,15 +621,18 @@ def tool_permission_revoke(device: str | None, package: str, permission: str) ->
 
 def _validate_selector(text: Any, resource_id: Any) -> dict[str, Any] | None:
     if (text is None) == (resource_id is None):
-        return _error("invalid_params", "Pass exactly one of `text` or `resource_id`.")
+        return _error("invalid_params", "Pass exactly one of `text` or `resource_id`.", invalid_arguments=["text", "resource_id"])
     if text is not None and (not isinstance(text, str) or not 0 < len(text) <= 200 or _CONTROL_RE.search(text)):
-        return _error("invalid_params", "`text` must be 1-200 characters without control characters.")
+        return _error("invalid_params", "`text` must be 1-200 characters without control characters.", invalid_arguments=["text"])
     if resource_id is not None and not (isinstance(resource_id, str) and _RESOURCE_ID_RE.fullmatch(resource_id)):
-        return _error("invalid_params", "`resource_id` must look like com.example.app:id/button (letters, digits, `_ . : / -`).")
+        return _error("invalid_params", "`resource_id` must look like com.example.app:id/button (letters, digits, `_ . : / -`).",
+                      invalid_arguments=["resource_id"])
     return None
 
 
-def _ui_nodes(adb_path: Path, serial: str, *, allow_device_file: bool, deadline: float | None = None) -> list[dict[str, Any]] | dict[str, Any]:
+def _ui_read(adb_path: Path, serial: str, *, allow_device_file: bool, deadline: float | None = None, max_nodes: int = MAX_UI_NODES,
+             backend: str | None = None, geometry: bool = False) -> dict[str, Any]:
+    """One reading of the screen in the `ui_summary` shape, or the error payload."""
     guarded = _t.guarded_runner(adb_path)
 
     def runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
@@ -630,8 +644,8 @@ def _ui_nodes(adb_path: Path, serial: str, *, allow_device_file: bool, deadline:
     # unregisters) on the phone before the wait does instead of outliving a cut-short call.
     helper_ms = None if deadline is None else int((deadline - _MONOTONIC()) * 1000) - 1000
     try:
-        return capture_ui_summary(adb_path, serial, max_nodes=MAX_UI_NODES, runner=runner, allow_device_file=allow_device_file,
-                                  helper_timeout_ms=helper_ms)["nodes"]
+        return capture_ui_summary(adb_path, serial, max_nodes=max_nodes, runner=runner, allow_device_file=allow_device_file,
+                                  backend=backend, helper_timeout_ms=helper_ms, geometry=geometry)
     except UiDumpUnavailableError:
         return _error("ui_dump_failed", "The direct UI dump failed and the file-based fallback is disabled in read-only sessions.", "app.ui_dump_failed")
     except (safety.SafetyError, _t.UnsafeAdbServerError):
@@ -640,10 +654,9 @@ def _ui_nodes(adb_path: Path, serial: str, *, allow_device_file: bool, deadline:
         return _t.ui_dump_error_payload(exc, "ui_dump_failed", serial)
 
 
-def _select(nodes: list[dict[str, Any]], text: str | None, resource_id: str | None) -> list[dict[str, Any]]:
-    if text is not None:
-        return [n for n in nodes if n["text"] == text or n["content_desc"] == text]
-    return [n for n in nodes if n["resource_id"] == resource_id]
+def _ui_nodes(adb_path: Path, serial: str, *, allow_device_file: bool, deadline: float | None = None) -> list[dict[str, Any]] | dict[str, Any]:
+    read = _ui_read(adb_path, serial, allow_device_file=allow_device_file, deadline=deadline)
+    return read if "error" in read else read["nodes"]
 
 
 def _describe(node: dict[str, Any]) -> dict[str, Any]:
@@ -662,34 +675,129 @@ def _labels(nodes: list[dict[str, Any]], limit: int = 8) -> list[str]:
     return seen
 
 
-def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: str | None = None, index: int | None = None) -> dict[str, Any]:
-    """A fresh UI dump, then a tap at the centre of the one element matching `text` or `resource_id`."""
-    bad = _validate_selector(text, resource_id)
+def _selector(text: str | None, resource_id: str | None, match: str) -> dict[str, Any]:
+    wanted = {"text": text} if text is not None else {"resource_id": resource_id}
+    return wanted if match == "exact" else {**wanted, "match": match}
+
+
+def _stale_ref(ref: str, message: str) -> dict[str, Any]:
+    guide = REF_STALE_FAILURE_ID if REF_STALE_FAILURE_ID in GUIDES else "app.ui_no_match"
+    return _error("ui_ref_stale", f"{message} Nothing was tapped. Call ui_summary and use a `ref` from that result.", guide,
+                  selector={"ref": ref})
+
+
+def _scroll_to(adb_path: Path, serial: str, read: dict[str, Any], text: str | None, resource_id: str | None,
+               match: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Scroll down until the element shows: (the last reading or an error payload, what was done).
+
+    Stops at a match, after `MAX_SCROLLS` swipes, when a swipe changes nothing (the end of the
+    list) or when there is no area to swipe in. After a match the screen is read again until the
+    element stands still, so the tap does not land on whatever scrolls past.
+    """
+    limit = _MONOTONIC() + SCROLL_LIMIT_SECONDS
+    seen = list(read["nodes"])
+    report: dict[str, Any] = {"scrolls": 0, "scroll_ended": "limit"}
+
+    def look() -> dict[str, Any]:
+        if _t.pause(SCROLL_PAUSE_SECONDS, _SLEEP):
+            raise _t.CallCancelled()
+        return _ui_read(adb_path, serial, allow_device_file=True, backend=read.get("source"), geometry=True)
+
+    while report["scrolls"] < MAX_SCROLLS and _MONOTONIC() < limit:
+        swipe = ui_select.scroll_swipe(read.get("geometry"))
+        if swipe is None:
+            report["scroll_ended"] = "nothing_to_scroll"
+            break
+        proc = _t.send_swipe(adb_path, serial, swipe[:2], swipe[2:], SCROLL_SWIPE_MS)
+        if _failed(proc):
+            return _error("adb_error", _t._adb_error_message(proc, "swipe failed")), report
+        report["scrolls"] += 1
+        before = read
+        read = look()
+        if "error" in read:
+            return read, report
+        if ui_select.select(read["nodes"], text, resource_id, match):
+            report["scroll_ended"] = "found"
+            break
+        if ui_select.signature(read["nodes"]) == ui_select.signature(before["nodes"]):
+            report["scroll_ended"] = "end_of_list"
+            break
+        seen += read["nodes"]
+    if report["scroll_ended"] != "found":
+        return {**read, "nodes": seen}, report
+    for _ in range(3):
+        again = look()
+        if "error" in again:
+            return again, report
+        still = [n["bounds"] for n in ui_select.select(again["nodes"], text, resource_id, match)]
+        moved = still != [n["bounds"] for n in ui_select.select(read["nodes"], text, resource_id, match)]
+        read = again
+        if not moved:
+            break
+    return read, report
+
+
+def _find_by_ref(read: dict[str, Any], serial: str, ref: str) -> dict[str, Any]:
+    entry = ui_refs.lookup(serial, ref)
+    if entry is None:
+        return _stale_ref(ref, "This `ref` is unknown: it is too old, or it came from another device or server session.")
+    node = ui_refs.find_again(entry, read["nodes"])
+    return node if node is not None else _stale_ref(ref, "The element behind this `ref` changed, moved or is gone.")
+
+
+def _find_one(nodes: list[dict[str, Any]], serial: str, text: str | None, resource_id: str | None, index: int | None, match: str,
+              scrolled: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """(the one element to tap, how many matched), or (the error payload, 0)."""
+    matches = [] if scrolled.get("scroll_ended", "found") != "found" else ui_select.select(nodes, text, resource_id, match)
+    wanted = _selector(text, resource_id, match)
+    if not matches:
+        where = "in the part of the list that was scrolled through" if scrolled.get("scrolls") else "on the current screen"
+        suggestions = [{key: _clean(value, 200) for key, value in item.items()} for item in ui_select.suggest(nodes, text, resource_id)]
+        return _untrusted_error(
+            "ui_no_match", f"No element {where} matches. `suggestions` lists the closest labels, with the `match` value that would find "
+            "each one when there is one; `available` lists some visible labels.",
+            "app.ui_no_match", selector=wanted, suggestions=suggestions, available=_labels(nodes), **scrolled), 0
+    if index is None and len(matches) > 1:
+        return _untrusted_error(
+            "ui_ambiguous", f"{len(matches)} elements match; pass `index` (0-based, in screen order) or one match's `ref` to choose one.",
+            "app.ui_ambiguous", selector=wanted, match_count=len(matches),
+            matches=[{"ref": n["ref"], **_describe(n)} for n in ui_refs.assign(serial, matches[:10])], **scrolled), 0
+    chosen_index = 0 if index is None else index
+    if not 0 <= chosen_index < len(matches):
+        return _untrusted_error(
+            "ui_no_match", f"`index` {chosen_index} is out of range: {len(matches)} element(s) match.", "app.ui_no_match",
+            selector=wanted, match_count=len(matches), **scrolled), 0
+    return matches[chosen_index], len(matches)
+
+
+def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: str | None = None, index: int | None = None, *,
+                     match: str = "exact", ref: str | None = None, scroll_to: bool = False) -> dict[str, Any]:
+    """Read the screen, then tap the centre of the one element matching `text`, `resource_id` or `ref`."""
+    if ref is None:
+        bad = _validate_selector(text, resource_id)
+    else:
+        extra = [name for name, value in (("text", text), ("resource_id", resource_id)) if value is not None]
+        bad = _error("invalid_params", "Pass exactly one of `text`, `resource_id` or `ref`.", invalid_arguments=[*extra, "ref"]) if extra else None
     if bad:
         return bad
     target = _target(device)
     if isinstance(target, dict):
         return target
     adb_path, serial = target
-    nodes = _ui_nodes(adb_path, serial, allow_device_file=True)
-    if isinstance(nodes, dict):
-        return nodes
-    matches = _select(nodes, text, resource_id)
-    wanted = {"text": text} if text is not None else {"resource_id": resource_id}
-    if not matches:
-        return _untrusted_error(
-            "ui_no_match", "No element on the current screen matches. `available` lists some visible labels; call ui_summary for the rest.",
-            "app.ui_no_match", selector=wanted, available=_labels(nodes))
-    if index is None and len(matches) > 1:
-        return _untrusted_error(
-            "ui_ambiguous", f"{len(matches)} elements match; pass `index` (0-based, in screen order) to choose one.",
-            "app.ui_ambiguous", selector=wanted, match_count=len(matches), matches=[_describe(n) for n in matches[:10]])
-    chosen_index = 0 if index is None else index
-    if not 0 <= chosen_index < len(matches):
-        return _untrusted_error(
-            "ui_no_match", f"`index` {chosen_index} is out of range: {len(matches)} element(s) match.", "app.ui_no_match",
-            selector=wanted, match_count=len(matches))
-    node = matches[chosen_index]
+    read = _ui_read(adb_path, serial, allow_device_file=True, geometry=scroll_to and ref is None)
+    if "error" in read:
+        return read
+    scrolled: dict[str, Any] = {}
+    if ref is not None:
+        node, count = _find_by_ref(read, serial, ref), 1
+    else:
+        if scroll_to and not ui_select.select(read["nodes"], text, resource_id, match):
+            read, scrolled = _scroll_to(adb_path, serial, read, text, resource_id, match)
+            if "error" in read:
+                return read
+        node, count = _find_one(read["nodes"], serial, text, resource_id, index, match, scrolled)
+    if "error" in node:
+        return node
     x, y = node["center"]
     if not (0 <= x <= _t.MAX_COORDINATE and 0 <= y <= _t.MAX_COORDINATE):
         return _error("ui_no_match", "The matching element is off-screen; scroll it into view with swipe, then try again.", "app.ui_no_match")
@@ -698,12 +806,12 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
         return proc
     if _failed(proc):
         return _error("adb_error", _t._adb_error_message(proc, "tap failed"))
-    return {"ok": True, "tapped": [x, y], "match_count": len(matches), "matched": _describe(node),
+    return {"ok": True, "tapped": [x, y], "match_count": count, "matched": _describe(node), **scrolled,
             "note": "Coordinates are from a UI dump taken just now. Call ui_summary to see the result of the tap."}
 
 
 def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str | None = None, gone: bool = False,
-                 timeout_s: int = DEFAULT_UI_WAIT_SECONDS, *, allow_device_file: bool = True) -> dict[str, Any]:
+                 timeout_s: int = DEFAULT_UI_WAIT_SECONDS, *, match: str = "exact", allow_device_file: bool = True) -> dict[str, Any]:
     """Poll bounded UI dumps until an element appears (or, with `gone`, disappears), up to `timeout_s`."""
     bad = _validate_selector(text, resource_id)
     if bad:
@@ -729,7 +837,7 @@ def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str |
                 break  # another automation client holds the slot; polling cannot succeed
         else:
             good += 1
-            matches = _select(nodes, text, resource_id)
+            matches = ui_select.select(nodes, text, resource_id, match)
             met = (not matches) if gone else bool(matches)
             if met:
                 break
@@ -742,7 +850,7 @@ def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str |
     return {
         "condition": "gone" if gone else "present", "met": met, "timed_out": not met, "waited_s": round(_MONOTONIC() - started, 1),
         "timeout_s": limit, "polls": polls, "match_count": len(matches), "first_match": _describe(matches[0]) if matches else None,
-        "selector": {"text": text} if text is not None else {"resource_id": resource_id},
+        "selector": _selector(text, resource_id, match),
         "note": "Call ui_summary for the current screen. A timeout is a result, not an error: the element did not reach the condition in time.",
     }
 
@@ -874,11 +982,13 @@ def _test_args_valid(test_package: Any, runner: Any, class_name: Any, method: An
     if not safety.is_package_name(test_package):
         return _error("invalid_package", "`test_package` must be the test APK's application ID such as com.example.app.test.", "app.package_invalid")
     if not safety.is_class_name(runner) or ("." not in runner):
-        return _error("invalid_params", "`runner` must be the instrumentation runner class, for example androidx.test.runner.AndroidJUnitRunner.")
+        return _error("invalid_params", "`runner` must be the instrumentation runner class, for example androidx.test.runner.AndroidJUnitRunner.",
+                      invalid_arguments=["runner"])
     if class_name is not None and not safety.is_qualified_class_name(class_name):
-        return _error("invalid_params", "`class` must be a fully qualified test class name such as com.example.app.LoginTest.")
+        return _error("invalid_params", "`class` must be a fully qualified test class name such as com.example.app.LoginTest.",
+                      invalid_arguments=["class"])
     if method is not None and (class_name is None or not safety.is_method_name(method)):
-        return _error("invalid_params", "`method` needs `class` and must be a plain method name.")
+        return _error("invalid_params", "`method` needs `class` and must be a plain method name.", invalid_arguments=["method"])
     return None
 
 
@@ -948,7 +1058,7 @@ def _wait_for_run(run: _TestRun, seconds: float) -> None:
 def tool_test_status(run_id: str, *, allowed_devices: tuple[str, ...] | None = None) -> dict[str, Any]:
     """Progress or the final parsed result of a `test_run`."""
     if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
-        return _error("invalid_params", "`run_id` is the 12-character id test_run returned.")
+        return _error("invalid_params", "`run_id` is the 12-character id test_run returned.", invalid_arguments=["run_id"])
     with _LOCK:
         run = _RUNS.get(run_id)
     if run is None or (allowed_devices is not None and run.serial not in allowed_devices):
@@ -1133,10 +1243,12 @@ def call_tool(name: str, args: dict[str, Any], *, allow_device_file: bool = True
     elif name == "permission_revoke":
         payload = tool_permission_revoke(device, args["package"], args["permission"])
     elif name == "ui_tap_text":
-        payload = tool_ui_tap_text(device, args.get("text"), args.get("resource_id"), args.get("index"))
+        payload = tool_ui_tap_text(device, args.get("text"), args.get("resource_id"), args.get("index"), match=args.get("match", "exact"),
+                                   ref=args.get("ref"), scroll_to=bool(args.get("scroll_to", False)))
     elif name == "ui_wait":
         payload = tool_ui_wait(device, args.get("text"), args.get("resource_id"), bool(args.get("gone", False)),
-                               int(args.get("timeout_s", DEFAULT_UI_WAIT_SECONDS)), allow_device_file=allow_device_file)
+                               int(args.get("timeout_s", DEFAULT_UI_WAIT_SECONDS)), match=args.get("match", "exact"),
+                               allow_device_file=allow_device_file)
     else:
         return {"error": "unknown_tool", "message": f"Unknown tool: {name}", "devices": []}
     return bound_payload(payload)

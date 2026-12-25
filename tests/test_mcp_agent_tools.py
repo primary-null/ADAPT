@@ -179,14 +179,14 @@ def err(name: str, args: dict[str, Any], policy: AccessPolicy | None = None) -> 
 
 def test_new_tools_are_registered_in_order_after_the_existing_ones():
     names = [s["name"] for s in tools.TOOL_SCHEMAS]
-    assert names[24:37] == NEW_TOOLS and names[37:] == ["help"] and len(names) == 38
-    assert len(set(names)) == 38
+    assert names[24:37] == NEW_TOOLS and names[37:] == ["run_steps", "help"] and len(names) == 39
+    assert len(set(names)) == 39
 
 
 def test_classification_counts_and_membership():
     assert set(NEW_ACTING) <= access.MUTATING_TOOLS and not set(NEW_ACTING) & access.OBSERVATION_TOOLS
     assert set(NEW_OBSERVATION) <= access.OBSERVATION_TOOLS and not set(NEW_OBSERVATION) & access.MUTATING_TOOLS
-    assert (len(access.MUTATING_TOOLS), len(access.OBSERVATION_TOOLS)) == (14, 24)
+    assert (len(access.MUTATING_TOOLS), len(access.OBSERVATION_TOOLS)) == (15, 24)
     assert access.MUTATING_TOOLS | access.OBSERVATION_TOOLS == {s["name"] for s in tools.TOOL_SCHEMAS}
     # Every tool that takes a device is device-bound; test_status names a run instead.
     for name in NEW_TOOLS:
@@ -200,7 +200,7 @@ def test_exposed_counts_per_session_policy():
     counts = {label: sum(1 for n in names if p.exposes(n)) for label, p in {
         "full": AccessPolicy(), "read-only": AccessPolicy(read_only=True), "device": AccessPolicy(allowed_devices=("A",)),
         "read-only device": AccessPolicy(read_only=True, allowed_devices=("A",))}.items()}
-    assert counts == {"full": 38, "read-only": 24, "device": 37, "read-only device": 23}
+    assert counts == {"full": 39, "read-only": 24, "device": 38, "read-only device": 23}
 
 
 def test_annotations_of_the_new_tools():

@@ -41,7 +41,10 @@ from adapt_adb.diagnostics import logs_app
 from adapt_adb.rapid import rapid_app
 from adapt_adb.tailscale_mode import tailscale_app
 from adapt_adb.tool_catalog import tools_app
+from adapt_adb.cli_evidence import crash_command, perf_command, record_command
+from adapt_adb.cli_flow import flow_app
 from adapt_adb.cli_input import input_app
+from adapt_adb.wireless_find import find_command
 from adapt_adb.help_system import (
     GuidedGroup, emit_context_tip, group_tip, guide_payload,
     read_preferences, render_guide, save_tips, set_tip_context,
@@ -704,7 +707,10 @@ app.add_typer(dex_app, name="dex", callback=group_tip)
 app.add_typer(detect_app, name="detect", callback=group_tip)
 app.add_typer(desktop_app, name="desktop", callback=group_tip)
 app.add_typer(ssh_app, name="ssh", callback=group_tip)
+app_app.command("crash")(crash_command)
+app_app.command("perf")(perf_command)
 app.add_typer(app_app, name="app", callback=group_tip)
+app.add_typer(flow_app, name="flow", callback=group_tip)
 app.add_typer(input_app, name="input", callback=group_tip)
 app.add_typer(logs_app, name="logs", callback=group_tip)
 app.add_typer(debug_app, name="debug", callback=group_tip)
@@ -788,6 +794,8 @@ def console_command(ctx: typer.Context, no_redraw: bool = typer.Option(False, "-
 
 app.command("home", hidden=True)(console_command)
 app.command("mirror")(mirror_command)
+app.command("record")(record_command)
+app.command("find")(find_command)
 
 
 @app.command("everything")

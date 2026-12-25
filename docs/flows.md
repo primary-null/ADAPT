@@ -1,0 +1,98 @@
+# Saved flows
+
+A flow is a short list of steps, such as opening an app, tapping a button and
+waiting for a screen, saved in a `.flow.json` file. ADAPT can replay it on one
+phone or on several. AI clients can run the same steps with the MCP tool
+[`run_steps`](mcp-access.md#several-steps-in-one-call).
+
+```text
+adapt flow check examples/settings-search.flow.json
+adapt flow run examples/settings-search.flow.json -s SERIAL --var QUERY=Battery
+adapt flow run examples/settings-search.flow.json -s SERIAL --var QUERY=Battery --yes
+adapt flow run FILE -s SERIAL_1 -s SERIAL_2 --yes --json
+```
+
+`adapt flow check` reads the file and reports mistakes without contacting a phone.
+`adapt flow run` shows the steps it would run; add `--yes` to run them. You always
+name each phone with `-s`. ADAPT never picks one for you.
+
+## The file
+
+```json
+{
+  "schema": "adapt.flow/1",
+  "name": "Open the battery page",
+  "package": "com.android.settings",
+  "steps": [
+    {
+      "label": "Open Settings",
+      "tool": "app_launch",
+      "args": { "package": "com.android.settings" },
+      "expect": { "text": "Battery", "match": "contains" }
+    },
+    {
+      "label": "Open Battery",
+      "tool": "ui_tap_text",
+      "args": { "text": "Battery", "scroll_to": true }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | Always `adapt.flow/1` |
+| `name` | 1 to 120 characters |
+| `description`, `package` | Optional; shown in reports |
+| `variables` | Optional list of names the steps use as `${NAME}` |
+| `steps` | 1 to 20 steps, run in order |
+
+The file is UTF-8 JSON of at most 256 KB. Unknown or repeated fields are refused.
+
+## Steps
+
+Each step has a `tool` and its `args`, and may have a `label` and an `expect`.
+
+| Tool | Arguments |
+| --- | --- |
+| `app_launch` | `package`, optional `activity`, `wait` |
+| `app_stop`, `app_state` | `package` |
+| `app_open_link` | `uri`, optional `package` |
+| `ui_tap_text` | `text` or `resource_id`, optional `match`, `index`, `scroll_to` |
+| `ui_wait` | `text` or `resource_id`, optional `match`, `gone`, `timeout_s` (1 to 55) |
+| `tap` | `x`, `y` |
+| `swipe` | `x1`, `y1`, `x2`, `y2`, optional `duration_ms` |
+| `key` | `key`: `BACK`, `HOME`, `ENTER`, `APP_SWITCH`, `POWER` or `DEL` |
+| `type` | `text`, optional `char_delay_ms` |
+| `log_mark` | none |
+
+`match` is `exact` (the default), `ignore_case` or `contains`. `ui_tap_text` works
+on phones with different screen sizes; `tap` and `swipe` use fixed coordinates.
+
+`expect` waits after the step until an element shows, or with `"gone": true` until
+it disappears. It takes `text` or `resource_id`, optional `match`, and `timeout_s`
+from 1 to 30 (10 by default). If it is not met, the step fails.
+
+## Variables
+
+List each name in `variables`, write `${NAME}` in a step, and give its value when
+you run the flow:
+
+- `--var NAME=VALUE` for ordinary values.
+- `--var-stdin NAME` for one value read from standard input, which keeps it out of
+  your shell history.
+
+ADAPT never shows the text of a `type` step in previews, results or errors, only
+its length. Other arguments are shown, so use a private value only in `type` steps.
+Text that contains `${` is always read as a variable.
+
+## Results
+
+Every step is checked before the first one runs. Steps then run in order and stop
+at the first failure. `--timeout` limits the whole flow on each phone, from 1 to
+120 seconds (60 by default). With several phones, the flow runs on one phone after
+another, and a failure on one does not stop the others.
+
+`--json` prints one report with each phone's `status` (`passed`, `failed`,
+`timed_out`, `cancelled` or `invalid`), the steps that ran, how long each took and
+the step that failed. The command exits with `0` only if every phone passed.

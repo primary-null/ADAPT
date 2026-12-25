@@ -87,6 +87,7 @@ EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
     "ui_tap_text": {"text": "OK"},
     "ui_wait": {"text": "OK", "timeout_s": 1},
     "test_run": {"timeout_s": 1},
+    "run_steps": {"steps": [{"tool": "key", "args": {"key": "BACK"}}]},
     "diagnostic_logs": {"topic": "window"},
 }
 SCENARIOS = ("no_adb", "one_device")

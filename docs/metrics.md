@@ -1,7 +1,7 @@
 # Tool-call metrics
 
 ADAPT's MCP server keeps a small local log of its tool calls so you can see which tools fail and
-why. `adapt stats` summarises it. The log stays on this computer: ADAPT has no code that sends it
+why. `adapt stats` summarises it. The log stays on your computer: ADAPT has no code that sends it
 anywhere, and the metrics code imports no networking module (a test checks this).
 
 ## What is recorded
@@ -18,13 +18,14 @@ One JSON line per MCP tool call, with exactly these fields:
 | `duration_ms` | How long the call took, in whole milliseconds. |
 | `api_version` | The MCP tool API version. |
 | `session` | A random id made when the server process starts. It is derived from nothing, so it only groups calls from one run. |
-| `device_model` | The phone model, only if this server process already learned it from a `device_info` call for the same phone; otherwise `null`. ADAPT never runs an extra adb command to fill it. |
-| `android_sdk` | The phone's Android API level, under the same rule. |
+| `invalid_args` | For an `invalid_params` error, the names of the arguments that were wrong. Only names from the tool's own schema are written; any other name becomes `unknown`. Otherwise `null`. |
+| `device_model` | The phone model, as adb's device list names it, for a call that used a phone; otherwise `null`. ADAPT never runs an extra adb command to fill it. |
+| `android_sdk` | The phone's Android API level, only if this server process already learned it from a `device_info` or `app_state` call for the same phone; otherwise `null`. |
 | `adapt_version` | The ADAPT package version. |
 
 ## What is never recorded
 
-Tool arguments, typed text, screen or UI text, logs, package names, file or APK paths, device
+Argument values, typed text, screen or UI text, logs, package names, file or APK paths, device
 serials, IP addresses and ports, host names and user names. Each field above is produced by ADAPT
 or checked against a strict pattern (a model name that looks like an address is dropped too), so
 such data cannot slip into the file. The serial a call targets is kept in memory only, to match
@@ -73,13 +74,15 @@ adapt stats --clear              # delete the two metrics files (asks first; --y
 
 The summary shows the total calls, failure rate, time range and number of sessions; per tool the
 calls, failures, failure rate and p50/p95 duration (nearest-rank); the ten most frequent failure
-ids with their counts and the tools they came from; and calls per phone model. Lines that are not
+ids with their counts and the tools they came from; the arguments that were most often wrong; and
+calls per phone model. Lines that are not
 valid records are skipped and counted (`skipped_lines`). The text output fits 100 columns.
 
 `--json` fields: `schema`, `days`, `tool_filter`, `since`, `until`, `total_calls`,
 `failed_calls`, `failure_rate`, `first_call`, `last_call`, `sessions`, `skipped_lines`,
 `tools[]` (`tool`, `calls`, `failures`, `failure_rate`, `p50_ms`, `p95_ms`), `top_failures[]`
-(`failure_id`, `error`, `count`, `tools[]` of `tool` and `count`), `phones[]` (`device_model`,
+(`failure_id`, `error`, `count`, `tools[]` of `tool` and `count`), `invalid_arguments[]` (`tool`,
+`argument`, `count`), `phones[]` (`device_model`,
 `android_sdk`, `calls`, `failures`) and `recording` (false when `ADAPT_METRICS` turns it off).
 The JSON never includes the log's path.
 

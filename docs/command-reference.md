@@ -1,14 +1,14 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **87 visible leaf commands in 16 groups** (the root plus 15 subcommand groups: 103 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **93 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.3.2, which adds `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.4.0, which adds `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
 ## Contents
 
-[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt logs](#adapt-logs) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
+[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt flow](#adapt-flow) | [adapt logs](#adapt-logs) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
 
 ## Global options
 
@@ -115,7 +115,7 @@ Learn workflows or explore everything this installed ADAPT can do.
 | `all_commands` | `--all` | flag | no | off | Show every registered command and option. |
 | `json_output` | `--json` | flag | no | off | Emit the guide as JSON. |
 
-- 84 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
+- 91 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
 - `--all` lists every registered command and option of the installed build. A failure ID (for example `adb.not_found`) shows the same guide as `adapt explain`. An unknown topic exits 2.
 
 ```text
@@ -239,7 +239,7 @@ adapt setup --sha256 HEX_DIGEST --json
 
 *(since 0.3.0)* Install a new ADAPT build with uv without breaking the running one.
 
-**Effects.** Changes this computer: replaces uv's `adapt-adb` tool environment and its `adapt` command. With `--stop-servers` it stops the ADAPT processes it listed, and nothing else. Never touches a device.
+**Effects.** Changes your computer: replaces uv's `adapt-adb` tool environment and its `adapt` command. With `--stop-servers` it stops the ADAPT processes it listed, and nothing else. Never touches a device.
 
 | Parameter | Flags | Type | Required | Default | Description |
 |---|---|---|---|---|---|
@@ -268,7 +268,7 @@ adapt upgrade --dry-run --json
 
 ### `adapt stats`
 
-*(since 0.3.0)* Summarise this computer's MCP tool-call log.
+*(since 0.3.0)* Summarise your computer's MCP tool-call log.
 
 **Effects.** Reads local files only; no phone or network. `--clear` deletes the log's two files after asking.
 
@@ -300,7 +300,7 @@ Start the ADAPT stdio MCP server.
 | `device` | `--device` | text, repeatable | no |  | Restrict the session to this exact transport; repeat to allow several. Blank, whitespace-padded, control-character or `-`-prefixed values exit 2. |
 
 - Requires the `mcp` extra (`adapt-adb[mcp]`; from a checkout, `pip install -e ".[mcp]"`); without it the command prints an install hint and exits 2.
-- `--read-only` exposes the 24 observation tools; `--device` pins exact targets and requires `device` on the 29 device-bound tools, except that a session started with exactly one `--device` lets the 14 tools that act on the phone omit it. *(since 0.2.0)* Without `--device`, the tools that act on the phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`) still need `device` and never pick one; in 0.1.1 they use the only ready device. Error results carry a `failure` object. See [MCP access](mcp-access.md).
+- `--read-only` exposes the 24 observation tools; `--device` pins exact targets and requires `device` on the 30 device-bound tools, except that a session started with exactly one `--device` lets the 15 tools that act on the phone omit it. *(since 0.2.0)* Without `--device`, the tools that act on the phone (`tap`, `swipe`, `key`, `type`, `install_apk`, `app_launch`, `app_stop`, `app_open_link`, `test_run`, `dev_options_apply`, `dev_options_restore`, `permission_grant`, `permission_revoke`, `ui_tap_text`, and `run_steps` since 0.4.0) still need `device` and never pick one; in 0.1.1 they use the only ready device. Error results carry a `failure` object. See [MCP access](mcp-access.md).
 - Never prints a banner, tips or progress to stdout; logging goes to stderr. Do not run it expecting an interactive prompt.
 - *(since 0.2.0)* The server sends short orientation `instructions` at initialization (built by `adapt_adb/agent_guide.py`, the module behind `adapt agent primer`) and advertises a `title` and the standard annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on every tool, derived from the observation/acting classification in `mcp/access.py`. Offline-tested only; no AI client has been observed reading them. The server also serves static `adapt://` resources and the `help` tool (see [MCP access](mcp-access.md#resources-and-the-help-tool)); prompts are not implemented.
 
@@ -369,6 +369,28 @@ Connect to an Android device over Wi-Fi (official adb connect).
 adapt connect 192.0.2.10:CONNECT_PORT
 ```
 
+### `adapt find`
+
+*(since 0.4.0)* Find phones advertising wireless debugging on every local IPv4 adapter.
+
+**Effects.** Runs `adb devices` and `adb mdns services`, and sends mDNS questions on the local network. With `--connect`, runs `adb connect` for phones that are not ready.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `connect` | `--connect` | flag | no | off | Run adb connect for found phones that adb does not already list as ready. |
+| `serial` | `--serial` `-s` | text | no |  | Limit discovery and connection to one phone's hardware serial. |
+| `timeout` | `--timeout` `-t` | number (1-15) | no | 5.0 | Listening time in seconds (1-15); stops early after 2 s of quiet once a phone answers. |
+| `json_output` | `--json` | flag | no | off | Print one JSON object on stdout. |
+
+- Finds phones that are already paired with your computer. It never pairs, changes nothing on the phone and never restarts the ADB server.
+- Exit 0 found or connected, 1 not found with `--connect` or a failed connection, 2 bad options, 3 unsafe shared ADB server. Details: [finding phones](finding-phones.md).
+
+```text
+adapt find
+adapt find --connect --serial SERIAL
+adapt find --json
+```
+
 ### `adapt mirror`
 
 Show and control one device's screen in a window: phone, tablet or watch.
@@ -388,6 +410,28 @@ Show and control one device's screen in a window: phone, tablet or watch.
 ```text
 adapt mirror -s SERIAL
 adapt mirror -s SERIAL --yes
+```
+
+### `adapt record`
+
+*(since 0.4.0)* Record a bounded 1-60 s MP4 video of one device's screen without overwriting local files.
+
+**Effects.** Records on the device, copies the video to your computer and deletes the copy on the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `output` | `--output` `-o` | path | yes |  | New local .mp4 file path to create; existing files are never overwritten. |
+| `device` | `--device` `--serial` `-s` | text | no |  | Exact ADB transport from `adapt devices` (required; recording acts on the device). |
+| `duration` | `--duration` `--seconds` | integer | no | 10 | Recording time limit in seconds (1-60). |
+| `bit_rate` | `--bit-rate` | integer | no | 4000000 | Video bit rate in bits per second (100000-50000000). |
+| `package` | `--package` | text | no |  | Optional application ID being tested (screenrecord captures the entire visible screen). |
+| `json_output` | `--json` | flag | no | off | Emit one JSON object with `schema` on stdout. |
+
+- The file must not exist yet; ADAPT never overwrites one. The video shows everything on the screen. Details: [recordings](app-evidence.md#adapt-record).
+
+```text
+adapt record -s SERIAL --output clip.mp4
+adapt record -s SERIAL --output clip.mp4 --duration 30 --json
 ```
 
 ### `adapt guide`
@@ -1248,6 +1292,95 @@ Preview, then with --yes uninstall one user-installed app and erase its data for
 ```text
 adapt app uninstall -s SERIAL --package com.example.app
 adapt app uninstall -s SERIAL --package com.example.app --expect-version-code 42 --yes
+```
+
+### `adapt app crash`
+
+*(since 0.4.0)* Check whether an installed app crashed or stopped responding, combining exit-info and crash logcat.
+
+**Effects.** Reads Android's exit records (Android 11+) and the crash log. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `package` | `--package` | text | yes |  | Exact Android application ID, for example com.example.app. |
+| `device` | `--device` `--serial` `-s` | text | no |  | ADB transport name from `adapt devices` (required when more than one device is connected). |
+| `since` | `--since` | text | no |  | Only report crashes or ANRs at or after this device log mark (MM-DD HH:MM:SS.mmm). |
+| `lines` | `--lines` | integer | no | 500 | Maximum crash-buffer lines to inspect (1-2000). |
+| `json_output` | `--json` | flag | no | off | Emit one JSON object with `schema` on stdout. |
+
+- `kind` is `java_crash`, `native_crash`, `anr`, `none_found` or `unknown`. `none_found` covers only what the phone still holds. Details: [crashes](app-evidence.md#adapt-app-crash).
+
+```text
+adapt app crash -s SERIAL --package com.example.app
+adapt app crash -s SERIAL --package com.example.app --since "12-25 10:00:00.000" --json
+```
+
+### `adapt app perf`
+
+*(since 0.4.0)* Capture a `gfxinfo` and `meminfo` snapshot, reset frame counters, or measure a cold start.
+
+**Effects.** Reads frame and memory statistics. `--reset-frames` sets the app's frame counts to zero; `--cold-start` closes and opens the app.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `package` | `--package` | text | yes |  | Exact Android application ID, for example com.example.app. |
+| `device` | `--device` `--serial` `-s` | text | no |  | ADB transport name from `adapt devices` (always required with --reset-frames or --cold-start). |
+| `reset` | `--reset-frames` | flag | no | off | Reset accumulated `dumpsys gfxinfo` frame stats for this app (acts on the device). |
+| `cold_start` | `--cold-start` | flag | no | off | Force-stop and launch the app with `am start -W` to measure cold start time (acts on the device). |
+| `activity` | `--activity` | text | no |  | With --cold-start: activity class such as .MainActivity (default: launcher activity). |
+| `json_output` | `--json` | flag | no | off | Emit one JSON object with `schema` on stdout. |
+
+- The app must be running. A value the phone does not report is `null` with a reason. Details: [performance](app-evidence.md#adapt-app-perf).
+
+```text
+adapt app perf -s SERIAL --package com.example.app
+adapt app perf -s SERIAL --package com.example.app --cold-start --json
+```
+
+## `adapt flow`
+
+Check, preview and replay saved steps on phones you name.
+
+### `adapt flow check`
+
+*(since 0.4.0)* Validate a `.flow.json` file offline without contacting any device.
+
+**Effects.** Offline. Reads one flow file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | `FILE` (argument) | path | yes |  | Path to a `.flow.json` file (UTF-8, at most 256 KB). |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit 0 valid, 1 not valid. The file format is described in [saved flows](flows.md).
+
+```text
+adapt flow check login.flow.json
+adapt flow check login.flow.json --json
+```
+
+### `adapt flow run`
+
+*(since 0.4.0)* Preview or run a validated `.flow.json` file across one or more explicitly named devices.
+
+**Effects.** Without `--yes`, contacts no phone. With `--yes`, taps, types, opens and closes apps on the phones you name.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | `FILE` (argument) | path | yes |  | Path to a `.flow.json` file (UTF-8, at most 256 KB). |
+| `devices` | `--serial` `-s` `--device` | text, repeatable | yes |  | Exact ADB target from `adapt devices`; repeat for several phones. |
+| `var` | `--var` | text, repeatable | no |  | Bind a declared variable as `NAME=VALUE`; repeat for several. |
+| `var_stdin` | `--var-stdin` | text, repeatable | no |  | Read one declared variable's value from stdin (pass at most once). |
+| `timeout_s` | `--timeout` | integer | no | 60 | Total time limit per device in seconds (1-120). |
+| `yes` | `--yes` `-y` | flag | no | off | Execute the steps on each device. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Steps run in order and stop at the first failure. With several `-s`, the flow runs on one phone after another. Exit 0 if every phone passed, 1 otherwise.
+- The text of `type` steps is never shown, only its length.
+
+```text
+adapt flow run login.flow.json -s SERIAL
+adapt flow run login.flow.json -s SERIAL --var NAME=VALUE --yes --json
 ```
 
 ## `adapt logs`

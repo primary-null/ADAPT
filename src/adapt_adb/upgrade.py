@@ -25,6 +25,7 @@ This module must import only the standard library at module level: the helper ru
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -45,6 +46,11 @@ COMMAND = "adapt"
 DEFAULT_REPOSITORY = "https://github.com/primary-null/ADAPT"
 UV_INSTALL_DOCS = "https://docs.astral.sh/uv/getting-started/installation/"
 BACKUP_PREFIX = ".adapt-upgrade-backup-"
+RELEASES_DIR = "adapt-releases"
+CHECKSUMS_FILE = "SHA256SUMS.txt"
+MAX_CHECKSUMS_BYTES = 64 * 1024
+MAX_WHEEL_BYTES = 100 * 1024 * 1024
+DOWNLOAD_TIMEOUT_S = 60
 
 UV_QUERY_TIMEOUT_S = 20
 PROCESS_LIST_TIMEOUT_S = 30
@@ -550,6 +556,75 @@ def release_wheel_url(version: str, repository: str | None = None) -> str:
     return f"{repo}/releases/download/v{version}/{DIST}-{version}-py3-none-any.whl"
 
 
+def _is_release_host(url: str) -> bool:
+    """https on GitHub itself, or on the file hosts GitHub redirects release downloads to."""
+    try:
+        parts = urlparse(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return (parts.scheme == "https" and port in (None, 443) and parts.username is None
+            and (host == "github.com" or host.endswith(".githubusercontent.com")))
+
+
+def _download(url: str, limit: int) -> bytes:
+    """Read a release file of at most `limit` bytes, refusing any redirect that leaves GitHub."""
+    from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+    class StayOnGitHub(HTTPRedirectHandler):
+        def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+            if not _is_release_host(newurl):
+                raise OSError("the download was redirected away from GitHub")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    if not _is_release_host(url):
+        raise OSError("the download address is not on GitHub")
+    request = Request(url, headers={"User-Agent": "adapt-upgrade"})
+    with build_opener(StayOnGitHub()).open(request, timeout=DOWNLOAD_TIMEOUT_S) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise OSError(f"the file is larger than {limit} bytes")
+    return data
+
+
+def published_sha256(listing: str, name: str) -> str | None:
+    """The SHA-256 of `name` in a SHA256SUMS.txt listing, or None if it is absent or listed twice."""
+    found = re.findall(rf"^([0-9a-fA-F]{{64}}) [ *]{re.escape(name)}[ \t]*\r?$", listing, re.MULTILINE)
+    return found[0].lower() if len(found) == 1 else None
+
+
+def fetch_release_wheel(source: dict[str, Any], download: Callable[[str, int], bytes] = _download) -> str | None:
+    """Download the release wheel to `source["value"]`'s file and check it. An error message, or None.
+
+    uv ignores a wrong `#sha256=` on a `uv tool install` address, so ADAPT checks the file itself and
+    gives uv the checked copy.
+    """
+    wheel, url = Path(source["wheel"]), source["url"]
+    sums_url = url.rsplit("/", 1)[0] + "/" + CHECKSUMS_FILE
+    try:
+        expected = published_sha256(download(sums_url, MAX_CHECKSUMS_BYTES).decode("utf-8"), wheel.name)
+    except Exception as exc:  # noqa: BLE001 - any network or parse failure becomes a message
+        return f"could not read the published checksums at {sums_url}: {exc}"
+    if expected is None:
+        return f"{sums_url} does not list one checksum for {wheel.name}"
+    try:
+        data = download(url, MAX_WHEEL_BYTES)
+    except Exception as exc:  # noqa: BLE001
+        return f"could not download {url}: {exc}"
+    if hashlib.sha256(data).hexdigest() != expected:
+        return f"the downloaded {wheel.name} does not match its published SHA-256 checksum"
+    partial = wheel.with_name(f"{wheel.name}.{os.getpid()}.part")
+    try:
+        wheel.parent.mkdir(parents=True, exist_ok=True)
+        partial.write_bytes(data)
+        os.replace(partial, wheel)
+    except OSError as exc:
+        partial.unlink(missing_ok=True)
+        return f"could not save {wheel}: {exc}"
+    return None
+
+
 def _fetch_json(url: str) -> Any:
     from urllib.request import Request, urlopen
     request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "adapt-upgrade"})
@@ -557,8 +632,8 @@ def _fetch_json(url: str) -> Any:
         return json.loads(response.read().decode("utf-8"))
 
 
-def latest_release(fetch: Callable[[str], Any] = _fetch_json, repository: str | None = None) -> tuple[str, str] | str:
-    """(version, wheel URL) of the newest GitHub release with a wheel, or an error message.
+def latest_release(fetch: Callable[[str], Any] = _fetch_json, repository: str | None = None) -> tuple[str | None, str]:
+    """(version, "") of the newest GitHub release with a wheel, or (None, error message).
 
     ADAPT is published as GitHub release assets, not on PyPI, so a bare `adapt-adb` from PyPI could be
     someone else's package: upgrades never install by name from an index.
@@ -569,8 +644,8 @@ def latest_release(fetch: Callable[[str], Any] = _fetch_json, repository: str | 
     try:
         releases = fetch(api)
     except Exception as exc:  # noqa: BLE001 - any network or parse failure becomes a message
-        return f"could not read the release list at {api}: {exc}"
-    best: tuple[Any, str, str] | None = None
+        return None, f"could not read the release list at {api}: {exc}"
+    best: Any = None
     for release in releases if isinstance(releases, list) else []:
         if not isinstance(release, dict) or release.get("draft"):
             continue
@@ -580,18 +655,25 @@ def latest_release(fetch: Callable[[str], Any] = _fetch_json, repository: str | 
         except InvalidVersion:
             continue
         wheel = f"{DIST}-{version}-py3-none-any.whl"
-        url = next((a.get("browser_download_url") for a in release.get("assets") or []
-                    if isinstance(a, dict) and a.get("name") == wheel), None)
-        if url and (best is None or version > best[0]):
-            best = (version, str(version), str(url))
+        has_wheel = any(isinstance(a, dict) and a.get("name") == wheel for a in release.get("assets") or [])
+        if has_wheel and (best is None or version > best):
+            best = version
     if best is None:
-        return f"no release with a {DIST} wheel was found at {api}"
-    return best[1], best[2]
+        return None, f"no release with a {DIST} wheel was found at {api}"
+    return str(best), ""
+
+
+def _release_source(name: str, version: str, install: Install) -> dict[str, Any]:
+    # Kept beside uv's tool folder, not in a temporary one: uv's receipt and the way back name this file.
+    url = release_wheel_url(version)
+    wheel = Path(install.tool_dir).resolve().parent / RELEASES_DIR / url.rsplit("/", 1)[1]
+    return {"spec": f"{name} @ {wheel.as_uri()}", "kind": "release", "value": version, "reinstall": True,
+            "url": url, "wheel": str(wheel)}
 
 
 def resolve_source(from_path: str | None, version: str | None, extras: list[str], install: Install,
                    fetch: Callable[[str], Any] = _fetch_json) -> dict[str, Any]:
-    """{"spec", "kind", "value", "reinstall"} or {"error"}."""
+    """{"spec", "kind", "value", "reinstall"} or {"error"}; a release also has its "url" and local "wheel"."""
     name = PACKAGE + (f"[{','.join(extras)}]" if extras else "")
     if from_path and version:
         return {"error": "Use --from or --version, not both."}
@@ -613,18 +695,17 @@ def resolve_source(from_path: str | None, version: str | None, extras: list[str]
         version = version.removeprefix("v")
         if not _VERSION_RE.match(version):
             return {"error": f"--version {version}: expected a release number such as 0.1.1."}
-        url = release_wheel_url(version)
-        return {"spec": f"{name} @ {url}", "kind": "release", "value": version, "reinstall": True}
+        return _release_source(name, version, install)
     source = install.source or {}
     if source.get("kind") == "directory" and Path(source["value"]).is_dir():
         path = Path(source["value"]).resolve()
         return {"spec": f"{name} @ {path.as_uri()}", "kind": "directory", "value": str(path), "reinstall": True,
                 "note": "No --from or --version: rebuilding from the folder the current install came from."}
-    found = latest_release(fetch)
-    if isinstance(found, str):
-        return {"error": f"Could not find the latest release: {found}. Pass --from PATH or --version X.Y.Z."}
-    return {"spec": f"{name} @ {found[1]}", "kind": "release", "value": found[0], "reinstall": True,
-            "note": f"No --from or --version: installing the newest release, {found[0]}."}
+    newest, problem = latest_release(fetch)
+    if newest is None:
+        return {"error": f"Could not find the latest release: {problem}. Pass --from PATH or --version X.Y.Z."}
+    return {**_release_source(name, newest, install),
+            "note": f"No --from or --version: installing the newest release, {newest}."}
 
 
 # --- the plan -------------------------------------------------------------------------------
@@ -695,6 +776,8 @@ def render_plan(plan: dict[str, Any]) -> list[str]:
     lines.append("  Running ADAPT:  " + ("none besides this command" if not plan["servers"] else f"{len(plan['servers'])} other"))
     lines += [f"    pid {s['pid']}  {s['command']}  started by {', under '.join(s['started_by'])}" for s in plan["servers"]]
     steps = []
+    if plan["source"].get("url"):
+        steps.append(f"Download {plan['source']['url']} and check it against the release's {CHECKSUMS_FILE}.")
     if plan["mode"] == "handoff":
         steps.append("A helper outside the tool folder waits for this command to exit (it holds the shim open).")
     if plan["installed"]["exists"]:
@@ -882,7 +965,7 @@ def run(*, from_path: str | None, version: str | None, extras: str, stop: bool, 
         echo: Callable[..., None], which: Callable[[str], str | None] = shutil.which, runner: Runner = subprocess.run,
         list_procs: Callable[[], list[Proc] | None] | None = None, kill: Callable[[int, int], None] = os.kill,
         alive: Callable[[int], bool] = pid_alive, fetch: Callable[[str], Any] = _fetch_json,
-        popen: Callable[..., Any] = subprocess.Popen, handoff: bool | None = None, self_pid: int | None = None) -> int:
+        download: Callable[[str, int], bytes] = _download, popen: Callable[..., Any] = subprocess.Popen, handoff: bool | None = None, self_pid: int | None = None) -> int:
     """`adapt upgrade`. Returns the exit code: 0 done/planned/handed off, 1 failed, 2 refused."""
     list_procs = list_procs or (lambda: list_processes(runner))
     out: list[str] = []
@@ -942,6 +1025,13 @@ def run(*, from_path: str | None, version: str | None, extras: str, stop: bool, 
         say("  - run it again with --stop-servers, which stops only the processes listed above.")
         say("    Their apps show ADAPT as disconnected until they restart it, and then they get the new version.")
         return finish(EXIT_REFUSED, {"status": "refused", "reason": "servers_running", "plan": plan})
+    if source.get("url"):
+        # Before anything is stopped or moved, so a bad download leaves everything as it was.
+        problem = fetch_release_wheel(source, download)
+        if problem:
+            say(f"The release was not installed: {problem}. Nothing was changed.")
+            return finish(EXIT_FAILED, {"status": "failed", "reason": "release_not_verified", "error": problem, "plan": plan})
+        say(f"Downloaded {Path(source['wheel']).name}; it matches its published checksum.")
     if servers:
         say("Stopping the ADAPT processes listed below, and nothing else:")
         for s in servers:

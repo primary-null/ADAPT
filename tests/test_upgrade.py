@@ -6,6 +6,7 @@ process names are placeholders.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -361,8 +362,10 @@ def test_from_a_folder_must_be_an_adapt_checkout(box, tmp_path):
 
 def test_a_version_installs_the_github_release_wheel_never_a_package_index_name(box):
     source = upgrade.resolve_source(None, "v0.2.0", ["mcp"], box.install)
-    assert source["spec"] == ("adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/"
-                              "v0.2.0/adapt_adb-0.2.0-py3-none-any.whl")
+    assert source["url"] == ("https://github.com/primary-null/ADAPT/releases/download/"
+                             "v0.2.0/adapt_adb-0.2.0-py3-none-any.whl")
+    wheel = box.tool_dir.resolve().parent / "adapt-releases" / "adapt_adb-0.2.0-py3-none-any.whl"
+    assert source["wheel"] == str(wheel) and source["spec"] == f"adapt-adb[mcp] @ {wheel.as_uri()}"
     assert "expected a release number" in upgrade.resolve_source(None, "latest; rm", ["mcp"], box.install)["error"]
     assert "not both" in upgrade.resolve_source(str(box.checkout), "0.2.0", ["mcp"], box.install)["error"]
 
@@ -378,12 +381,75 @@ def test_no_option_rebuilds_from_the_install_folder_or_takes_the_newest_release(
         {"tag_name": "v0.1.1", "assets": [{"name": "adapt_adb-0.1.1-py3-none-any.whl", "browser_download_url": "u11"}]},
     ]
     source = upgrade.resolve_source(None, None, ["mcp"], box.install, fetch=lambda url: releases)
-    assert source["spec"] == "adapt-adb[mcp] @ u21" and source["value"] == "0.2.1"
+    # The address is built here; the one in the release list is never used.
+    assert source["url"] == upgrade.release_wheel_url("0.2.1") and source["value"] == "0.2.1"
 
     def offline(url):
         raise OSError("no network")
 
     assert "--from PATH or --version" in upgrade.resolve_source(None, None, ["mcp"], box.install, fetch=offline)["error"]
+
+
+WHEEL = b"wheel bytes"
+WHEEL_NAME = "adapt_adb-0.2.0-py3-none-any.whl"
+GOOD_SUMS = f"{hashlib.sha256(WHEEL).hexdigest()}  {WHEEL_NAME}\n{'0' * 64}  adapt_adb-0.2.0.tar.gz\n"
+
+
+def fake_download(sums, wheel=WHEEL):
+    def download(url, limit):
+        answer = sums if url.endswith("/v0.2.0/SHA256SUMS.txt") else wheel
+        if isinstance(answer, Exception):
+            raise answer
+        return answer.encode() if isinstance(answer, str) else answer
+    return download
+
+
+def test_a_release_is_installed_from_the_checked_copy(box):
+    uv = FakeUv(box)
+    code, text, _ = invoke(box, [], uv, version="0.2.0", download=fake_download(GOOD_SUMS))
+    wheel = box.tool_dir.resolve().parent / "adapt-releases" / WHEEL_NAME
+    assert code == 0 and "matches its published checksum" in text
+    assert wheel.read_bytes() == WHEEL and [p.name for p in wheel.parent.iterdir()] == [WHEEL_NAME]
+    assert uv.installs()[0][-1] == f"adapt-adb[mcp] @ {wheel.as_uri()}"
+
+
+@pytest.mark.parametrize(("sums", "wheel", "reason"), [
+    (GOOD_SUMS, b"other bytes", "does not match"),
+    (f"{'0' * 64}  something-else.whl\n", WHEEL, "does not list one checksum"),
+    (GOOD_SUMS + f"{'0' * 64}  {WHEEL_NAME}\n", WHEEL, "does not list one checksum"),
+    (OSError("HTTP Error 404: Not Found"), WHEEL, "could not read the published checksums"),
+    (GOOD_SUMS, OSError("reset"), "could not download"),
+])
+def test_an_unverified_release_changes_nothing_and_stops_no_server(box, sums, wheel, reason):
+    uv = FakeUv(box)
+    code, text, killed = invoke(box, procs_with_server(box), uv, version="0.2.0", stop=True,
+                                download=fake_download(sums, wheel))
+    assert code == 1 and reason in text and "Nothing was changed" in text
+    assert killed == [] and uv.installs() == []
+    assert (box.env / "marker.txt").read_text(encoding="utf-8") == "old"
+    assert not (box.tool_dir.parent / "adapt-releases").exists()
+
+
+def test_a_dry_run_shows_the_check_and_downloads_nothing(box):
+    def download(url, limit):
+        raise AssertionError("a dry run must not download")
+    code, text, _ = invoke(box, [], FakeUv(box), version="0.2.0", dry_run=True, download=download)
+    assert code == 0 and "SHA256SUMS.txt" in text and upgrade.release_wheel_url("0.2.0") in text
+
+
+@pytest.mark.parametrize(("url", "ok"), [
+    ("https://github.com/primary-null/ADAPT/releases/download/v1/x.whl", True),
+    ("https://release-assets.githubusercontent.com/x", True),
+    ("http://github.com/x", False),
+    ("https://github.com.example.invalid/x", False),
+    ("https://evilgithubusercontent.com/x", False),
+    ("https://github.com@example.invalid/x", False),
+    ("https://github.com:8443/x", False),
+    ("https://github.com:bad/x", False),
+    ("file:///etc/passwd", False),
+])
+def test_downloads_stay_on_github(url, ok):
+    assert upgrade._is_release_host(url) is ok
 
 
 def test_rollback_from_the_same_folder_says_to_check_out_the_old_commit(box):

@@ -55,7 +55,8 @@ release, and, for a local dev build only, the source folder with the home folder
 Users who installed with uv upgrade with `adapt upgrade` (`--from PATH` for a checkout or wheel,
 `--version X.Y.Z` for a GitHub release; with neither it rebuilds from the folder the install came
 from, or takes the newest release). It never installs `adapt-adb` by name from PyPI, where the name
-could belong to someone else.
+could belong to someone else. A release wheel is installed only if it matches the release's
+`SHA256SUMS.txt`, so every release must include that file.
 
 Why not plain `uv tool install --force`: on Windows a running `adapt mcp` keeps the `adapt.exe` shim,
 the tool environment's `python.exe` and the environment folder locked. uv deletes the environment

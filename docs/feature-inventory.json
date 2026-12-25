@@ -17,12 +17,12 @@
     "authored_help_topics": 91,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 4076,
-    "python_test_files": 105,
-    "native_tests": 119,
-    "failure_guides": 331
+    "python_tests": 4121,
+    "python_test_files": 104,
+    "native_tests": 126,
+    "failure_guides": 334
   },
-  "counts_basis": "Counts describe 0.4.0. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 33 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
+  "counts_basis": "Counts describe 0.4.1. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
     "configured_api_baselines": 9,
     "python_tests": 917,

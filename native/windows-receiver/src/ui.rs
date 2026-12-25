@@ -2,7 +2,7 @@ use crate::{
     input::{self, Gesture},
     media::fit_rect,
     protocol,
-    runtime::{AppState, Phase, STATE_CHANGED, VIDEO_STARTED, VIDEO_STOPPED},
+    runtime::{AppState, Phase, APPROVAL_NEEDED, STATE_CHANGED, VIDEO_STARTED, VIDEO_STOPPED},
     settings::{self, Quality},
 };
 use anyhow::Result;
@@ -14,14 +14,14 @@ use std::{
     time::Instant,
 };
 use windows::{
-    core::{w, PCWSTR},
+    core::{s, w, HRESULT, PCWSTR},
     Win32::{
         Foundation::*,
         Graphics::{
             Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE},
             Gdi::*,
         },
-        System::{ApplicationInstallationAndServicing::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        System::{ApplicationInstallationAndServicing::*, LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW}, Threading::CreateMutexW},
         UI::{
             Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::{ShellExecuteW, SetWindowSubclass, RemoveWindowSubclass, DefSubclassProc},
             WindowsAndMessaging::*,
@@ -34,6 +34,11 @@ const SAVE: usize = 102;
 const CANCEL: usize = 103;
 const LOG: usize = 104;
 const DISCONNECT: usize = 105;
+const FORGET: usize = 106;
+const TOP: usize = 203;
+const ASK: usize = 209;
+/// How long the question about a new phone waits before it answers itself with no.
+const ASK_SECONDS: usize = 30;
 const HELPER: usize = 204;
 const SPEED_LABEL: usize = 205;
 const SESSION: usize = 206;
@@ -61,6 +66,7 @@ struct App {
     quality: Cell<HWND>,
     speed: Cell<HWND>,
     top: Cell<HWND>,
+    ask: Cell<HWND>,
     information: Cell<HWND>,
     regular: Cell<HFONT>,
     title: Cell<HFONT>,
@@ -97,6 +103,7 @@ impl App {
             quality: Cell::new(HWND::default()),
             speed: Cell::new(HWND::default()),
             top: Cell::new(HWND::default()),
+            ask: Cell::new(HWND::default()),
             information: Cell::new(HWND::default()),
             regular: Cell::new(HFONT::default()),
             title: Cell::new(HFONT::default()),
@@ -498,15 +505,20 @@ impl App {
         SendMessageW(speed, TBM_SETRANGE, WPARAM(1), LPARAM(30 | (120 << 16)));
         SendMessageW(speed, TBM_SETPOS, WPARAM(1), LPARAM(settings.scroll_speed as isize));
         self.speed.set(speed);
-        let top = control(w!("BUTTON"), "&Keep window on top", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 203);
-        // Classic checkbox honours WM_CTLCOLORBTN, unlike the light themed label.
-        let _ = SetWindowTheme(top, w!(""), w!(""));
-        SendMessageW(top, BM_SETCHECK, WPARAM(settings.always_on_top as usize), LPARAM(0));
-        let _ = SetWindowSubclass(top, Some(settings_button_proc), 1, 0);
-        self.top.set(top);
+        for (cell, id, label, on) in [
+            (&self.top, TOP, "&Keep window on top", settings.always_on_top),
+            (&self.ask, ASK, "&Ask before a new phone connects", settings.ask_before_connecting),
+        ] {
+            let checkbox = control(w!("BUTTON"), label, BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, id);
+            // Classic checkbox honours WM_CTLCOLORBTN, unlike the light themed label.
+            let _ = SetWindowTheme(checkbox, w!(""), w!(""));
+            SendMessageW(checkbox, BM_SETCHECK, WPARAM(on as usize), LPARAM(0));
+            let _ = SetWindowSubclass(checkbox, Some(settings_button_proc), 1, 0);
+            cell.set(checkbox);
+        }
         control(w!("STATIC"), "Session", 0, SESSION);
         self.information.set(control(w!("STATIC"), &self.connection_info(), 0, INFO));
-        for (id, label) in [(LOG, "&Diagnostics"), (DISCONNECT, "D&isconnect"), (CANCEL, "&Cancel"), (SAVE, "&Save")] {
+        for (id, label) in [(LOG, "&Diagnostics"), (DISCONNECT, "D&isconnect"), (FORGET, "&Forget phones"), (CANCEL, "&Cancel"), (SAVE, "&Save")] {
             let button = control(w!("BUTTON"), label, BS_OWNERDRAW as u32 | WS_TABSTOP.0, id);
             let _ = SetWindowSubclass(button, Some(settings_button_proc), 1, 0);
         }
@@ -548,7 +560,8 @@ impl App {
         place(SPEED_LABEL, unit*3, y, content, line, true); y += line + unit;
         SendMessageW(self.speed.get(), TBM_SETTHUMBLENGTH, WPARAM((row-unit) as usize), LPARAM(0));
         place(202, unit*3, y, content, row, false); y += row + unit;
-        place(203, unit*3, y, content, row, false); y += row + unit*3;
+        place(TOP, unit*3, y, content, row, false); y += row;
+        place(ASK, unit*3, y, content, row, false); y += row + unit*3;
         place(SESSION, unit*3, y, content, line, true); y += line + unit;
         // Reserve for the longer connected status, even while disconnected.
         let info = measured(dc, regular, "Connected: 1920 x 1080, 60 FPS selected\nLive: 120.0 FPS decoded - Windows native video", content).bottom
@@ -558,7 +571,8 @@ impl App {
         let diag = button_width("Diagnostics");
         let disconnect = button_width("Disconnect");
         place(LOG, unit*3, y, diag, row, false);
-        place(DISCONNECT, unit*4+diag, y, disconnect, row, false); y += row + unit*4;
+        place(DISCONNECT, unit*4+diag, y, disconnect, row, false);
+        place(FORGET, unit*5+diag+disconnect, y, button_width("Forget phones"), row, false); y += row + unit*4;
         let save = button_width("Save").max(unit*12);
         let cancel = button_width("Cancel").max(unit*12);
         place(CANCEL, width-unit*4-save-cancel, y, cancel, row, false);
@@ -582,6 +596,9 @@ impl App {
         if let Ok(child) = GetDlgItem(window, DISCONNECT as i32) {
             let _ = EnableWindow(child, self.state.session_active.load(Ordering::Acquire));
         }
+        if let Ok(child) = GetDlgItem(window, FORGET as i32) {
+            let _ = EnableWindow(child, !self.state.settings.lock().unwrap().allowed_phones.is_empty());
+        }
     }
     fn connection_info(&self) -> String {
         if let Some(mode) = self.mode() {
@@ -604,6 +621,8 @@ impl App {
             SendMessageW(self.speed.get(), TBM_GETPOS, WPARAM(0), LPARAM(0)).0 as u32;
         settings.always_on_top = SendMessageW(self.top.get(), BM_GETCHECK, WPARAM(0), LPARAM(0)).0
             == BST_CHECKED.0 as isize;
+        settings.ask_before_connecting = SendMessageW(self.ask.get(), BM_GETCHECK, WPARAM(0), LPARAM(0)).0
+            == BST_CHECKED.0 as isize;
         settings::save(&settings)?;
         *self.state.settings.lock().unwrap() = settings.clone();
         SetWindowPos(
@@ -620,6 +639,65 @@ impl App {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )?;
         Ok(())
+    }
+    fn change_phones(&self, change: impl FnOnce(&mut settings::Settings)) -> Result<()> {
+        let mut settings = self.state.settings.lock().unwrap().clone();
+        change(&mut settings);
+        settings::save(&settings)?;
+        *self.state.settings.lock().unwrap() = settings;
+        Ok(())
+    }
+    /// Ask whether the waiting phone may connect. "Don't allow" is the default,
+    /// and the answer when the question closes, times out or cannot be shown.
+    unsafe fn ask_about_phone(&self) {
+        let Some(question) = self.state.pending_approval() else { return };
+        self.release(false);
+        if IsIconic(self.parent.get()).as_bool() {
+            let _ = ShowWindow(self.parent.get(), SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(self.parent.get());
+        let _ = FlashWindow(self.parent.get(), true);
+        let owner = if self.dialog.get().is_invalid() { self.parent.get() } else { self.dialog.get() };
+        let heading = wide(&format!("Allow \u{201c}{}\u{201d} to connect?", shown_name(&question.name)));
+        let buttons = [
+            TASKDIALOG_BUTTON { nButtonID: IDYES.0, pszButtonText: w!("Allow") },
+            TASKDIALOG_BUTTON { nButtonID: IDNO.0, pszButtonText: w!("Don't allow") },
+        ];
+        let waiting = Waiting { state: &self.state, number: question.number };
+        let config = TASKDIALOGCONFIG {
+            cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+            hwndParent: owner,
+            dwFlags: TDF_CALLBACK_TIMER | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_ALLOW_DIALOG_CANCELLATION,
+            pszWindowTitle: w!("ADAPT Wireless DeX"),
+            pszMainInstruction: PCWSTR(heading.as_ptr()),
+            pszContent: w!("It will show its screen in this window and receive your mouse and keyboard while you use it here. A device can choose any name, so allow it only if you just started this from your phone."),
+            cButtons: buttons.len() as u32,
+            pButtons: buttons.as_ptr(),
+            nDefaultButton: IDNO.0,
+            pszVerificationText: w!("Don't ask again for this phone"),
+            pfCallback: Some(approval_timer),
+            lpCallbackData: &waiting as *const Waiting as isize,
+            ..Default::default()
+        };
+        let (mut pressed, mut remember) = (0i32, BOOL(0));
+        // Looked up at run time: only version 6 of the control library has it, and
+        // an ordinary build without the embedded manifest would not start otherwise.
+        let shown = LoadLibraryW(w!("comctl32.dll")).ok()
+            .and_then(|library| GetProcAddress(library, s!("TaskDialogIndirect")))
+            .map(|address| {
+                let show: TaskDialogFn = std::mem::transmute(address);
+                show(&config, &mut pressed, std::ptr::null_mut(), &mut remember).is_ok()
+            });
+        if shown != Some(true) {
+            self.state.log("Windows could not show the question about a new phone, so it was not allowed");
+        }
+        let allowed = shown == Some(true) && pressed == IDYES.0;
+        if allowed && remember.as_bool() {
+            if let Err(error) = self.change_phones(|settings| settings.remember(&question.id)) {
+                self.state.log(format!("Could not remember the phone: {error:#}"));
+            }
+        }
+        self.state.answer_approval(question.number, allowed);
     }
     unsafe fn close_settings(&self) {
         let window = self.dialog.replace(HWND::default());
@@ -682,6 +760,40 @@ impl Drop for App {
                 }
             }
         }
+    }
+}
+
+type TaskDialogFn = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut BOOL) -> HRESULT;
+
+struct Waiting<'a> {
+    state: &'a AppState,
+    number: u64,
+}
+
+/// Close the question with "Don't allow" when time is up, the receiver is
+/// closing, or the phone it is about is no longer the one waiting.
+unsafe extern "system" fn approval_timer(window: HWND, message: TASKDIALOG_NOTIFICATIONS, elapsed: WPARAM, _: LPARAM, data: isize) -> HRESULT {
+    if message == TDN_TIMER {
+        let waiting = &*(data as *const Waiting);
+        let current = waiting.state.pending_approval().is_some_and(|question| question.number == waiting.number);
+        if elapsed.0 >= ASK_SECONDS * 1000 || !current || !waiting.state.running.load(Ordering::Acquire) {
+            SendMessageW(window, TDM_CLICK_BUTTON.0 as u32, WPARAM(IDNO.0 as usize), LPARAM(0));
+        }
+    }
+    HRESULT(0)
+}
+
+/// A device chooses its own name: show it on one short line, without characters
+/// that are invisible or reorder the text around them.
+fn shown_name(name: &str) -> String {
+    let hidden = |c: char| c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let clean: String = name.chars().map(|c| if hidden(c) { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    match clean.chars().count() {
+        0 => "Unnamed device".into(),
+        1..=48 => clean,
+        _ => clean.chars().take(47).chain(Some('\u{2026}')).collect(),
     }
 }
 
@@ -777,6 +889,11 @@ pub fn run(state: Arc<AppState>, preview: bool, smoke: bool, preview_settings: b
             state.set_phase(Phase::Error(
                 "UI preview - wireless receiver is not started".into(),
             ));
+            if cfg!(debug_assertions) {
+                if let Ok(name) = std::env::var("ADAPT_DEX_PREVIEW_ASK") {
+                    state.request_approval(&name, "");
+                }
+            }
         } else {
             *app.worker.borrow_mut() = Some(crate::receiver::start(state.clone()));
         }
@@ -990,6 +1107,10 @@ unsafe extern "system" fn main_proc(
                     let _ = SetWindowTextW(app.information.get(), PCWSTR(value.as_ptr()));
                 }
             }
+            LRESULT(0)
+        }
+        APPROVAL_NEEDED => {
+            app.ask_about_phone();
             LRESULT(0)
         }
         STATE_CHANGED | VIDEO_STARTED | VIDEO_STOPPED => {
@@ -1218,6 +1339,12 @@ unsafe extern "system" fn settings_proc(
                         );
                     }
                 }
+                FORGET => {
+                    if let Err(error) = app.change_phones(|settings| settings.allowed_phones.clear()) {
+                        app.message(&format!("Could not forget the phones: {error:#}"));
+                    }
+                    app.settings_status(window);
+                }
                 DISCONNECT => {
                     app.state.disconnect.store(true, Ordering::Release);
                     app.close_settings();
@@ -1325,7 +1452,7 @@ unsafe extern "system" fn settings_button_proc(window: HWND, message: u32,
             let _ = EndPaint(window, &paint);
             return LRESULT(0);
         }
-        WM_PAINT if GetDlgCtrlID(window) == 203 => {
+        WM_PAINT if [TOP, ASK].contains(&(GetDlgCtrlID(window) as usize)) => {
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(window, &mut paint);
             let mut rect = RECT::default();
@@ -1362,7 +1489,7 @@ unsafe extern "system" fn settings_button_proc(window: HWND, message: u32,
             let _ = EndPaint(window, &paint);
             return LRESULT(0);
         }
-        WM_ERASEBKGND if [201, 203].contains(&GetDlgCtrlID(window)) => return LRESULT(1),
+        WM_ERASEBKGND if [201, TOP, ASK].contains(&(GetDlgCtrlID(window) as usize)) => return LRESULT(1),
         WM_MOUSEMOVE => {
             let mut tracking = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
                 dwFlags: TME_LEAVE, hwndTrack: window, ..Default::default() };
@@ -1480,5 +1607,21 @@ impl Drop for VisualStyles {
             let _ = DeactivateActCtx(0, self.1);
             ReleaseActCtx(self.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_name;
+
+    #[test]
+    fn a_device_cannot_disguise_the_question_with_its_name() {
+        assert_eq!(shown_name("Galaxy Z Fold3"), "Galaxy Z Fold3");
+        assert_eq!(shown_name("Phone\r\n\r\nClick Allow"), "Phone Click Allow");
+        assert_eq!(shown_name("a\u{202e}b\u{200b}c"), "a b c");
+        assert_eq!(shown_name(" \u{2066}\t"), "Unnamed device");
+        let long = shown_name(&"x".repeat(500));
+        assert_eq!(long.chars().count(), 48);
+        assert!(long.ends_with('\u{2026}'));
     }
 }

@@ -483,7 +483,7 @@ def test_each_recorded_reason_code_maps_to_its_own_guide_and_orderly_ends_to_non
 
 
 def test_the_receiver_reason_code_guides_are_unchanged_in_number():
-    assert len(fg.RECEIVER_GUIDES) == 33
+    assert len(fg.RECEIVER_GUIDES) == 34
     assert not any(guide_id.startswith("dexpc.receiver.") for guide_id in fg.GUIDES if guide_id.startswith(NATIVE))
 
 
@@ -543,7 +543,7 @@ def test_explain_lists_the_new_namespace_and_keeps_the_reason_code_listing():
     listed = json.loads(runner.invoke(app, ["explain", "dexpc.native_receiver", "--json"]).stdout)["failures"]
     assert sorted(entry["id"] for entry in listed) == NATIVE_IDS
     codes = json.loads(runner.invoke(app, ["explain", "dexpc.receiver", "--json"]).stdout)["failures"]
-    assert len(codes) == 33
+    assert len(codes) == 34
     assert fr.search("port_in_use") == ["dexpc.receiver.port_in_use"]
 
 

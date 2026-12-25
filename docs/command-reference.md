@@ -2,7 +2,7 @@
 
 Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **93 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.4.0, which adds `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.4.1, which adds `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -825,10 +825,11 @@ Start a user-built dexdesk.exe detached and wait for it to advertise; advertises
 | `expect_name` | `--expect-name` | text | no |  | Admit only a phone with exactly this friendly name (at most 256 bytes, no control characters). Passed as `ADAPT_DEX_EXPECTED_NAME`, never on the command line. Not authentication. |
 | `expect_id` | `--expect-id` | text | no |  | Admit only the phone with exactly this Windows peer ID (at most 1024 bytes). Passed as `ADAPT_DEX_EXPECTED_ID`. Not authentication. |
 | `audio` | `--audio` | flag | no | off | Experimental audio: sets `ADAPT_DEX_AUDIO=1`. Audible, correct sound is not established. |
+| `no_ask` | `--no-ask` | flag | no | off | *(since 0.4.1)* Admit phones without asking on this PC: sets `ADAPT_DEX_ASK=0`. |
 | `yes` | `--yes` | flag | no | off | Required: starting advertises this PC and opens TCP 7236. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
-- Refuses outside Windows, without `--yes`, for a missing or wrongly named file, for an unusable restriction value, while any `dexdesk.exe` process runs (single instance) and when TCP 7236 cannot be bound, and says which. Returns once the receiver's `status.json` (for the process it started) shows it advertising, within 30 seconds. The report says open admission is in effect when no restriction was given; values are never printed back.
+- Refuses outside Windows, without `--yes`, for a missing or wrongly named file, for an unusable restriction value, while any `dexdesk.exe` process runs (single instance) and when TCP 7236 cannot be bound, and says which. Returns once the receiver's `status.json` (for the process it started) shows it advertising, within 30 seconds. The report says whether the receiver asks on this PC before a new phone connects; restriction values are never printed back.
 - Exit codes: `0` advertising observed (or already connecting or streaming), `1` refused, failed or exited (the recorded reason code is explained), `2` `start_pending` (no status in time; the process is left alone). Start-up errors the receiver reports only on stderr or in a message box are not captured.
 
 ```text

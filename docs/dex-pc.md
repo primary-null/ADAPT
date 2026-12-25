@@ -140,9 +140,10 @@ Media Foundation video decoding, Direct3D display and UIBC input. Samsung DeX
 still runs on the phone. A generic virtual display is a separate testing tool.
 No Samsung desktop client or proprietary firmware is redistributed.
 
-Admission is open by default: any Wi-Fi Direct device in radio range that
-requests a connection is admitted, with no prompt and no pairing code. Optional
-restrictions by exact friendly name and by Windows peer ID narrow that. Neither
+The receiver asks on the PC before a phone you have not allowed connects; no
+answer within 30 seconds means no. You can choose not to be asked again about a
+phone, or turn the question off (`--no-ask`, or the receiver's own setting), and
+then any Wi-Fi Direct device in radio range is admitted. Optional restrictions by exact friendly name and by Windows peer ID narrow that. Neither
 is authentication: a device can announce any name, and a peer ID is only as
 secret as the radio traffic that carries it. The receiver records stages
 separately so advertisement, group formation, negotiation, decoded frames and
@@ -180,10 +181,11 @@ adapt dex receiver-stop --yes
   TCP 7236 cannot be bound, and it names which of those applies. Settings reach
   the receiver only through its documented environment variables
   (`ADAPT_DEX_EXPECTED_NAME`, `ADAPT_DEX_EXPECTED_ID`, `ADAPT_DEX_AUDIO`,
-  `ADAPT_DEX_DATA_DIR`); the command line holds only the executable path, and a
+  `ADAPT_DEX_ASK`, `ADAPT_DEX_DATA_DIR`); the command line holds only the executable path, and a
   phone name or ID is never printed back. A restriction already set in your
-  environment is kept and reported as coming from there. With no restriction the
-  report says that open admission is in effect. If the receiver does not
+  environment is kept and reported as coming from there. The report says
+  whether the running receiver asks first; one built before 0.4.1 does not, and
+  is reported as admitting any device. If the receiver does not
   advertise in time the result is `start_pending`, and ADAPT leaves the process
   alone.
 - `receiver-status` is read-only. It reads `status.json` from the data directory

@@ -65,6 +65,7 @@ HEADER = "ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER"
 
 ENV_NAME = "ADAPT_DEX_EXPECTED_NAME"
 ENV_ID = "ADAPT_DEX_EXPECTED_ID"
+ENV_ASK = "ADAPT_DEX_ASK"
 ENV_AUDIO = "ADAPT_DEX_AUDIO"
 ENV_DATA_DIR = "ADAPT_DEX_DATA_DIR"
 ENV_LOG_PEER = "ADAPT_DEX_LOG_PEER_DETAILS"
@@ -91,6 +92,8 @@ NOT_AUTHENTICATION = ("These restrictions are not authentication: a device can a
                       "secret as the radio traffic that carries it. A refused phone is simply never connected.")
 OPEN_ADMISSION = ("Open admission is in effect: any Wi-Fi Direct device in radio range that requests a connection is admitted. "
                   "There is no prompt and no pairing code from ADAPT or the receiver.")
+ASKS_FIRST = ("The receiver asks on this PC before a phone you have not allowed connects; no answer within 30 seconds means no. "
+              "The name it shows is chosen by the device, so allow only a connection you just started.")
 LISTENER_NOTE = ("The receiver listens on TCP 7236 on every IPv4 interface while it runs; ADAPT creates no firewall rule, so "
                  "Windows Defender Firewall alone decides who can reach it.")
 STATUS_BOUNDARY = ("Read from the receiver's own status file and a process-list check; ADAPT did not contact the phone or the "
@@ -153,7 +156,7 @@ RECEIVER_REASON_SCOPES: dict[str, str] = {
     **dict.fromkeys(("invalid_configuration", "port_in_use", "wifi_direct_init_failed", "miracast_provider_unavailable",
                      "miracast_provider_failed", "wifi_radio_unavailable", "wifi_direct_resource_in_use",
                      "advertisement_aborted", "advertisement_timeout"), "receiver"),
-    **dict.fromkeys(("peer_rejected_name", "peer_rejected_id", "wifi_direct_connect_failed", "wifi_direct_connect_timeout",
+    **dict.fromkeys(("peer_rejected_name", "peer_rejected_id", "peer_declined", "wifi_direct_connect_failed", "wifi_direct_connect_timeout",
                      "no_ipv4_endpoint", "rtsp_connect_failed", "rtp_port_unavailable", "control_connection_failed",
                      "rtsp_protocol_error", "rtsp_request_rejected", "unsupported_video_format",
                      "input_channel_unavailable", "input_channel_failed", "decoder_init_failed", "decoder_failed",
@@ -273,6 +276,7 @@ def _normalize(document: object) -> StatusRead:
         "running": flags[0], "advertising": flags[1], "session_active": flags[2], "phase_code": phase, "frames": frames,
         "trace": {"attempt": attempt, "attempt_active": active, "last_stage": last_stage, "observed_stages": ordered},
         "admission": ({key: admission.get(key) for key in ("open", "name_filter", "id_filter")}
+                       | {"asks_first": admission["asks_first"] if isinstance(admission.get("asks_first"), bool) else None}
                       if isinstance(admission, dict) and all(isinstance(admission.get(key), bool) for key in ("open", "name_filter", "id_filter")) else None),
         "peer": ({"present": peer.get("present"), "admitted": peer.get("admitted")}
                  if isinstance(peer, dict) and isinstance(peer.get("present"), bool) and peer.get("admitted") in (True, False, None) else None),
@@ -571,8 +575,16 @@ def _start_failure(code: int | None, process_id: int, observed: dict[str, Any] |
                            {"text": "Close the receiver if it is still running:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"}]}
 
 
+def _admission_note(reported: dict[str, Any] | None, restricted: bool) -> str:
+    """Who may connect. A receiver that does not say it asks first (an older build) is described as not asking."""
+    notes = [ASKS_FIRST] if reported is not None and reported["asks_first"] else []
+    if restricted:
+        notes.append(NOT_AUTHENTICATION)
+    return " ".join(notes) or OPEN_ADMISSION
+
+
 def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = None, expect_id: str | None = None,
-          audio: bool = False, yes: bool = False, environ: Mapping[str, str] | None = None,
+          audio: bool = False, ask: bool = True, yes: bool = False, environ: Mapping[str, str] | None = None,
           wait_seconds: float = START_WAIT_SECONDS) -> dict[str, Any]:
     """Start a user-built receiver detached and return once its status shows it advertising."""
     env = dict(os.environ if environ is None else environ)
@@ -629,6 +641,8 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
         child_env[ENV_ID] = expect_id
     if audio:
         child_env[ENV_AUDIO] = "1"
+    if not ask:
+        child_env[ENV_ASK] = "0"
     if data_dir is not None and location.path is not None:
         child_env[ENV_DATA_DIR] = str(location.path)
     audio_on = _truthy(child_env.get(ENV_AUDIO))
@@ -672,6 +686,7 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
         "schema_version": SCHEMA_VERSION, "data_dir": location.display, "data_dir_source": location.source,
         "process_id": process.pid, "changes_performed": True,
         "request": {"restrictions": restrictions, "audio_requested": audio, "audio_enabled_for_receiver": audio_on, "audio_source": audio_source,
+                    "ask_turned_off": not ask,
                     "settings_passed_through": "environment variables only; the command line holds only the executable path"},
         "warnings": warnings, "listener": LISTENER_NOTE,
     }
@@ -680,7 +695,7 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
         restricted = (not reported["open"]) if reported is not None else any(restrictions.values())
         report.update(status="started", state=state, state_label=STATE_LABELS[state], receiver_version=observed["receiver_version"],
                       admission_reported_by_receiver=reported,
-                      admission_note=(NOT_AUTHENTICATION if restricted else OPEN_ADMISSION),
+                      admission_note=_admission_note(reported, restricted),
                       stages=_stage_view(observed),
                       next_steps=_state_steps(state, observed, None),
                       note="Process creation plus an advertising status are start-up facts only. The receiver is running detached with its own window; "
@@ -694,7 +709,7 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
     report.update(status="failed" if (exit_code is not None or state == "not_working") else "start_pending", state=state if still_running else "not_running",
                   summary=detail["summary"], last_failure=detail["last_failure"], next_steps=detail["next_steps"],
                   process_still_running=still_running, exit_code=exit_code,
-                  admission_note=(NOT_AUTHENTICATION if any(restrictions.values()) else OPEN_ADMISSION),
+                  admission_note=_admission_note(observed["admission"] if observed is not None else None, any(restrictions.values())),
                   note=("ADAPT does not end the receiver: it keeps running until it is closed with adapt dex receiver-stop --yes or its window."
                         if still_running else "The receiver is not running."),
                   claim_boundary=STATUS_BOUNDARY)
@@ -826,7 +841,8 @@ def receiver_plan() -> dict[str, Any]:
                       "executable": "native\\windows-receiver\\target\\release\\dexdesk.exe"},
             "data_directory": "%LOCALAPPDATA%\\DeXDesk, or the absolute directory in ADAPT_DEX_DATA_DIR or --data-dir; it holds status.json, a log and settings",
             "security_posture": [
-                "Admission is open by default: any Wi-Fi Direct device in radio range that requests a connection is admitted, with no prompt and no pairing code.",
+                "It asks on this PC before a phone you have not allowed connects, and no answer means no. Any Wi-Fi Direct device in radio range can cause that question, and it shows a name the device chose.",
+                "--no-ask, or the receiver's own setting, admits any device in range without a question. A receiver built before 0.4.1 never asks.",
                 "--expect-name and --expect-id narrow that to one phone name or peer ID. They are not authentication: a device can announce any name, and a peer ID is only as secret as the radio traffic that carries it.",
                 "It listens on TCP 7236 on every IPv4 interface while it runs and creates no firewall rule; Windows Defender Firewall alone decides who can reach it.",
                 "It decodes H.264 video sent by the phone with Windows' media decoder, and sends the phone this PC's mouse and keyboard events.",
@@ -911,7 +927,10 @@ def render_status(report: dict[str, Any]) -> str:
         admission = observed["admission"]
         if admission is not None:
             restricted = [name for name, flag in (("phone name", admission["name_filter"]), ("peer ID", admission["id_filter"])) if flag]
-            lines.append("Admission: open (any Wi-Fi Direct device in range is admitted)" if admission["open"]
+            lines.append("Admission: asks on this PC before a new phone connects" if admission["asks_first"]
+                         else "Admission: does not ask on this PC")
+            lines.append("Which phones may ask: any Wi-Fi Direct device in range" if admission["open"] and admission["asks_first"]
+                         else "Admission: open (any Wi-Fi Direct device in range is admitted)" if admission["open"]
                          else f"Admission: restricted by {' and '.join(restricted)} (not authentication)")
         stages = report["stages"]
         label = "Stages observed before any phone connected" if stages["scope"] == "before_any_phone" else f"Stages observed in the last phone attempt (#{stages['attempt']})"
@@ -1089,9 +1108,10 @@ def receiver_status_command(data_dir: str | None = typer.Option(None, "--data-di
 @dex_app.command("receiver-start")
 def receiver_start_command(exe: str = typer.Option(..., "--exe"), data_dir: str | None = typer.Option(None, "--data-dir"),
                            expect_name: str | None = typer.Option(None, "--expect-name"), expect_id: str | None = typer.Option(None, "--expect-id"),
-                           audio: bool = typer.Option(False, "--audio"), yes: bool = typer.Option(False, "--yes"), json_output: bool = typer.Option(False, "--json")):
+                           audio: bool = typer.Option(False, "--audio"), no_ask: bool = typer.Option(False, "--no-ask"),
+                           yes: bool = typer.Option(False, "--yes"), json_output: bool = typer.Option(False, "--json")):
     """Start a user-built dexdesk.exe detached and wait for it to advertise; advertises this PC over Wi-Fi Direct."""
-    _emit(start(exe, data_dir=data_dir, expect_name=expect_name, expect_id=expect_id, audio=audio, yes=yes), json_output)
+    _emit(start(exe, data_dir=data_dir, expect_name=expect_name, expect_id=expect_id, audio=audio, ask=not no_ask, yes=yes), json_output)
 
 
 @dex_app.command("receiver-stop")

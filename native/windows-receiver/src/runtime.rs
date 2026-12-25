@@ -28,6 +28,18 @@ use windows::Win32::{
 pub const STATE_CHANGED: u32 = WM_APP + 1;
 pub const VIDEO_STARTED: u32 = WM_APP + 2;
 pub const VIDEO_STOPPED: u32 = WM_APP + 3;
+/// A phone is waiting for someone at this PC to allow it.
+pub const APPROVAL_NEEDED: u32 = WM_APP + 4;
+
+/// A phone waiting to be allowed. The number ties an answer to the question it
+/// was given for, so a late answer about one phone cannot admit the next one.
+#[derive(Clone, Debug)]
+pub struct Approval {
+    pub number: u64,
+    pub name: String,
+    pub id: String,
+    answer: Option<bool>,
+}
 
 #[derive(Clone, Debug)]
 pub enum Phase {
@@ -144,6 +156,9 @@ pub struct AppState {
     ends: Shared<EndLedger>,
     peer: Shared<PeerSummary>,
     admission: Shared<AdmissionSummary>,
+    ask_override: Shared<Option<bool>>,
+    approval: Shared<Option<Approval>>,
+    approvals_asked: AtomicU64,
     stop_reason: Shared<Option<ReasonCode>>,
     logs: Shared<VecDeque<String>>,
     file: Shared<File>,
@@ -189,7 +204,10 @@ impl AppState {
             started_at_epoch_ms: now_ms(),
             ends: Shared::new(EndLedger::default()),
             peer: Shared::new(PeerSummary::default()),
-            admission: Shared::new(AdmissionSummary { open: true, name_filter: false, id_filter: false }),
+            admission: Shared::new(AdmissionSummary::from_filters(None, None)),
+            ask_override: Shared::new(None),
+            approval: Shared::new(None),
+            approvals_asked: AtomicU64::new(0),
             stop_reason: Shared::new(None),
             logs: Shared::new(VecDeque::new()),
             file: Shared::new(file),
@@ -230,7 +248,12 @@ impl AppState {
         let phase = self.phase.lock().unwrap().clone();
         let ends = self.ends.lock().unwrap().clone();
         let peer = self.peer.lock().unwrap().clone();
-        let admission = *self.admission.lock().unwrap();
+        let asks_first = self.asks_first();
+        let admission = {
+            let mut admission = self.admission.lock().unwrap();
+            admission.asks_first = asks_first;
+            *admission
+        };
         let trace = self.adapt_trace.lock().unwrap().clone();
         self.persist(&trace, &phase, &ends, &peer, admission);
     }
@@ -286,6 +309,43 @@ impl AppState {
     /// Record which admission filters are active. Only their presence is kept.
     pub fn set_admission(&self, name: Option<&str>, id: Option<&str>) {
         *self.admission.lock().unwrap() = AdmissionSummary::from_filters(name, id);
+    }
+    /// `ADAPT_DEX_ASK` for this run, which wins over the saved setting.
+    pub fn set_ask_override(&self, value: Option<bool>) {
+        *self.ask_override.lock().unwrap() = value;
+    }
+    pub fn asks_first(&self) -> bool {
+        let chosen = *self.ask_override.lock().unwrap();
+        chosen.unwrap_or_else(|| self.settings.lock().unwrap().ask_before_connecting)
+    }
+    /// Whether this phone may connect without a question.
+    pub fn allowed_already(&self, id: &str) -> bool {
+        !self.asks_first() || self.settings.lock().unwrap().remembers(id)
+    }
+    /// Ask the window about a phone. Returns the number of the question.
+    pub fn request_approval(&self, name: &str, id: &str) -> u64 {
+        let number = self.approvals_asked.fetch_add(1, Ordering::AcqRel) + 1;
+        *self.approval.lock().unwrap() = Some(Approval { number, name: name.into(), id: id.into(), answer: None });
+        self.notify(APPROVAL_NEEDED);
+        number
+    }
+    /// The question that still has no answer.
+    pub fn pending_approval(&self) -> Option<Approval> {
+        self.approval.lock().unwrap().clone().filter(|approval| approval.answer.is_none())
+    }
+    /// Answer question `number`; an answer to any other question is dropped.
+    pub fn answer_approval(&self, number: u64, allowed: bool) {
+        if let Some(approval) = self.approval.lock().unwrap().as_mut() {
+            if approval.number == number {
+                approval.answer.get_or_insert(allowed);
+            }
+        }
+    }
+    pub fn approval_answer(&self) -> Option<bool> {
+        self.approval.lock().unwrap().as_ref().and_then(|approval| approval.answer)
+    }
+    pub fn clear_approval(&self) {
+        *self.approval.lock().unwrap() = None;
     }
     /// Record the phone of the current attempt as a tag, never as a name or ID.
     pub fn note_peer(&self, name: &str, id: &str, admitted: bool) {
@@ -595,6 +655,40 @@ mod tests {
         state.session_active.store(false, Ordering::Release);
         assert!(state.claim_session(), "the slot is free again once the session has ended");
         assert_eq!(fixture.status()["ignored_connection_requests"], 2);
+    }
+
+    #[test]
+    fn an_answer_counts_only_for_the_question_it_was_given_for() {
+        let fixture = Fixture::new("approval", false);
+        let state = &fixture.state;
+        assert!(state.pending_approval().is_none() && state.approval_answer().is_none());
+        let first = state.request_approval("Phone A", "a");
+        state.clear_approval();
+        let second = state.request_approval("Phone B", "b");
+        state.answer_approval(first, true);
+        assert_eq!(state.approval_answer(), None, "an answer about phone A must not admit phone B");
+        assert_eq!(state.pending_approval().unwrap().name, "Phone B");
+        state.answer_approval(second, false);
+        state.answer_approval(second, true);
+        assert_eq!(state.approval_answer(), Some(false), "the first answer stands");
+        assert!(state.pending_approval().is_none());
+    }
+
+    #[test]
+    fn asking_is_the_default_and_is_reported() {
+        let fixture = Fixture::new("asks", false);
+        let state = &fixture.state;
+        assert!(!state.allowed_already("a"));
+        assert_eq!(fixture.status()["admission"]["asks_first"], true);
+        state.settings.lock().unwrap().remember("a");
+        assert!(state.allowed_already("a") && !state.allowed_already("b"));
+        state.settings.lock().unwrap().ask_before_connecting = false;
+        assert!(state.allowed_already("b"));
+        assert_eq!(fixture.status()["admission"]["asks_first"], false);
+        state.set_ask_override(Some(true));
+        assert!(!state.allowed_already("b"), "ADAPT_DEX_ASK wins over the setting");
+        let text = fixture.status().to_string();
+        assert!(!text.contains("allowed_phones"), "status.json never lists phones");
     }
 
     #[test]

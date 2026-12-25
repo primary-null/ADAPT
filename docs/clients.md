@@ -46,7 +46,7 @@ Users install the published wheel with pipx, adding the `mcp` extra. This is
 the form from the root [README](../README.md#download-and-install):
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.0/adapt_adb-0.4.0-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.1/adapt_adb-0.4.1-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```

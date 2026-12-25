@@ -4,7 +4,14 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
-## Unreleased
+## 0.4.1
+
+### Changed
+
+- **The wireless DeX receiver for Windows asks before a new phone connects.** Choose Allow on the PC, and
+  tick "Don't ask again for this phone" to skip the question next time. No answer within 30 seconds means
+  no. To admit any phone as before, turn the question off in the receiver's settings or start it with
+  `adapt dex receiver-start --no-ask`. Rebuild the receiver to get this.
 
 ### Security
 

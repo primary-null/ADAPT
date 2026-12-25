@@ -521,7 +521,7 @@ def test_everything_refusals_carry_failure(monkeypatch):
 
 def test_receiver_guides_live_in_the_registry():
     assert dex_receiver.RECEIVER_GUIDES is fg.RECEIVER_GUIDES
-    assert len(fg.RECEIVER_GUIDES) == 33
+    assert len(fg.RECEIVER_GUIDES) == 34
     for code, guide in fg.RECEIVER_GUIDES.items():
         assert fg.GUIDES[f"dexpc.receiver.{code}"] is guide
 
@@ -534,7 +534,7 @@ def test_explain_shows_and_finds_a_receiver_code():
     assert 'Help: adapt help-me "dex receiver-status"' in result.stdout
     assert fr.search("port_in_use") == ["dexpc.receiver.port_in_use"]
     listed = json.loads(runner.invoke(app, ["explain", "dexpc.receiver", "--json"]).stdout)["failures"]
-    assert len(listed) == 33
+    assert len(listed) == 34
 
 
 def test_dex_receiver_imports_its_guides_without_defining_them():

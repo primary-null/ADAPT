@@ -78,7 +78,7 @@ def doc(**changes):
         "updated_at_epoch_ms": NOW_MS, "running": True, "advertising": True, "session_active": False, "phase": "Ready",
         "phase_code": "ready", "frames": 0,
         "trace": {"attempt": 0, "attempt_active": False, "last_stage": "advertising", "observed_stages": ["starting", "advertising"]},
-        "admission": {"open": True, "name_filter": False, "id_filter": False},
+        "admission": {"open": True, "name_filter": False, "id_filter": False, "asks_first": True},
         "peer": {"present": False, "admitted": None, "tag": None},
         "ignored_connection_requests": 0, "last_failure": None, "last_session_end": None,
     }
@@ -164,7 +164,7 @@ def test_plan_is_offline_names_both_routes_and_the_security_posture():
     assert {route["id"] for route in plan["routes"]} == {"microsoft_wireless_display", "native_receiver"}
     text = json.dumps(plan)
     for needle in ("pc-receiver-plan", "receiver-start", "receiver-status", "receiver-stop", "pc-probe", "pc-attach",
-                   "7236", "build_receiver.ps1", "Windows x64", "Wi-Fi Direct", "not authentication", "Admission is open by default",
+                   "7236", "build_receiver.ps1", "Windows x64", "Wi-Fi Direct", "not authentication", "asks on this PC before a phone you have not allowed connects", "--no-ask",
                    "%LOCALAPPDATA%", "cargo build --release --locked"):
         assert needle in text, needle
     assert plan["native_receiver"]["build"]["executable"] == r"native\windows-receiver\target\release\dexdesk.exe"
@@ -442,7 +442,7 @@ def source_reason_codes():
 
 def test_reason_table_covers_exactly_the_codes_the_receiver_defines():
     in_source, in_readme = source_reason_codes(), readme_reason_table()
-    assert len(in_source) == 33
+    assert len(in_source) == 34
     assert set(dr.RECEIVER_GUIDES) == in_source == set(in_readme) == set(dr.RECEIVER_REASON_SCOPES)
     assert dr.RECEIVER_REASON_SCOPES == in_readme  # the scope column too
 
@@ -591,18 +591,30 @@ def test_start_passes_settings_only_through_the_environment(exe, data, monkeypat
     assert "not authentication" in report["admission_note"] and "audio" in report["audio_note"].lower()
 
 
-def test_start_without_options_leaves_the_environment_alone_and_says_admission_is_open(exe, data, monkeypatch):
+def test_start_without_options_leaves_the_environment_alone_and_says_it_asks_first(exe, data, monkeypatch):
     calls = install_popen(monkeypatch, data, status=lambda pid: live_doc(pid))
     report = dr.start(str(exe), data_dir=str(data), yes=True)
     env = calls[0].kwargs["env"]
-    assert dr.ENV_NAME not in env and dr.ENV_ID not in env and dr.ENV_AUDIO not in env
-    assert report["status"] == "started" and report["state"] == "ready" and report["admission_note"].startswith("Open admission is in effect")
+    assert dr.ENV_NAME not in env and dr.ENV_ID not in env and dr.ENV_AUDIO not in env and dr.ENV_ASK not in env
+    assert report["status"] == "started" and report["state"] == "ready" and report["admission_note"].startswith("The receiver asks on this PC")
     assert report["admission_reported_by_receiver"]["open"] is True
     assert "7236" in report["listener"] and "no firewall rule" in report["listener"]
     assert "not a working desktop" in report["claim_boundary"]
     commands = [step.get("command") for step in report["next_steps"]]
     assert "adapt dex receiver-status" in commands and "adapt dex receiver-stop --yes" in commands
 
+
+
+@pytest.mark.parametrize("admission", [
+    {"open": True, "name_filter": False, "id_filter": False, "asks_first": False},
+    {"open": True, "name_filter": False, "id_filter": False},  # a receiver built before it could ask
+])
+def test_a_receiver_that_does_not_ask_is_never_described_as_asking(exe, data, monkeypatch, admission):
+    calls = install_popen(monkeypatch, data, status=lambda pid: live_doc(pid, admission=admission))
+    report = dr.start(str(exe), data_dir=str(data), ask=False, yes=True)
+    assert calls[0].kwargs["env"][dr.ENV_ASK] == "0" and report["request"]["ask_turned_off"] is True
+    assert report["admission_note"] == dr.OPEN_ADMISSION
+    assert report["admission_reported_by_receiver"]["asks_first"] is admission.get("asks_first")
 
 
 def test_start_keeps_an_inherited_restriction_and_reports_its_source(exe, data, monkeypatch):
@@ -667,7 +679,7 @@ def test_start_cli_human_output_and_exit_code(exe, data, monkeypatch):
     install_popen(monkeypatch, data, status=lambda pid: live_doc(pid))
     result = CliRunner().invoke(app, ["dex", "receiver-start", "--exe", str(exe), "--data-dir", str(data), "--yes"])
     assert result.exit_code == 0
-    for needle in ("ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER", "Start: started", "Open admission is in effect", "TCP 7236"):
+    for needle in ("ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER", "Start: started", "asks on this PC before a phone you have not allowed", "TCP 7236"):
         assert needle in result.stdout
     assert str(data) in result.stdout  # a path the user supplied is echoed as supplied
 

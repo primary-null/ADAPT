@@ -68,10 +68,14 @@ pub fn start(state: Arc<AppState>) -> thread::JoinHandle<()> {
 }
 
 fn run(state: &Arc<AppState>) -> Result<()> {
-    // Admission is open by default: any phone may connect. A name or peer ID
-    // restricts it only when the operator sets one.
+    // Someone at this PC is asked before a phone they have not allowed connects,
+    // unless they turned that off. A name or peer ID set by the operator narrows
+    // which phones get as far as the question.
     let policy = AdmissionPolicy::from_env()?;
     state.set_admission(policy.name.as_deref(), policy.id.as_deref());
+    state.set_ask_override(crate::settings::ask_override(
+        std::env::var_os("ADAPT_DEX_ASK").map(|value| value.to_string_lossy().into_owned()).as_deref(),
+    ));
     let _apartment = Apartment::new().or_fail(ReasonCode::WifiDirectInitFailed)?;
     let guard=TcpListener::bind(("0.0.0.0",7236)).map_err(bind_failure)?;
     guard.set_nonblocking(true)?;
@@ -163,8 +167,14 @@ fn connect_phone(
     let name = information.Name().or_fail(connect_failed)?.to_string();
     let id = information.Id().or_fail(connect_failed)?.to_string();
     let decision = policy.decide(&name, &id);
-    state.note_peer(&name, &id, decision == Admission::Admitted);
     let peer = state.privacy.peer_label(&name, &id);
+    if decision == Admission::Admitted && !approved(state, &name, &id, APPROVAL_WAIT)? {
+        state.note_peer(&name, &id, false);
+        state.stage(Stage::PeerRejected);
+        state.log(format!("ADAPT did not admit a transmitter ({peer}): it was not allowed on this PC"));
+        return Ok(SessionEnd::Rejected(ReasonCode::PeerDeclined));
+    }
+    state.note_peer(&name, &id, decision == Admission::Admitted);
     if decision != Admission::Admitted {
         state.stage(Stage::PeerRejected);
         state.log(format!("ADAPT rejected a transmitter ({peer}) that does not match the configured phone name or peer ID"));
@@ -261,6 +271,35 @@ fn connect_phone(
         state.log(format!("Could not close the Wi-Fi Direct device: {error}"));
     }
     result
+}
+
+/// Longer than the 30 seconds after which the window's question answers itself,
+/// so this only runs out if the window cannot show the question at all.
+const APPROVAL_WAIT: Duration = Duration::from_secs(35);
+
+// Wait for someone at this PC to allow the phone. Nothing has been sent to or
+// accepted from it yet. No answer means no.
+fn approved(state: &AppState, name: &str, id: &str, wait: Duration) -> Result<bool> {
+    if state.allowed_already(id) {
+        return Ok(true);
+    }
+    state.log("Asking on this PC whether the phone may connect");
+    state.request_approval(name, id);
+    let deadline = Instant::now() + wait;
+    let answer = loop {
+        if let Some(allowed) = state.approval_answer() {
+            break Ok(allowed);
+        }
+        if stopping(state) {
+            break Err(fail(ReasonCode::UserStopped, "The receiver was stopped before the phone was allowed"));
+        }
+        if Instant::now() > deadline {
+            break Ok(false);
+        }
+        thread::sleep(Duration::from_millis(30));
+    };
+    state.clear_approval();
+    answer
 }
 
 fn stopping(state: &AppState) -> bool {
@@ -847,6 +886,7 @@ fn end_text(code: ReasonCode) -> &'static str {
         ReasonCode::PeerDisconnected => "The phone closed the control connection without TEARDOWN",
         ReasonCode::PeerRejectedName => "The phone's name does not match ADAPT_DEX_EXPECTED_NAME",
         ReasonCode::PeerRejectedId => "The phone's peer ID does not match ADAPT_DEX_EXPECTED_ID",
+        ReasonCode::PeerDeclined => "The phone was not allowed on this PC, or nobody answered in time",
         other => other.as_str(),
     }
 }
@@ -1037,7 +1077,37 @@ mod adapt_admission_tests {
     use super::*;
 
     #[test]
-    fn admission_is_open_by_default() {
+    fn a_phone_waits_for_an_answer_and_silence_means_no() {
+        let directory = std::env::temp_dir().join(format!("dexdesk-test-{}-approved", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let state = AppState::in_directory(crate::settings::Settings::default(), directory.clone(), false).unwrap();
+        let long = Duration::from_secs(20);
+        assert!(!approved(&state, "Phone", "a", Duration::ZERO).unwrap(), "no answer");
+        assert!(state.pending_approval().is_none(), "an expired question is withdrawn");
+        for allowed in [true, false] {
+            let window = state.clone();
+            let answer = thread::spawn(move || loop {
+                if let Some(question) = window.pending_approval() {
+                    window.answer_approval(question.number, allowed);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            });
+            assert_eq!(approved(&state, "Phone", "a", long).unwrap(), allowed);
+            answer.join().unwrap();
+        }
+        state.settings.lock().unwrap().remember("a");
+        assert!(approved(&state, "Phone", "a", Duration::ZERO).unwrap(), "a remembered phone is not asked about");
+        assert!(!approved(&state, "Phone", "b", Duration::ZERO).unwrap(), "the same name with another ID is");
+        state.running.store(false, Ordering::Release);
+        let error = approved(&state, "Phone", "b", long).unwrap_err();
+        assert_eq!(crate::adapt_trace::classify(&error), ReasonCode::UserStopped);
+        drop(state);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn no_phone_is_filtered_out_by_default() {
         assert!(peer_matches(None, None, "any phone", "any-id"));
         assert!(peer_matches(Some(""), Some(""), "any phone", "any-id"));
         assert!(peer_matches(None, None, "", ""));

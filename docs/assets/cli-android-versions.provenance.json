@@ -3,7 +3,7 @@
   "kind": "actual_offline_cli_capture",
   "project": {
     "name": "adapt-adb",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "license": "MIT"
   },
   "command": {
@@ -55,7 +55,7 @@
   },
   "source": {
     "tree": "src/adapt_adb/**/*.py",
-    "tree_sha256": "89abe31e74a6dcb302ac9767890f3194dcd9057a62194ca61e447ba6e573d389",
+    "tree_sha256": "22330be37d3ad61f6f864156cbd2e48ff3613daaccc1c07b7beb18fb6e9b7aae",
     "key_files": [
       {
         "path": "src/adapt_adb/android_support.py",
@@ -71,7 +71,7 @@
       },
       {
         "path": "pyproject.toml",
-        "sha256": "019af21a907c1d3c3483689d5ff62f361d2c4495110fb0f516f834e3e9b66a76"
+        "sha256": "347e547de17ca40c30501360f7c4168ae1e1eb25f6494e6d35d1949c134b41fa"
       }
     ]
   },

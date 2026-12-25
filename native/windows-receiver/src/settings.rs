@@ -43,6 +43,35 @@ pub struct Settings {
     pub window_height: i32,
     /// Experimental audio playback; off until it has been tried on hardware.
     pub audio: bool,
+    /// Ask on this PC before a phone that is not in `allowed_phones` connects.
+    pub ask_before_connecting: bool,
+    /// Windows peer IDs of the phones someone chose not to be asked about again.
+    pub allowed_phones: Vec<String>,
+}
+
+/// The most phones remembered; the oldest is forgotten first.
+const MAX_ALLOWED_PHONES: usize = 32;
+
+impl Settings {
+    pub fn remembers(&self, id: &str) -> bool {
+        !id.is_empty() && self.allowed_phones.iter().any(|known| known == id)
+    }
+    pub fn remember(&mut self, id: &str) {
+        if id.is_empty() || self.remembers(id) {
+            return;
+        }
+        if self.allowed_phones.len() >= MAX_ALLOWED_PHONES {
+            self.allowed_phones.remove(0);
+        }
+        self.allowed_phones.push(id.to_owned());
+    }
+}
+
+/// `ADAPT_DEX_ASK`: "0" (or false, no, off) admits without asking, unset leaves
+/// it to the setting. Any other value asks, so a typing error cannot open the receiver.
+pub fn ask_override(value: Option<&str>) -> Option<bool> {
+    let value = value?.trim().to_ascii_lowercase();
+    (!value.is_empty()).then(|| !matches!(value.as_str(), "0" | "false" | "no" | "off"))
 }
 
 impl Default for Settings {
@@ -54,6 +83,8 @@ impl Default for Settings {
             window_width: 1100,
             window_height: 760,
             audio: false,
+            ask_before_connecting: true,
+            allowed_phones: Vec::new(),
         }
     }
 }
@@ -133,6 +164,40 @@ mod tests {
             ..Settings::default()
         })
         .is_err());
+    }
+
+    #[test]
+    fn settings_saved_by_an_older_receiver_ask_before_connecting() {
+        let old: Settings = serde_json::from_str(r#"{"quality":"full_hd60","scroll_speed":60}"#).unwrap();
+        assert!(old.ask_before_connecting && old.allowed_phones.is_empty());
+    }
+
+    #[test]
+    fn only_a_clear_no_turns_asking_off() {
+        assert_eq!(ask_override(None), None);
+        assert_eq!(ask_override(Some(" ")), None);
+        for value in ["0", "false", "No", " off "] {
+            assert_eq!(ask_override(Some(value)), Some(false), "{value}");
+        }
+        for value in ["1", "true", "flase", "-0"] {
+            assert_eq!(ask_override(Some(value)), Some(true), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_remembered_phone_is_matched_exactly_and_the_list_is_bounded() {
+        let mut settings = Settings::default();
+        assert!(!settings.remembers("") && !settings.remembers("a"));
+        settings.remember("");
+        settings.remember("a");
+        settings.remember("a");
+        assert_eq!(settings.allowed_phones, ["a"]);
+        assert!(settings.remembers("a") && !settings.remembers("A") && !settings.remembers("ab"));
+        for n in 0..MAX_ALLOWED_PHONES {
+            settings.remember(&format!("phone-{n}"));
+        }
+        assert_eq!(settings.allowed_phones.len(), MAX_ALLOWED_PHONES);
+        assert!(!settings.remembers("a") && settings.remembers("phone-31"));
     }
 
     #[test]

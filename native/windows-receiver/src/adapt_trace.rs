@@ -93,6 +93,7 @@ pub enum ReasonCode {
     // One connection attempt ended.
     PeerRejectedName,
     PeerRejectedId,
+    PeerDeclined,
     WifiDirectConnectFailed,
     WifiDirectConnectTimeout,
     NoIpv4Endpoint,
@@ -131,6 +132,7 @@ impl ReasonCode {
         Self::AdvertisementTimeout,
         Self::PeerRejectedName,
         Self::PeerRejectedId,
+        Self::PeerDeclined,
         Self::WifiDirectConnectFailed,
         Self::WifiDirectConnectTimeout,
         Self::NoIpv4Endpoint,
@@ -169,6 +171,7 @@ impl ReasonCode {
             Self::AdvertisementTimeout => "advertisement_timeout",
             Self::PeerRejectedName => "peer_rejected_name",
             Self::PeerRejectedId => "peer_rejected_id",
+            Self::PeerDeclined => "peer_declined",
             Self::WifiDirectConnectFailed => "wifi_direct_connect_failed",
             Self::WifiDirectConnectTimeout => "wifi_direct_connect_timeout",
             Self::NoIpv4Endpoint => "no_ipv4_endpoint",
@@ -309,13 +312,15 @@ pub struct AdmissionSummary {
     pub open: bool,
     pub name_filter: bool,
     pub id_filter: bool,
+    /// Someone at this PC is asked before a phone they have not allowed connects.
+    pub asks_first: bool,
 }
 
 impl AdmissionSummary {
     pub fn from_filters(name: Option<&str>, id: Option<&str>) -> Self {
         let name_filter = name.is_some_and(|value| !value.is_empty());
         let id_filter = id.is_some_and(|value| !value.is_empty());
-        Self { open: !name_filter && !id_filter, name_filter, id_filter }
+        Self { open: !name_filter && !id_filter, name_filter, id_filter, asks_first: true }
     }
 }
 
@@ -590,7 +595,7 @@ mod contract_tests {
             assert_eq!(code.to_string(), text);
             assert!(seen.insert(text), "{text} is listed twice");
         }
-        assert_eq!(seen.len(), 33, "update README.md and this count together with the code list");
+        assert_eq!(seen.len(), 34, "update README.md and this count together with the code list");
     }
 
     #[test]
@@ -709,7 +714,7 @@ mod contract_tests {
         assert_eq!(status["started_at_epoch_ms"], 1000);
         assert_eq!(status["phase_code"], "ready");
         assert_eq!(status["advertising"], true);
-        assert_eq!(status["admission"], json!({"open": true, "name_filter": false, "id_filter": false}));
+        assert_eq!(status["admission"], json!({"open": true, "name_filter": false, "id_filter": false, "asks_first": true}));
         assert_eq!(status["peer"], json!({"present": false, "admitted": null, "tag": null}));
         assert_eq!(status["ignored_connection_requests"], 2);
         assert!(status["last_failure"].is_null() && status["last_session_end"].is_null());
@@ -775,7 +780,7 @@ mod contract_tests {
 
     #[test]
     fn admission_summary_reports_filters_without_their_values() {
-        assert_eq!(AdmissionSummary::from_filters(None, None), AdmissionSummary { open: true, name_filter: false, id_filter: false });
+        assert_eq!(AdmissionSummary::from_filters(None, None), AdmissionSummary { open: true, name_filter: false, id_filter: false, asks_first: true });
         assert!(AdmissionSummary::from_filters(Some(""), Some("")).open);
         let both = AdmissionSummary::from_filters(Some("secret-name"), Some("secret-id"));
         assert!(!both.open && both.name_filter && both.id_filter);

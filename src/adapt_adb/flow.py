@@ -1235,21 +1235,41 @@ def sanitize_step_args(
     return cleaned
 
 
+def typed_secrets(steps: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The non-empty texts that `type` steps enter."""
+    texts = (s["args"].get("text") for s in steps if s["tool"] == "type")
+    return [t for t in texts if isinstance(t, str) and t]
+
+
+def typed_variable_values(flow: FlowDefinition, given: Mapping[str, str]) -> list[str]:
+    """Values of the variables a `type` step uses: private even where another step shows one alone."""
+    typed = typed_secrets(flow.steps)
+    return [value for name, value in given.items() if value and any("${" + name + "}" in text for text in typed)]
+
+
+def _hide_typed(args: Mapping[str, Any], secrets: Sequence[str]) -> dict[str, Any]:
+    """Hide typed text in a step's free-text arguments; fixed choices and packages stay as they are."""
+    return {k: _scrub_secrets(v, secrets) if k in _FREE_TEXT_ARGS else v for k, v in args.items()}
+
+
 def preview_steps(
     steps: Sequence[Mapping[str, Any]],
     *,
     redact_templates: bool = False,
+    secrets: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
     """Build compact preview records for `flow check` and `flow run` without `--yes`."""
+    typed = [t for t in typed_secrets(steps) if not (redact_templates and "${" in t)]
+    hidden = _longest_first([*secrets, *typed])
     out: list[dict[str, Any]] = []
     for idx, step in enumerate(steps):
         tool = str(step["tool"])
         out.append({
             "index": idx,
-            "label": step.get("label"),
+            "label": _scrub_secrets(step.get("label"), hidden),
             "tool": tool,
-            "args": sanitize_step_args(tool, step.get("args", {}), redact_templates=redact_templates),
-            "expect": dict(step["expect"]) if "expect" in step else None,
+            "args": _hide_typed(sanitize_step_args(tool, step.get("args", {}), redact_templates=redact_templates), hidden),
+            "expect": _hide_typed(step["expect"], hidden) if "expect" in step else None,
         })
     return out
 
@@ -1263,6 +1283,12 @@ class _TaggedErrorDict(dict[str, Any]):
 # ADAPT's own error codes and the transport name. Never typed text, so a short text such as "1" that
 # happens to occur in one must not break it.
 _CODE_KEYS = frozenset({"error", "device"})
+_FREE_TEXT_ARGS = frozenset({"text", "resource_id", "uri"})
+
+
+def _longest_first(secrets: Sequence[str]) -> list[str]:
+    """Hide a text before any shorter one inside it, or the rest of the longer text would stay readable."""
+    return sorted(set(secrets), key=lambda s: (-len(s), s))
 
 
 def _scrub_secrets(value: Any, secrets: Sequence[str], *, in_type_payload: bool = False) -> Any:
@@ -1340,8 +1366,12 @@ def run_steps(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     clock: Callable[[], float] | None = time.monotonic,
     cancelled: Callable[[], bool] | None = None,
+    secrets: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Validate all steps up front, then run them sequentially on `device` via `call`."""
+    """Validate all steps up front, then run them sequentially on `device` via `call`.
+
+    Typed text and any extra `secrets` are hidden wherever the result repeats them.
+    """
     now_fn = time.monotonic if clock is None else clock
     is_cancelled = (lambda: False) if cancelled is None else cancelled
     raw_total = len(steps) if isinstance(steps, Sequence) and not isinstance(steps, (str, bytes, bytearray)) else 0
@@ -1400,11 +1430,7 @@ def run_steps(
         }
 
     total = len(validated)
-    secret_texts = [
-        s["args"]["text"]
-        for s in validated
-        if s["tool"] == "type" and isinstance(s["args"].get("text"), str) and s["args"]["text"]
-    ]
+    secret_texts = _longest_first([*secrets, *typed_secrets(validated)])
 
     started = float(now_fn())
     last_ended = started
@@ -1439,12 +1465,12 @@ def run_steps(
             }
 
         tool = step["tool"]
-        label = step.get("label")
+        label = _scrub_secrets(step.get("label"), secret_texts)
         call_args = {**step["args"], "device": device}
         if tool == "ui_wait":
             wanted_s = call_args.get("timeout_s", DEFAULT_EXPECT_TIMEOUT_S)
             call_args["timeout_s"] = min(wanted_s, _seconds_left(started, step_started, timeout_s))
-        compact_args = sanitize_step_args(tool, step["args"])
+        compact_args = _hide_typed(sanitize_step_args(tool, step["args"]), secret_texts)
 
         try:
             result = call(tool, call_args)

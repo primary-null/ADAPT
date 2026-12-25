@@ -251,6 +251,8 @@ def _render_crash_human(report: dict[str, Any]) -> str:
             marker = "  [first app frame]" if frame["is_first_app_frame"] else ("  [app]" if frame["is_app_frame"] else "")
             lines.append(f"  #{frame['index']:02d} {frame['text']}{marker}")
     lines.append(f"Note: {report['claim_boundary']}")
+    if report["message"]:
+        lines.append(f"Privacy: {report['privacy']}")
     return "\n".join(lines)
 
 

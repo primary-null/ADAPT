@@ -250,7 +250,7 @@ adapt setup --sha256 HEX_DIGEST --json
 | `dry_run` | `--dry-run` | flag | no | off | Print the plan, running ADAPT processes and commands; change nothing. |
 | `json_output` | `--json` | flag | no | off | Print the plan or result as JSON. |
 
-- Source: `--from` or `--version` (not both). With neither it rebuilds from the folder the current install came from, if that folder still exists, or else installs the newest GitHub release that has a wheel. Releases are always installed by their GitHub URL, never by name from a package index.
+- Source: `--from` or `--version` (not both). With neither it rebuilds from the folder the current install came from, if that folder still exists, or else installs the newest GitHub release that has a wheel. Releases always come from their GitHub address, never by name from a package index. ADAPT downloads the wheel to `adapt-releases` beside uv's tool folder and checks it against the release's `SHA256SUMS.txt` before it stops or moves anything; if it does not match, or the release has no checksum for it, nothing changes (exit 1).
 - The install location is uv's own answer (`uv tool dir`, `uv tool dir --bin`), so `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` apply. uv must be on `PATH`; ADAPT never pip-installs into uv's tool folder.
 - Running ADAPT: processes whose program is the `adapt` shim or lives in the tool environment, or a Python whose script is one of those (Windows: `Get-CimInstance Win32_Process`; Linux: `/proc`; macOS: `ps`). This command, its parents and its children are left out. Each is reported with its pid, command (`adapt mcp ...`) and the two programs above it, such as the AI client. A program that only mentions the folder never matches.
 - With running ADAPT processes and no `--stop-servers`, it refuses (exit 2) and names them. With `--stop-servers` it checks each pid again, stops children before parents and waits up to 15 s; any left running stop the upgrade (exit 1) before anything else changes.
@@ -1308,7 +1308,7 @@ adapt app uninstall -s SERIAL --package com.example.app --expect-version-code 42
 | `lines` | `--lines` | integer | no | 500 | Maximum crash-buffer lines to inspect (1-2000). |
 | `json_output` | `--json` | flag | no | off | Emit one JSON object with `schema` on stdout. |
 
-- `kind` is `java_crash`, `native_crash`, `anr`, `none_found` or `unknown`. `none_found` covers only what the phone still holds. Details: [crashes](app-evidence.md#adapt-app-crash).
+- `kind` is `java_crash`, `native_crash`, `anr`, `none_found` or `unknown`. `none_found` covers only what the phone still holds. The message is the app's own text and can contain private content: review it before sharing. Details: [crashes](app-evidence.md#adapt-app-crash).
 
 ```text
 adapt app crash -s SERIAL --package com.example.app

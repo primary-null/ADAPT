@@ -278,6 +278,7 @@ def test_crash_command_prints_one_json_object(app: typer.Typer, monkeypatch: pyt
     assert result.exit_code == 0
     report = json.loads(result.stdout)
     assert report["schema"] == ev.CRASH_SCHEMA and report["kind"] == "java_crash"
+    assert "before sharing" in report["privacy"]
     text = CliRunner().invoke(app, ["crash", "--package", PKG]).output
     assert "[first app frame]" in text
 

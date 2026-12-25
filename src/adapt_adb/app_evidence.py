@@ -69,6 +69,11 @@ RECORD_PRIVACY_NOTICE = (
     "sharing or uploading."
 )
 
+CRASH_PRIVACY_NOTICE = (
+    "Crash messages come from the app and can contain private content, such as account names, "
+    "addresses, tokens or file paths. Review the report before sharing it."
+)
+
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _DENIED_RE = re.compile(r"permission deni|securityexception|not permitted|access denied", re.IGNORECASE)
@@ -1170,6 +1175,7 @@ def crash_report(
         "sources": sources,
         "mutations": [],
         "claim_boundary": CRASH_CLAIM_BOUNDARY,
+        "privacy": CRASH_PRIVACY_NOTICE,
     }
 
 

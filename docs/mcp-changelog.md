@@ -53,6 +53,12 @@ To change the interface:
 
 Commit the code, the snapshot and this file together.
 
+## Corrections to 1.2
+
+- `logcat_tail` refuses a `tag` that is not a single log tag (one that starts with `-`, or contains a
+  space, `:` or `,`) with `invalid_params`. Such a value was passed to the phone's `logcat`, which could
+  read it as an option. Real tags work as before, so the version stays 1.2.
+
 ## API 1.2
 
 Acting and seeing the result in one call (2026-12-25). Additive: existing calls and results work as

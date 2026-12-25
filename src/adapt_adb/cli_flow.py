@@ -38,6 +38,7 @@ from adapt_adb.flow import (
     preview_steps,
     resolve_flow_package,
     run_steps,
+    typed_variable_values,
 )
 from adapt_adb.safety import SafetyError
 
@@ -282,6 +283,7 @@ def execute_flow(
 
     first_steps = per_device_steps[targets[0]]
     resolved_pkg = resolve_flow_package(flow_def, given_vars)
+    secrets = typed_variable_values(flow_def, given_vars)
 
     if not yes:
         return {
@@ -293,7 +295,7 @@ def execute_flow(
             "package": resolved_pkg,
             "devices": targets,
             "steps_total": len(first_steps),
-            "steps": preview_steps(first_steps),
+            "steps": preview_steps(first_steps, secrets=secrets),
             "results": [],
             "note": "Nothing was run. Add --yes to execute these steps on the selected device(s).",
         }
@@ -305,6 +307,7 @@ def execute_flow(
             call,
             device=target,
             timeout_s=timeout_s,
+            secrets=secrets,
         )
         results.append(outcome)
 

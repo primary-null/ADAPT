@@ -1936,6 +1936,16 @@ def tool_install_apk(
     return _install(adb_path, serial, args) or base
 
 
+# One tag of a logcat filter. A leading "-" would be read by logcat as an option (`-c` clears the log,
+# `-f` writes a file on the phone), and a space, ":" or "," would end the tag.
+_LOG_TAG_RE = re.compile(r"[^\s:,\-][^\s:,]{0,63}")
+
+
+def is_log_tag(value: str) -> bool:
+    """True when logcat can only read `value` as one tag, never as an option or a second filter."""
+    return value.isprintable() and _LOG_TAG_RE.fullmatch(value) is not None
+
+
 def tool_logcat_tail(
     lines: int = 100,
     tag: str | None = None,
@@ -1953,6 +1963,14 @@ def tool_logcat_tail(
             "error": "invalid_params",
             "message": "`since` must be a mark returned by log_mark (MM-DD HH:MM:SS.mmm).",
             "invalid_arguments": ["since"],
+            "devices": [],
+        }
+    tag_clean = (tag or "").strip()
+    if tag_clean and not is_log_tag(tag_clean):
+        return {
+            "error": "invalid_params",
+            "message": "`tag` must be one log tag: no leading '-', and no spaces, ':' or ','. Use `level` for the level.",
+            "invalid_arguments": ["tag"],
             "devices": [],
         }
     adb_path = resolve_adb()
@@ -1978,7 +1996,6 @@ def tool_logcat_tail(
             "devices": [],
         }
 
-    tag_clean = (tag or "").strip()
     if tag_clean:
         args.extend(["-s", f"{tag_clean}:{lvl or 'V'}"])
     elif lvl:

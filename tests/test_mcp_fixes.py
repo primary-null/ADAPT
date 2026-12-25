@@ -626,3 +626,24 @@ def test_paced_type_bounds(args, adb):
     fake = adb(ONE_READY)
     payload = _payload(dispatch_tool_call("type", {**args, "device": "SERIAL_A"}))
     assert payload["error"] == "invalid_params" and fake.actions == []
+
+
+# --- logcat_tail: a tag is never read as an option ---------------------------------------------
+
+
+@pytest.mark.parametrize("tag", [
+    "-c", "-ce", "-f/data/local/tmp/x", "-cf/data/local/tmp/x", "--clear", " -c", "My Tag", "MyApp:E", "MyApp,Other", "a\x00b",
+])
+@pytest.mark.parametrize("read_only", [True, False])
+def test_logcat_tail_refuses_a_tag_logcat_could_read_as_an_option(monkeypatch, tag, read_only):
+    monkeypatch.setattr(tools, "resolve_adb", lambda: Path("/mock/tool"))
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: pytest.fail("no command may run for a refused tag"))
+    content = _payload(dispatch_tool_call(
+        "logcat_tail", {"device": "SERIAL_A", "tag": tag}, policy=AccessPolicy(read_only=read_only)))
+    assert content["error"] == "invalid_params"
+    assert content["invalid_arguments"] == ["tag"]
+
+
+@pytest.mark.parametrize("tag", ["MyApp", "*", "cr_Browser-1", "vendor.x@1.0-service", "Outer$Inner", "Größe"])
+def test_real_log_tags_are_accepted(tag):
+    assert tools.is_log_tag(tag)

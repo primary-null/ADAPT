@@ -4,6 +4,20 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Security
+
+- **The `logcat_tail` tool for AI agents no longer accepts a `tag` that the phone could read as an option.**
+  Such a tag could clear the phone's log or write a file on it, even in a `--read-only` session. It now
+  returns `invalid_params`, and nothing runs on the phone.
+- **`adapt upgrade` checks a release before installing it.** The download must come from GitHub and match
+  the release's published SHA-256 checksum. If it does not, your current install stays as it is.
+- **`adapt flow` hides typed text in every step.** A password that a step types is now also hidden where another
+  step's label, `expect` or tap text repeats it, in `flow check`, previews and results.
+- **`adapt app crash` reminds you to review a report before sharing it**, because an app's crash message can
+  contain private content.
+
 ## 0.4.0
 
 ### Added

@@ -640,6 +640,34 @@ def test_cli_call_step_tool_catches_safety_and_server_exceptions(monkeypatch: py
     assert timed_out["error"] == "adb_timeout"
 
 
+def test_typed_text_is_hidden_where_other_steps_repeat_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def steps(typed: str, shown: str) -> list[dict[str, Any]]:
+        return [
+            {"tool": "type", "label": f"Enter {shown}", "args": {"text": typed}, "expect": {"text": shown}},
+            {"tool": "ui_tap_text", "args": {"text": f"Use {shown}", "match": "contains"}},
+            {"tool": "ui_tap_text", "args": {"text": "Continue"}},
+        ]
+
+    base = {"schema": "adapt.flow/1", "name": "repeat"}
+    literal = _write_flow(tmp_path, {**base, "steps": steps(SECRET, SECRET)}, name="lit.flow.json")
+    # The variable is only part of the typed text, but other steps show its value alone.
+    templated = _write_flow(
+        tmp_path, {**base, "variables": ["PASS"], "steps": steps("user ${PASS}", "${PASS}")}, name="tpl.flow.json"
+    )
+    given = ["-s", "SER001", "--var", f"PASS={SECRET}"]
+    checked = _invoke("check", str(literal), "--json")
+    preview = _invoke("run", str(templated), *given, "--json")
+    monkeypatch.setattr(mcp_tools, "tool_type", lambda text, device=None, char_delay_ms=0: {"ok": True})
+    monkeypatch.setattr(agent_tools, "tool_ui_wait", lambda **kwargs: {"error": "timeout", "message": f"no {SECRET}"})
+    ran = _invoke("run", str(templated), *given, "--yes", "--json")
+    for res, code in ((checked, 0), (preview, 0), (ran, 1)):
+        assert res.exit_code == code, res.stdout
+        assert SECRET not in res.stdout + res.stderr
+        assert "<redacted:" in res.stdout
+    shown = json.loads(preview.stdout)["steps"]
+    assert shown[1]["args"]["match"] == "contains" and shown[2]["args"]["text"] == "Continue"
+
+
 def test_json_purity_across_check_preview_run_and_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     valid_path = _write_flow(
         tmp_path,

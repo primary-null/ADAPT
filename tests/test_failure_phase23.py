@@ -66,7 +66,7 @@ class FakePhone:
         self.offline_after_denial = offline_after_denial
         self.denied = False
 
-    def __call__(self, adb_path, serial, args):
+    def __call__(self, adb_path, serial, args, *, timeout=None):
         args = list(args)
         if args[:2] == ["shell", "getprop"]:  # the best-effort Samsung check after a failed write
             return ""

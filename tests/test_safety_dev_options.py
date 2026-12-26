@@ -34,6 +34,7 @@ ACCEPTED = {
     "package-dump": ["shell", "dumpsys", "package", PKG],
     "package-compile": ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", PKG],
     "package-compile-reset": ["shell", "cmd", "package", "compile", "--reset", PKG],
+    "notes-overlay-read": ["shell", "cmd", "overlay", "list", "--user", "10", "com.android.role.notes.enabled"],
     "uimode-read": ["shell", "cmd", "uimode", "night"],
     "uimode-set": ["shell", "cmd", "uimode", "night", "yes"],
     "standby-bucket-read": ["shell", "am", "get-standby-bucket", "--user", "10", PKG],

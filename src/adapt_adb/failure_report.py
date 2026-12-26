@@ -83,6 +83,8 @@ KIND_MAP: dict[tuple[str, str], str] = {
     ("dev_options", "profile_api_range"): "devopts.profile_api_range",
     ("dev_options", "unsupported_state"): "devopts.unsupported_state",
     ("dev_options", "restore_failed"): "devopts.restore_failed",
+    ("dev_options", "catalog_unavailable"): "devopts.explain_catalog_unavailable",
+    ("dev_options", "api_unavailable"): "devopts.explain_api_unavailable",
     # dex
     ("dex", "invalid_serial"): "input.serial_invalid",
     ("dex", "missing_adb"): "adb.not_found",

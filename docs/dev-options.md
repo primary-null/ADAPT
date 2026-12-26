@@ -7,11 +7,11 @@ pairs such as `wm density` and `cmd battery`. It does not use raw Binder calls,
 poke SystemProperties, change USB configuration, grant privileges, install
 software, or select a device implicitly.
 
-Nothing described here has been run on a device by ADAPT beyond the one
-recorded `touches` cycle in [known limitations](known-limitations.md). The
-profiles, parsers and guidance are *offline-tested* against a fake shell; the
-read output formats were written from AOSP source reading, not captured from a
-phone. A device run comes next.
+Recorded profile runs include a changed `touches` apply and restore cycle on
+Android 13, unchanged `touches` cycles on later Android versions, and Android 13
+apply and restore runs for `input-visualization`, `layout-debug` and
+`lifecycle-stress`. The other profiles are offline-tested against a fake shell.
+See [known limitations](known-limitations.md).
 
 The command group is registered in the main `adapt` CLI. Shared-daemon preflight runs before device queries.
 
@@ -27,6 +27,7 @@ Every device command ADAPT runs here must match an allowlisted argv shape in
 
 ```text
 adapt dev-options inspect -s SERIAL [--json] [--all]
+adapt dev-options explain-device -s SERIAL [--section TEXT] [--json]
 adapt dev-options profiles -s SERIAL [--package PKG] [--json]
 adapt dev-options apply --profile NAME -s SERIAL --snapshot PATH [--package PKG] [--option NAME]...
 adapt dev-options restore -s SERIAL --snapshot PATH [--accept-uncertain]
@@ -34,7 +35,7 @@ adapt dev-options catalog [--json] [--layer aosp|pixel|samsung|adb_control] [--a
 adapt dev-options pixel-16kb-check -s SERIAL [--json]
 ```
 
-`inspect`, `profiles` and `pixel-16kb-check` read the phone and change nothing.
+`inspect`, `explain-device`, `profiles` and `pixel-16kb-check` read the phone and change nothing.
 `catalog` is offline and contacts no phone.
 
 ## Inspect
@@ -86,12 +87,40 @@ Other maker skins (Xiaomi, OPPO, OnePlus, Motorola) are not detected.
 ### `--all`
 
 `inspect --all` also reads every catalog entry that has an allowlisted read
-command for this phone's API level and maker layer: `settings get`, `getprop`,
-`wm density|size`, `cmd uimode night`, `dumpsys battery`, `dumpsys deviceidle get
-deep`, `cmd netpolicy get restrict-background` and `getconf PAGE_SIZE`. Entries
-whose read needs a pipe, a package or an unlisted command are skipped with a
-reason. Reads are bounded: 10 seconds per command, 60 seconds in all, 256
-characters per value. The result is in `catalog_reads`.
+command for this phone's API level and maker layer. Entries whose read needs
+a pipe, a package or an unlisted command are skipped with a reason. An absent
+setting or blank response is listed under `not_read` in `catalog_reads`.
+The catalog has a 60-second read budget, with up to 10 seconds per command and
+256 characters per reported value.
+
+## Explain the catalog for a phone
+
+```text
+adapt dev-options explain-device -s SERIAL --section input
+adapt dev-options explain-device -s SERIAL --section Bluetooth --json
+```
+
+`explain-device` groups applicable catalog entries by section. `--section`
+matches part of the section name and ignores case. Eligibility uses the API
+reported by the phone and its maker layer, including on preview builds.
+Secure and system settings use the current Android user.
+
+Each entry gives one state and says whether a profile handles the option,
+whether any change requires the phone's own controls, or whether it should
+never be automated. Use `profiles` to check the requirements for a named profile.
+
+| State | Meaning |
+|---|---|
+| `set` | A read returned a value. Names of apps, accounts, networks or devices are shown as `set (hidden)`. |
+| `not set` | Android's Settings command returned its `null` sentinel for an absent key. The phone uses its default. |
+| `empty` | The read returned a blank value. An empty property response can also mean the property is unset or invisible to the shell. |
+| `denied` | The phone refused permission. |
+| `unreadable` | The read failed or returned an unexpected format. |
+| `timed out` | The command timed out or the read budget expired. |
+| `not readable by ADAPT` | The report gives the reason, such as an option without an allowlisted read. |
+
+The JSON report includes the individual results when a catalog entry has
+several sources. A stored value leaves menu visibility and effects unknown.
 
 ## Profiles
 
@@ -179,9 +208,11 @@ adapt dev-options apply --profile input-visualization -s SERIAL --snapshot PATH 
 
 `fast-ui` writes only the three global animation scales, each to numeric `0`.
 `touches` writes only the current user's system `show_touches` key to numeric
-`1`. `desktop-testing` requests `1` for the two global desktop/freeform developer
-settings on observed API 29-37 devices. A manual reboot may be required, and
-OEM firmware may ignore the settings. See [desktop testing](desktop-testing.md).
+`1`. `desktop-testing` requests `1` for the legacy `enable_freeform_support`
+and `force_desktop_mode_on_external_displays` settings on API 29–37. These legacy
+switches may be absent from the menu even when **Desktop experience features**
+is visible. A manual reboot may be required, and firmware may ignore the requests.
+See [desktop testing](desktop-testing.md).
 
 `stay-awake` adds the USB power bit to `stay_on_while_plugged_in`, preserving
 existing charging modes. Already USB-enabled values cause no write. It does not
@@ -302,9 +333,9 @@ affects shell writes, and the One UI version properties themselves, are not
 documented by Samsung.
 
 Samsung may also clamp `font_scale`, ignore AOSP desktop keys, and throttle apps
-through Game Optimizing Service. Samsung-only options (GPUWatch, the verbose debug
-switch, service codes, sleeping apps) are in the catalog as guidance and are never
-automated.
+through Game Optimizing Service. In One UI 9, **More settings** includes
+Samsung verbose debug logging and separate Bluetooth MAP and PBAP pages.
+GPUWatch is under **Hardware accelerated rendering**.
 
 ### Pixel
 
@@ -318,10 +349,10 @@ adapt dev-options pixel-16kb-check -s SERIAL
 
 `pixel-16kb-check` reads the page size and says how to test 16 KB pages safely:
 the Android emulator image with 16 KB pages, or a device that already boots with
-them. The **Boot with 16KB page size** option on supported Pixel models needs an
-unlocked bootloader (OEM unlocking) and **wipes the device**; ADAPT never changes
-it. The page size is what `getconf` reports for this boot; it says nothing about
-whether an app works on 16 KB pages. See Google's
+them. The **Boot with 16KB page size** option on supported Pixel models requires
+an unlocked bootloader. **Unlocking the bootloader wipes your data.** Switching
+page sizes on a prepared phone requires a reboot. ADAPT never automates unlocking
+or switching. The report shows the page size for the current boot. See Google's
 [16 KB page size guide](https://developer.android.com/guide/practices/page-sizes).
 
 ## Catalog
@@ -331,18 +362,22 @@ adapt dev-options catalog
 adapt dev-options catalog --json --layer samsung --api 34
 ```
 
-The catalog is a curated subset of desk research shipped as package data
-(`adapt_adb/data/dev-options-catalog.json`): 176 entries (31 read-only, 95
-reversible shell changes, 43 that only you can toggle on the phone, 7 that are
-never automated). Each entry has its mechanism, read and reference commands, API
-range, reboot need, OEM notes, sources and confidence (high 59, medium 97, low 20
-in the subset). It is offline; filter with `--layer` and `--api`.
+The catalog ships as package data (`adapt_adb/data/dev-options-catalog.json`).
+Its 216 entries include 31 inspection entries, 85 profile or reference entries,
+91 phone-only entries and 9 entries that should never be automated. Each entry
+has its mechanism, applicable API range, available commands, reboot guidance,
+OEM notes, sources and confidence. Filter the offline catalog with `--layer`
+and `--api`.
 
-- `read_only` entries are what `inspect --all` can read.
+- `read_only` entries document observation. The read plan checks command shapes independently of the entry's automation label.
 - `adapt_profile` entries are used by a profile (`automated_by` names it).
 - `reference_only` entries have documented commands that ADAPT does **not** run.
 - `guidance_only` entries say what to do on the phone, for example the **background process limit**: "Do this on the device".
-- `never_automate` entries are listed with the reason: OEM unlocking, revoking USB debugging authorizations, converting to file encryption, the 16 KB page size boot toggle, the Samsung USB settings service code, clearing app data and screen lock credentials. Disabling USB or wireless debugging is read-only for the same reason: it would drop the connection ADAPT runs on.
+- `never_automate` entries give the reason. Examples include OEM unlocking, switching boot page sizes, clearing app data and exposing live HCI snoop capture.
+
+Android 17 groups Bluetooth controls on a **Bluetooth** page. Earlier builds
+place them in several sections. The catalog lists the capture mode, filters,
+audio and media transcoding preferences individually where a named read exists.
 
 Privileged entries (root, system signature or an OEM tool) are left out.
 
@@ -360,11 +395,11 @@ Debug properties also clear on reboot.
 The `fast-ui` profile can hide animation-dependent races and visual defects. It
 makes no performance or CI speed claim.
 
-## What is and is not proven
+## Verification
 
 - **Offline-tested:** each entry type's apply, readback and restore (including absent originals, conflicts, partial failure with rollback), schema 1 compatibility, argv shapes and validators, the wireless refusal, profile gating by API and maker layer, detection parsing (synthetic values only), the catalog schema and clean JSON output.
-- **Not proven:** that any profile works on a real device. The read output formats are from AOSP source reading and may differ on a given build or OEM; a mismatch is refused before any write, not guessed at. The recorded device evidence is one `touches` apply and restore on an Android 13 phone.
-- **Not established by a stored value:** that an app or OEM honours the option; see the effect checks above.
+- **Device records:** apply and restore results are documented in [known limitations](known-limitations.md).
+- **Effects:** verify behavior separately with the profile’s effect check where available.
 
 ## Primary references
 

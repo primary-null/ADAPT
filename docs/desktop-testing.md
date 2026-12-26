@@ -32,6 +32,38 @@ This opens an app as a window on the desktop, or moves its window: `left`, `righ
 or `center`. On Android 16, an app that is already running stays full screen. Add
 `--restart` to make it a window; this closes the app first, so save your work in it.
 
+ADAPT then measures the window. Android can refuse a place or choose another size, for example when
+an app has a minimum width. The report tells you so: `requested_bounds` is what ADAPT asked for,
+`bounds` is what it measured, and `placed` is true only when the two agree.
+
+### Check where a window is
+
+```text
+adapt desktop verify youtube
+adapt desktop verify com.example.app --place left --json
+```
+
+This reads where the app's window really is. It does not open, move, resize or focus anything. It
+shows the window's size in pixels and dp, whether it lies inside the display, whether it covers the
+status bar or the taskbar, and which display has the keyboard, if the phone says so. If the app is
+open twice on the desktop, the top window is measured.
+
+With `--place`, ADAPT compares the window with that place and allows a difference of 4 pixels:
+
+| Status | Meaning |
+|---|---|
+| `measured` | No place was given. This is where the window is. |
+| `matched` | The window is in that place. |
+| `clamped` | The position is right, but the window has another size. |
+| `elsewhere` | The window is somewhere else. |
+| `fullscreen` | The app fills the display and is not a window. |
+| `wrong_display` | The app is open on the phone's own screen or another display. |
+| `unsettled` | Two measurements half a second apart differ, so the window is still moving. |
+| `unknown` | The phone's answer does not establish where the window is. |
+
+The exit code is 0 for `measured` and `matched`, and 2 for everything else, so a script can stop when
+a window is not where it should be. The check covers the window's place, not what the app shows in it.
+
 ### Move files and text
 
 - **To the phone:** drag files from your computer onto the window. They go to the phone's

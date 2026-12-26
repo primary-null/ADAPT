@@ -1,29 +1,29 @@
 {
  "schema_version": 1,
- "researched": "2026-11-16",
- "scope": "Android 10 (API 29) through Android 17 (API 37); AOSP Developer options, Pixel, Samsung One UI, and adb test controls. Desk research only: nothing here was run on a device.",
- "source_note": "Curated subset of desk research. Nothing in this catalog was run on a device by ADAPT; confidence is per entry. Privileged entries are left out.",
+ "researched": "2026-12-26",
+ "scope": "Android 10 (API 29) through Android 17 (API 37); AOSP Developer options, Pixel, Samsung One UI, and adb test controls.",
+ "source_note": "Curated from source, documentation and reported menu sightings. ADAPT has not verified these catalog reads or menu bindings on a phone.",
  "field_notes": {
-  "commands": "read_cmd, write_cmd and restore_cmd are device shell commands. Prefix each with: adb -s SERIAL shell. PKG is an app package name. null means no shell-UID path is known.",
-  "restore_cmd": "SNAPSHOT means: write back the value saved before the change with the same settings put form, or run settings delete TABLE KEY when the key was absent. PROP_EMPTY means: setprop NAME '' (debug.* properties also clear on reboot).",
+  "commands": "Reference commands run in the device shell unless marked (host). USER is the numeric current Android user and PKG is an exact package name. A null command has no documented path.",
+  "restore_cmd": "SNAPSHOT means restore the saved value with the original user scope, or delete a key that was absent. For debug properties ADAPT restores the saved token, using an empty value when getprop could not see an original.",
   "min_api": "29 means present at or before API 29 (the scope floor), not introduced in 29.",
-  "max_api": "Last API level where the entry is on the main AOSP Developer options screen or the command works; null means still present in android17-release.",
+  "max_api": "Latest API covered by the entry when a ceiling is known. A null bound leaves the entry eligible on newer APIs.",
   "needs_reboot": "no | yes | poke (system property; running apps see it only after a SystemProperties poke or an app process restart) | app_restart | unknown",
   "confidence": "high = read in AOSP source or official documentation during this research; medium = AOSP or official knowledge not re-read this session, or official documentation that is incomplete; low = forum, blog or memory only",
   "api_levels": "29=10, 30=11, 31=12, 32=12L, 33=13, 34=14, 35=15, 36=16, 37=17. Quarterly platform releases (QPR) do not change the API level and are named in oem_notes."
  },
  "counts": {
-  "entries": 176,
+  "entries": 216,
   "by_class": {
    "inspect": 31,
-   "ui_only": 43,
-   "profile": 95,
-   "dangerous": 7
+   "ui_only": 91,
+   "profile": 85,
+   "dangerous": 9
   },
   "by_layer": {
-   "aosp": 120,
+   "aosp": 156,
    "pixel": 6,
-   "samsung": 15,
+   "samsung": 19,
    "adb_control": 35
   }
  },
@@ -85,12 +85,39 @@
    "guidance": null
   },
   {
+   "id": "aosp.memory_profiling",
+   "ui_name": "Enable memory usage profiling",
+   "section": "Memory",
+   "layer": "aosp",
+   "mechanism": "AOSP Settings.Global force_enable_pss_profiling",
+   "read_cmd": "settings get global force_enable_pss_profiling",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "int 0/1",
+   "default": null,
+   "min_api": 36,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The stored request does not establish that samples are available. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Memory. The stored request does not establish that samples are available. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
    "id": "aosp.bugreport",
    "ui_name": "Bug report",
    "section": "General",
    "layer": "aosp",
    "mechanism": "dumpstate through the bugreport service",
-   "read_cmd": "(host) adb -s SERIAL bugreport OUT.zip",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "zip file",
@@ -117,7 +144,7 @@
    "section": "General",
    "layer": "aosp",
    "mechanism": "Settings.Secure custom_bugreport_handler_app and custom_bugreport_handler_user; shown only when the device config enables a handler choice",
-   "read_cmd": "settings get secure custom_bugreport_handler_app",
+   "read_cmd": "settings --user USER get secure custom_bugreport_handler_app",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "package name",
@@ -252,24 +279,24 @@
   },
   {
    "id": "aosp.bt_hci_snoop_log",
-   "ui_name": "Enable Bluetooth HCI snoop log (plus snoop log filters, Bluetooth stack log level)",
-   "section": "General (Android 17: Bluetooth sub-page)",
+   "ui_name": "Enable Bluetooth HCI snoop log",
+   "section": "Bluetooth",
    "layer": "aosp",
    "mechanism": "System property persist.bluetooth.btsnooplogmode; Bluetooth must restart",
    "read_cmd": "getprop persist.bluetooth.btsnooplogmode",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "string disabled/filtered/full",
-   "default": "disabled",
+   "default": null,
    "min_api": 29,
-   "max_api": 36,
+   "max_api": null,
    "needs_reboot": "no",
    "adapt_class": "ui_only",
    "testing_use": [
     "logging",
     "network"
    ],
-   "oem_notes": "Filters were added in Android 14, stack log level in Android 15. In android17-release these keys left the main screen and a single Bluetooth entry opens a sub-page; that they moved there is an inference. The log is retrieved with a bug report.",
+   "oem_notes": "Packet capture mode. Android 17 places this on the Bluetooth page. Android 16 puts it on the main page. Full capture can include private traffic. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options",
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
@@ -277,7 +304,7 @@
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Enable Bluetooth HCI snoop log (plus snoop log filters, Bluetooth stack log level)\" (section: General (Android 17: Bluetooth sub-page)). ADAPT cannot change it from the shell. Filters were added in Android 14, stack log level in Android 15. In android17-release these keys left the main screen and a single Bluetooth entry opens a sub-page; that they moved there is an inference. The log is retrieved with a bug report."
+   "guidance": "Do this on the device under Bluetooth. Check the capture mode separately from the log level and packet filters."
   },
   {
    "id": "aosp.oem_unlock",
@@ -363,11 +390,11 @@
   },
   {
    "id": "aosp.picture_color_mode",
-   "ui_name": "Picture color mode (sRGB) / Cool color temperature",
+   "ui_name": "Picture color mode",
    "section": "General",
    "layer": "aosp",
    "mechanism": "Display color mode through SurfaceFlinger and color display service",
-   "read_cmd": "dumpsys color_display",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "boolean",
@@ -379,14 +406,41 @@
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "Hidden on most devices; OEMs use their own screen mode setting.",
+   "oem_notes": "Controls display color management, independently of the vendor-gated Cool color temperature control.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Picture color mode (sRGB) / Cool color temperature\" (section: General). ADAPT cannot change it from the shell. Hidden on most devices; OEMs use their own screen mode setting."
+   "guidance": "Do this on the device. Look for Picture color mode under General."
+  },
+  {
+   "id": "aosp.cool_color_temperature",
+   "ui_name": "Cool color temperature",
+   "section": "General",
+   "layer": "aosp",
+   "mechanism": "Vendor-gated display temperature control",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 36,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The inventories suggest persist.sys.debug.color_temp; the UI binding is unverified. Listed in source for Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in General. The inventories suggest persist.sys.debug.color_temp; the UI binding is unverified. Listed in source for Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
   },
   {
    "id": "aosp.webview_provider",
@@ -461,7 +515,7 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "Keeps a test device on one build during a test run. Samsung and other OEM updaters may ignore it.",
+   "oem_notes": "Keeps a test device on one build during a test run. Samsung and other OEM updaters may ignore it. Samsung label: Auto update system. Seen on Pixel on Android 17 preview, Samsung One UI 9.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
@@ -504,25 +558,25 @@
    "layer": "aosp",
    "mechanism": "Settings.Global sysui_demo_allowed plus broadcasts to com.android.systemui with action com.android.systemui.demo",
    "read_cmd": "settings get global sysui_demo_allowed",
-   "write_cmd": "settings put global sysui_demo_allowed 1 ; am broadcast -a com.android.systemui.demo -e command enter ; am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200",
-   "restore_cmd": "am broadcast -a com.android.systemui.demo -e command exit ; then SNAPSHOT for sysui_demo_allowed",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1 plus broadcasts",
    "default": "0",
    "min_api": 29,
    "max_api": null,
    "needs_reboot": "no",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "layout"
    ],
-   "oem_notes": "Google documents the adb commands as verified only on Nexus and Pixel. Samsung System UI support is partial. Demo state has no readback beyond the setting; a screenshot is the check.",
+   "oem_notes": "Samsung label: Demo mode. The allow bit describes whether demo mode can be used. It cannot recover the prior simulated status icons.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if System UI demo mode is available."
   },
   {
    "id": "aosp.qs_developer_tiles",
@@ -530,7 +584,7 @@
    "section": "General",
    "layer": "aosp",
    "mechanism": "Enables Quick Settings tile components in the Settings app (layout bounds, profile HWUI, force RTL, animation scale, Sensors off, wireless debugging)",
-   "read_cmd": "settings get secure sysui_qs_tiles",
+   "read_cmd": "settings --user USER get secure sysui_qs_tiles",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "tile list",
@@ -543,14 +597,14 @@
     "layout",
     "debugging"
    ],
-   "oem_notes": "Tile set differs per release and OEM.",
+   "oem_notes": "Tile set differs per release and OEM. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options"
    ],
    "confidence": "high",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Quick settings developer tiles\" (section: General). ADAPT cannot change it from the shell. Tile set differs per release and OEM."
+   "guidance": "Do this on the device. Look for Quick settings developer tiles under General."
   },
   {
    "id": "aosp.sensors_off_tile",
@@ -586,7 +640,7 @@
    "section": "General",
    "layer": "aosp",
    "mechanism": "GrammaticalInflectionManager system grammatical gender",
-   "read_cmd": "dumpsys grammatical_inflection",
+   "read_cmd": "getprop persist.sys.grammatical_gender",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "enum not specified/neuter/feminine/masculine",
@@ -598,14 +652,14 @@
    "testing_use": [
     "locale_rtl"
    ],
-   "oem_notes": "A shell command for the service may exist; not verified.",
+   "oem_notes": "The property is listed on Pixel. Samsung's implementation is unverified.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android15-release/res/xml/development_settings.xml"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Grammatical gender\" (section: General). ADAPT cannot change it from the shell. A shell command for the service may exist; not verified."
+   "guidance": "Do this on the device. Look for Grammatical gender under General."
   },
   {
    "id": "aosp.system_tracing",
@@ -613,7 +667,7 @@
    "section": "Debugging (injected tile)",
    "layer": "aosp",
    "mechanism": "Traceur app (com.android.traceur) over Perfetto; injected into the screen, not part of development_settings.xml",
-   "read_cmd": "perfetto -o /data/misc/perfetto-traces/trace.perfetto-trace -t 10s sched freq idle am wm gfx view",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "trace file",
@@ -804,8 +858,8 @@
    "section": "Debugging",
    "layer": "aosp",
    "mechanism": "Settings.Secure bugreport_in_power_menu (Settings.Secure in android16-release source)",
-   "read_cmd": "settings get secure bugreport_in_power_menu",
-   "write_cmd": "settings put secure bugreport_in_power_menu 1",
+   "read_cmd": "settings --user USER get secure bugreport_in_power_menu",
+   "write_cmd": "settings --user USER put secure bugreport_in_power_menu 1",
    "restore_cmd": "SNAPSHOT",
    "value_type": "int 0/1",
    "default": "0",
@@ -843,22 +897,22 @@
    "testing_use": [
     "logging"
    ],
-   "oem_notes": "Shown only when the vendor HAL supports it (Pixel). Not the same as the Samsung verbose debug switch.",
+   "oem_notes": "Seen on Pixel on Android 16 and Android 17 preview, and in Samsung One UI 9. This is separate from Samsung verbose debug logging in More settings.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/EnableVerboseVendorLoggingPreferenceController.java"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Enable verbose vendor logging\" (section: Debugging). ADAPT cannot change it from the shell. Shown only when the vendor HAL supports it (Pixel). Not the same as the Samsung verbose debug switch."
+   "guidance": "Do this on the device. Look for Enable verbose vendor logging under Debugging."
   },
   {
    "id": "aosp.verbose_printer_logging",
-   "ui_name": "Verbose printer logging",
+   "ui_name": "Verbose print logging",
    "section": "Debugging",
    "layer": "aosp",
-   "mechanism": "Not read; added in android16-qpr2-release",
-   "read_cmd": null,
+   "mechanism": "AOSP system property debug.printing.logs.enabled",
+   "read_cmd": "getprop debug.printing.logs.enabled",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "boolean",
@@ -870,14 +924,14 @@
    "testing_use": [
     "logging"
    ],
-   "oem_notes": "Android 16 QPR2 and later. Backing key not verified.",
+   "oem_notes": "Pixel on Android 17 preview lists the property. The binding on Samsung and Android 16 is unverified.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-qpr2-release/res/xml/development_settings.xml"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Verbose printer logging\" (section: Debugging). ADAPT cannot change it from the shell. Android 16 QPR2 and later. Backing key not verified."
+   "guidance": "Do this on the device under Debugging if the option is available."
   },
   {
    "id": "aosp.view_attribute_inspection",
@@ -1082,7 +1136,7 @@
    "section": "Debugging (hidden page)",
    "layer": "aosp",
    "mechanism": "FeatureFlagUtils: Settings.Global keys named settings_* and matching sys.fflag.override.* properties",
-   "read_cmd": "settings list global | grep settings_",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "flag list",
@@ -1094,14 +1148,14 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "The page is empty or hidden on most user builds from Android 12. Each flag is a separate decision; ADAPT should only read the list.",
+   "oem_notes": "The page is empty or hidden on most user builds from Android 12. Each flag is a separate decision; ADAPT should only read the list. The page may be empty. An override key or a source-only entry does not establish that a flag has a visible switch. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "read_only",
-   "guidance": null
+   "guidance": "Open Feature flags in Settings if the build exposes the page."
   },
   {
    "id": "aosp.gpu_debug_layers",
@@ -1136,7 +1190,7 @@
    "ui_name": "Experimental: Enable ANGLE",
    "section": "Debugging",
    "layer": "aosp",
-   "mechanism": "System property persist.graphics.egl; reboot",
+   "mechanism": "AOSP system property persist.graphics.egl",
    "read_cmd": "getprop persist.graphics.egl",
    "write_cmd": null,
    "restore_cmd": null,
@@ -1150,14 +1204,14 @@
     "performance",
     "compatibility"
    ],
-   "oem_notes": "Shown only where ANGLE is shipped (recent Pixels). Per-app ANGLE through the graphics driver keys is the lighter route.",
+   "oem_notes": "Samsung label: Enable ANGLE (experimental). Both Android 17 builds display it greyed out. The Samsung setting and the separate ANGLE Preferences page have unverified bindings to this property. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android14-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Experimental: Enable ANGLE\" (section: Debugging). ADAPT cannot change it from the shell. Shown only where ANGLE is shipped (recent Pixels). Per-app ANGLE through the graphics driver keys is the lighter route."
+   "guidance": "Do this on the device. Look for Experimental: Enable ANGLE under Debugging."
   },
   {
    "id": "aosp.game_default_frame_rate",
@@ -1191,28 +1245,55 @@
    "ui_name": "Graphics driver preferences (Android 10: Game driver preferences)",
    "section": "Debugging (sub-page)",
    "layer": "aosp",
-   "mechanism": "Settings.Global updatable_driver_all_apps and updatable_driver_*_opt_in_apps / opt_out_apps (Android 10 names start with game_driver_); ANGLE per app: angle_gl_driver_selection_pkgs and angle_gl_driver_selection_values",
-   "read_cmd": "settings list global | grep -e updatable_driver -e game_driver -e angle_",
-   "write_cmd": "settings put global angle_gl_driver_selection_pkgs PKG ; settings put global angle_gl_driver_selection_values angle",
-   "restore_cmd": "SNAPSHOT for each key",
-   "value_type": "int plus package lists",
+   "mechanism": "AOSP graphics driver settings page with per-app preferences",
+   "read_cmd": "settings get global updatable_driver_production_opt_in_apps ; settings get global updatable_driver_production_opt_out_apps ; settings get global updatable_driver_prerelease_opt_in_apps",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "package name lists",
    "default": "0 / absent",
    "min_api": 29,
    "max_api": null,
    "needs_reboot": "app_restart",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "performance",
     "compatibility"
    ],
-   "oem_notes": "Works only where an updatable driver or ANGLE is installed. The page is hidden when the device has neither.",
+   "oem_notes": "The global master control has its own entry. One UI has a separate Graphics driver page and its mapping to these preference lists is unverified.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android11-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Graphics driver preferences (Android 10: Game driver preferences) is available."
+  },
+  {
+   "id": "aosp.graphics_driver_master",
+   "ui_name": "Use graphics driver preferences",
+   "section": "Debugging / Graphics Driver Preferences",
+   "layer": "aosp",
+   "mechanism": "AOSP Settings.Global updatable_driver_all_apps",
+   "read_cmd": "settings get global updatable_driver_all_apps",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "int enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The global policy is independent of per-app selections. Samsung's Graphics driver control has its own implementation. Seen on Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Debugging / Graphics Driver Preferences. The global policy is independent of per-app selections. Samsung's Graphics driver control has its own implementation. Seen on Pixel on Android 16."
   },
   {
    "id": "aosp.app_compat_changes",
@@ -1222,7 +1303,7 @@
    "mechanism": "Platform compat framework",
    "read_cmd": "dumpsys platform_compat",
    "write_cmd": "am compat enable|disable CHANGE_ID_OR_NAME PKG",
-   "restore_cmd": "am compat reset CHANGE_ID_OR_NAME PKG (or am compat reset-all PKG)",
+   "restore_cmd": "Restore only the selected change to its prior override state, clearing it only when the change had no override.",
    "value_type": "per-app change override",
    "default": "by target SDK",
    "min_api": 30,
@@ -1232,7 +1313,7 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "On user builds only debuggable apps can be overridden, and only for changes that allow it. The command force-stops the app.",
+   "oem_notes": "On user builds only debuggable apps can be overridden, and only for changes that allow it. The command force-stops the app. Samsung label: App compatibility changes.",
    "sources": [
     "https://developer.android.com/about/versions/12/behavior-changes-all"
    ],
@@ -1247,7 +1328,7 @@
    "section": "Debugging",
    "layer": "aosp",
    "mechanism": "SurfaceFlinger binder transaction 1034 (1 on, 0 off, 2 query)",
-   "read_cmd": "service call SurfaceFlinger 1034 i32 2",
+   "read_cmd": null,
    "write_cmd": "service call SurfaceFlinger 1034 i32 1",
    "restore_cmd": "service call SurfaceFlinger 1034 i32 0",
    "value_type": "boolean",
@@ -1302,27 +1383,27 @@
    "section": "Debugging",
    "layer": "aosp",
    "mechanism": "Settings.Secure secure_overlay_settings",
-   "read_cmd": "settings get secure secure_overlay_settings",
-   "write_cmd": "settings put secure secure_overlay_settings 1",
-   "restore_cmd": "SNAPSHOT",
+   "read_cmd": "settings --user USER get secure secure_overlay_settings",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1",
    "default": "0",
    "min_api": 30,
    "max_api": null,
    "needs_reboot": "no",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "security",
     "input_accessibility"
    ],
-   "oem_notes": "Lets overlay-drawing test tools stay visible over Settings. Security trade-off.",
+   "oem_notes": "Lets overlay-drawing test tools stay visible over Settings. Security trade-off. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/OverlaySettingsPreferenceController.java"
    ],
    "confidence": "high",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Check Allow screen overlays on Settings on the phone. Consider the privacy impact of letting other apps draw over Settings."
   },
   {
    "id": "aosp.force_peak_refresh_rate",
@@ -1330,8 +1411,8 @@
    "section": "Debugging",
    "layer": "aosp",
    "mechanism": "Settings.System min_refresh_rate (float; highest rate or Infinity = on, 0 = off)",
-   "read_cmd": "settings get system min_refresh_rate ; settings get system peak_refresh_rate",
-   "write_cmd": "settings put system min_refresh_rate 120.0",
+   "read_cmd": "settings --user USER get system min_refresh_rate ; settings --user USER get system peak_refresh_rate",
+   "write_cmd": "settings --user USER put system min_refresh_rate 120.0",
    "restore_cmd": "SNAPSHOT",
    "value_type": "float",
    "default": "0",
@@ -1386,26 +1467,26 @@
    "layer": "aosp",
    "mechanism": "WifiManager verbose logging; Settings.Global wifi_verbose_logging_enabled",
    "read_cmd": "settings get global wifi_verbose_logging_enabled",
-   "write_cmd": "cmd wifi set-verbose-logging enabled",
-   "restore_cmd": "cmd wifi set-verbose-logging disabled (when the snapshot value was 0)",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1",
-   "default": "0",
+   "default": null,
    "min_api": 29,
    "max_api": null,
    "needs_reboot": "no",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "logging",
     "network"
    ],
-   "oem_notes": "The cmd wifi subcommand exists from Android 11; shell access to it is not verified on every release. Samsung replaces much of the Wi-Fi stack logging.",
+   "oem_notes": "The global key is a legacy hint. The Wi-Fi service controls actual logging and the stored hint can be stale. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Enable Wi-Fi verbose logging is available."
   },
   {
    "id": "aosp.wifi_scan_throttling",
@@ -1417,7 +1498,7 @@
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "int 0/1",
-   "default": "1",
+   "default": null,
    "min_api": 29,
    "max_api": null,
    "needs_reboot": "no",
@@ -1426,14 +1507,14 @@
     "network",
     "power"
    ],
-   "oem_notes": "Needed off when testing apps that scan Wi-Fi often. Writing the key directly may not reach the Wi-Fi service, so guide the user.",
+   "oem_notes": "The global key is a legacy hint. The Wi-Fi service controls scan policy and the stored hint can be stale. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Wi-Fi scan throttling\" (section: Networking). ADAPT cannot change it from the shell. Needed off when testing apps that scan Wi-Fi often. Writing the key directly may not reach the Wi-Fi service, so guide the user."
+   "guidance": "Do this on the device. Look for Wi-Fi scan throttling under Networking."
   },
   {
    "id": "aosp.wifi_mac_randomization",
@@ -1553,11 +1634,11 @@
    "section": "Networking",
    "layer": "aosp",
    "mechanism": "UsbManager current functions",
-   "read_cmd": "svc usb getFunctions",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "enum none/mtp/ptp/rndis/midi",
-   "default": "none",
+   "default": null,
    "min_api": 29,
    "max_api": null,
    "needs_reboot": "no",
@@ -1565,34 +1646,34 @@
    "testing_use": [
     "debugging"
    ],
-   "oem_notes": "Changing USB functions re-enumerates the port and drops the adb connection, so ADAPT should only read it.",
+   "oem_notes": "The default selected on the phone applies to future USB connections. svc usb getFunctions reports the current functions only.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "read_only",
-   "guidance": "Read only. ADAPT never changes this: turning it off would drop the connection ADAPT runs on."
+   "guidance": "Check the default in the phone's USB configuration page."
   },
   {
    "id": "aosp.bluetooth_audio_options",
-   "ui_name": "Bluetooth audio codec, sample rate, bits per sample, channel mode, LDAC quality, HD audio",
-   "section": "Networking (Android 17: Bluetooth sub-page)",
+   "ui_name": "Bluetooth audio codec and quality controls",
+   "section": "Bluetooth",
    "layer": "aosp",
-   "mechanism": "BluetoothA2dp codec configuration API; applies to the connected device",
-   "read_cmd": "dumpsys bluetooth_manager",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "enums",
-   "default": "system selection",
+   "default": null,
    "min_api": 29,
-   "max_api": 36,
+   "max_api": null,
    "needs_reboot": "no",
    "adapt_class": "ui_only",
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "Greyed out with no audio device connected. Android 17 moves all Bluetooth items behind one Bluetooth entry and Pixel adds LHDC v5 as a codec choice (press reports).",
+   "oem_notes": "The codec, sample rate, sample size, channel mode, HD audio and playback quality depend on the connected accessory. One UI calls playback quality Bluetooth Audio LDAC Codec: Playback Quality.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml",
     "https://www.makeuseof.com/androids-secret-menu-has-some-new-tricks-with-android-17/"
@@ -1600,35 +1681,764 @@
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Bluetooth audio codec, sample rate, bits per sample, channel mode, LDAC quality, HD audio\" (section: Networking (Android 17: Bluetooth sub-page)). ADAPT cannot change it from the shell. Greyed out with no audio device connected. Android 17 moves all Bluetooth items behind one Bluetooth entry and Pixel adds LHDC v5 as a codec choice (press reports)."
+   "guidance": "Do this on the device in Bluetooth. Check the codec and quality with the intended accessory connected."
   },
   {
    "id": "aosp.bluetooth_stack_options",
-   "ui_name": "Bluetooth: show devices without names, disable absolute volume, AVRCP/MAP version, max connected audio devices, disable A2DP hardware offload, LE Audio toggles",
-   "section": "Networking (Android 17: Bluetooth sub-page)",
+   "ui_name": "Bluetooth stack options",
+   "section": "Bluetooth",
    "layer": "aosp",
-   "mechanism": "persist.bluetooth.* system properties; several need a reboot",
-   "read_cmd": "getprop | grep persist.bluetooth",
+   "mechanism": "Family of individual Bluetooth properties and controller actions",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "mixed",
    "default": null,
    "min_api": 29,
-   "max_api": 36,
+   "max_api": null,
    "needs_reboot": "yes",
    "adapt_class": "ui_only",
    "testing_use": [
     "compatibility",
     "network"
    ],
-   "oem_notes": "Gabeldorsche toggle existed in Android 11-12L. LE Audio toggles arrived in Android 13-15 and changed names each release. Not writable by the shell user.",
+   "oem_notes": "Android 17 puts these options on the Bluetooth page. Android 16 distributes them among General and Networking. The individual controls carry their own compatibility notes.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Bluetooth: show devices without names, disable absolute volume, AVRCP/MAP version, max connected audio devices, disable A2DP hardware offload, LE Audio toggles\" (section: Networking (Android 17: Bluetooth sub-page)). ADAPT cannot change it from the shell. Gabeldorsche toggle existed in Android 11-12L. LE Audio toggles arrived in Android 13-15 and changed names each release. Not writable by the shell user."
+   "guidance": "Open the Bluetooth page or look under General and Networking on older releases."
+  },
+  {
+   "id": "aosp.bluetooth_page",
+   "ui_name": "Bluetooth",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth settings page or picker",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "On Android 16 the controls are on the main Developer options page. Seen on Pixel on Android 17 preview, Samsung One UI 9.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. On Android 16 the controls are on the main Developer options page. Seen on Pixel on Android 17 preview, Samsung One UI 9."
+  },
+  {
+   "id": "aosp.bt_stack_log",
+   "ui_name": "Enable Bluetooth stack log",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.log.tag.bluetooth",
+   "read_cmd": "getprop persist.log.tag.bluetooth",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "log level",
+   "default": null,
+   "min_api": 35,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Configures stack log detail independently of HCI capture. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Configures stack log detail independently of HCI capture. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_hci_snoop_socket",
+   "ui_name": "Enable Bluetooth HCI snoop log socket",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.btsnoopsocket.enabled",
+   "read_cmd": "getprop persist.bluetooth.btsnoopsocket.enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "dangerous",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This reads the stored preference. A live recording can contain private traffic. Seen on Pixel on Android 17 preview, Samsung One UI 9.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "never_automate",
+   "guidance": "Never automate this action. This reads the stored preference. A live recording can contain private traffic. Seen on Pixel on Android 17 preview, Samsung One UI 9."
+  },
+  {
+   "id": "aosp.bt_hci_snoop_filters",
+   "ui_name": "Bluetooth HCI snoop log filtering",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth settings page or picker",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The individual filters apply to filtered capture mode. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. The individual filters apply to filtered capture mode. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_unnamed_devices",
+   "ui_name": "Show Bluetooth devices without names",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.showdeviceswithoutnames",
+   "read_cmd": "getprop persist.bluetooth.showdeviceswithoutnames",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This reads the visibility preference only. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. This reads the visibility preference only. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_avrcp_version",
+   "ui_name": "Bluetooth AVRCP Version",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.avrcpversion",
+   "read_cmd": "getprop persist.bluetooth.avrcpversion",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "Bluetooth version",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The device can label a default that differs from the selected version. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. The device can label a default that differs from the selected version. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_map_version",
+   "ui_name": "Bluetooth MAP Version",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.mapversion",
+   "read_cmd": "getprop persist.bluetooth.mapversion",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "Bluetooth version",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Samsung also has a separate Bluetooth MAP page under More settings. Seen on Pixel on Android 17 preview, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Samsung also has a separate Bluetooth MAP page under More settings. Seen on Pixel on Android 17 preview, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_le_audio_mode",
+   "ui_name": "Bluetooth LE Audio mode",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.leaudio_dynamic_switcher.mode",
+   "read_cmd": "getprop persist.bluetooth.leaudio_dynamic_switcher.mode",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This picker offers Disabled, Unicast, and Unicast and Broadcast. The older Disable Bluetooth LE audio switch uses a separate key. Seen on Pixel on Android 17 preview.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. This picker offers Disabled, Unicast, and Unicast and Broadcast. The older Disable Bluetooth LE audio switch uses a separate key. Seen on Pixel on Android 17 preview."
+  },
+  {
+   "id": "aosp.bt_le_audio_bypass_allowlist",
+   "ui_name": "Bypass Bluetooth LE Audio Allowlist",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.leaudio.bypass_allow_list",
+   "read_cmd": "getprop persist.bluetooth.leaudio.bypass_allow_list",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 33,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Accessory compatibility depends on the actual connection. Seen on Pixel on Android 17 preview, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Accessory compatibility depends on the actual connection. Seen on Pixel on Android 17 preview, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_le_audio_offload_disabled",
+   "ui_name": "Disable Bluetooth LE audio hardware offload",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.leaudio_offload.disabled",
+   "read_cmd": "getprop persist.bluetooth.leaudio_offload.disabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 33,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "True requests that LE Audio hardware offload be disabled. Seen on Pixel on Android 17 preview, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. True requests that LE Audio hardware offload be disabled. Seen on Pixel on Android 17 preview, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_a2dp_offload_disabled",
+   "ui_name": "Disable Bluetooth A2DP hardware offload",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.a2dp_offload.disabled",
+   "read_cmd": "getprop persist.bluetooth.a2dp_offload.disabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Samsung label: Turn off A2DP hardware offload. The Samsung binding was not verified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Samsung label: Turn off A2DP hardware offload. The Samsung binding was not verified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_max_connected_audio_devices",
+   "ui_name": "Maximum connected Bluetooth audio devices",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.maxconnectedaudiodevices",
+   "read_cmd": "getprop persist.bluetooth.maxconnectedaudiodevices",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "int",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The default depends on the device. Seen on Pixel on Android 17 preview, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. The default depends on the device. Seen on Pixel on Android 17 preview, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_force_service_discovery",
+   "ui_name": "Force service discovery",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property bluetooth.ble.debug_force_service_discovery.enabled",
+   "read_cmd": "getprop bluetooth.ble.debug_force_service_discovery.enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This reads the preference without starting service discovery. Seen on Pixel on Android 17 preview.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. This reads the preference without starting service discovery. Seen on Pixel on Android 17 preview."
+  },
+  {
+   "id": "aosp.bt_snoop_filter_headers",
+   "ui_name": "Leave only ACL headers",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.snooplogfilter.headers.enabled",
+   "read_cmd": "getprop persist.bluetooth.snooplogfilter.headers.enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Pixel groups this with the A2DP and RFCOMM filter switches. Seen on Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Pixel groups this with the A2DP and RFCOMM filter switches. Seen on Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_snoop_filter_a2dp",
+   "ui_name": "Filter A2DP media packets",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.snooplogfilter.profiles.a2dp.enabled",
+   "read_cmd": "getprop persist.bluetooth.snooplogfilter.profiles.a2dp.enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Pixel groups this with the ACL and RFCOMM filter switches. Seen on Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Pixel groups this with the ACL and RFCOMM filter switches. Seen on Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_snoop_filter_rfcomm",
+   "ui_name": "Filter RFCOMM channel",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.snooplogfilter.profiles.rfcomm.enabled",
+   "read_cmd": "getprop persist.bluetooth.snooplogfilter.profiles.rfcomm.enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Pixel groups this with the ACL and A2DP filter switches. Seen on Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Pixel groups this with the ACL and A2DP filter switches. Seen on Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_snoop_filter_pbap",
+   "ui_name": "Bluetooth HCI snoop log filtering PBAP",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.snooplogfilter.profiles.pbap",
+   "read_cmd": "getprop persist.bluetooth.snooplogfilter.profiles.pbap",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This sets the contact-data filtering policy. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. This sets the contact-data filtering policy. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_snoop_filter_map",
+   "ui_name": "Bluetooth HCI snoop log filtering MAP",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.snooplogfilter.profiles.map",
+   "read_cmd": "getprop persist.bluetooth.snooplogfilter.profiles.map",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 34,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "This sets the message-data filtering policy. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. This sets the message-data filtering policy. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_absolute_volume_disabled",
+   "ui_name": "Disable absolute volume",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.disableabsvol",
+   "read_cmd": "getprop persist.bluetooth.disableabsvol",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Lower headset volume before changing this on the phone. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Lower headset volume before changing this on the phone. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_pbap_version",
+   "ui_name": "Bluetooth PBAP Version",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth settings page or picker",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "Bluetooth version",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The storage binding is unconfirmed. Samsung has a separate PBAP menu. Seen on Pixel on Android 17 preview.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. The storage binding is unconfirmed. Samsung has a separate PBAP menu. Seen on Pixel on Android 17 preview."
+  },
+  {
+   "id": "aosp.bt_le_audio_disabled",
+   "ui_name": "Disable Bluetooth LE audio",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.bluetooth.leaudio_switcher.disabled",
+   "read_cmd": "getprop persist.bluetooth.leaudio_switcher.disabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 33,
+   "max_api": 36,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Legacy inverse switch. Android 17 uses a separate three-way LE Audio mode picker where available. Seen on Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Legacy inverse switch. Android 17 uses a separate three-way LE Audio mode picker where available. Seen on Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_hd_audio",
+   "ui_name": "HD audio",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_audio_codec",
+   "ui_name": "Bluetooth Audio Codec",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_audio_sample_rate",
+   "ui_name": "Bluetooth Audio Sample Rate",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_audio_bit_depth",
+   "ui_name": "Bluetooth Audio Bits Per Sample",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_audio_channel_mode",
+   "ui_name": "Bluetooth Audio Channel Mode",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.bt_audio_quality",
+   "ui_name": "Bluetooth Audio Playback Quality",
+   "section": "Bluetooth",
+   "layer": "aosp",
+   "mechanism": "Bluetooth audio service for the current route",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "enum",
+   "default": null,
+   "min_api": 29,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Availability depends on the audio route and accessory. Samsung and older Pixel builds may say Bluetooth Audio LDAC Codec: Playback Quality. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Bluetooth. Availability depends on the audio route and accessory. Samsung and older Pixel builds may say Bluetooth Audio LDAC Codec: Playback Quality. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
   },
   {
    "id": "aosp.nfc_logging",
@@ -1636,7 +2446,7 @@
    "section": "Networking",
    "layer": "aosp",
    "mechanism": "persist.nfc.* system properties; NFC restart or reboot",
-   "read_cmd": "getprop | grep persist.nfc",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "boolean",
@@ -1751,28 +2561,28 @@
    "ui_name": "Show touchpad input",
    "section": "Input",
    "layer": "aosp",
-   "mechanism": "InputSettings.setTouchpadVisualizer, behind an aconfig flag",
-   "read_cmd": null,
+   "mechanism": "Settings.System touchpad_visualizer for the current Android user",
+   "read_cmd": "settings --user USER get system touchpad_visualizer",
    "write_cmd": null,
    "restore_cmd": null,
-   "value_type": "boolean",
+   "value_type": "int 0/1",
    "default": "off",
    "min_api": 36,
-   "max_api": 36,
+   "max_api": null,
    "needs_reboot": "no",
    "adapt_class": "ui_only",
    "testing_use": [
     "input_accessibility",
     "display_desktop"
    ],
-   "oem_notes": "On the Android 16 screen only; gone from android17-release.",
+   "oem_notes": "Available when the build enables the visualizer. Android 17 retains the control and the system key. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
-    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/TouchpadVisualizerPreferenceController.java"
+    "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/provider/Settings.java"
    ],
    "confidence": "high",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Show touchpad input\" (section: Input). ADAPT cannot change it from the shell. On the Android 16 screen only; gone from android17-release."
+   "guidance": "Do this on the device under Input. Use a connected touchpad to see the visualizer."
   },
   {
    "id": "aosp.stylus_handwriting",
@@ -1780,8 +2590,8 @@
    "section": "Input method",
    "layer": "aosp",
    "mechanism": "Settings.Secure stylus_handwriting_enabled",
-   "read_cmd": "settings get secure stylus_handwriting_enabled",
-   "write_cmd": "settings put secure stylus_handwriting_enabled 1",
+   "read_cmd": "settings --user USER get secure stylus_handwriting_enabled",
+   "write_cmd": "settings --user USER put secure stylus_handwriting_enabled 1",
    "restore_cmd": "SNAPSHOT",
    "value_type": "int 0/1",
    "default": "1 from Android 14",
@@ -1807,7 +2617,7 @@
    "section": "Drawing",
    "layer": "aosp",
    "mechanism": "SurfaceFlinger binder transaction 1002 (write), 1010 (read)",
-   "read_cmd": "service call SurfaceFlinger 1010",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "boolean",
@@ -1836,7 +2646,7 @@
    "mechanism": "System property debug.layout, then a SystemProperties poke",
    "read_cmd": "getprop debug.layout",
    "write_cmd": "setprop debug.layout true",
-   "restore_cmd": "setprop debug.layout false",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "boolean string",
    "default": "false",
    "min_api": 29,
@@ -1865,7 +2675,7 @@
    "mechanism": "Settings.Global debug.force_rtl plus system property debug.force_rtl, then a locale update",
    "read_cmd": "settings get global debug.force_rtl ; getprop debug.force_rtl",
    "write_cmd": "settings put global debug.force_rtl 1 ; setprop debug.force_rtl true",
-   "restore_cmd": "SNAPSHOT for the setting ; setprop debug.force_rtl false",
+   "restore_cmd": "SNAPSHOT for the setting. Restore the saved property token; getprop cannot distinguish unset from empty.",
    "value_type": "int 0/1 plus boolean string",
    "default": "0",
    "min_api": 29,
@@ -2050,7 +2860,7 @@
     "layout",
     "display_desktop"
    ],
-   "oem_notes": "See adb.wm_density. Extreme values can make the device hard to operate; clamp to a safe range.",
+   "oem_notes": "See adb.wm_density. Extreme values can make the device hard to operate; clamp to a safe range. Samsung label: Minimum width.",
    "sources": [
     "https://developer.android.com/tools/adb"
    ],
@@ -2078,7 +2888,7 @@
     "layout",
     "display_desktop"
    ],
-   "oem_notes": "Overlay package names differ per release and OEM (corner, double, hole, tall, waterfall). Read the list first. Samsung often ships none.",
+   "oem_notes": "Overlay package names differ per release and OEM (corner, double, hole, tall, waterfall). Read the list first. Samsung often ships none. Samsung label: Simulate display with cutout.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
@@ -2095,7 +2905,7 @@
    "mechanism": "Overlay com.android.internal.systemui.navbar.transparent",
    "read_cmd": "cmd overlay list | grep navbar.transparent",
    "write_cmd": "cmd overlay enable --user current com.android.internal.systemui.navbar.transparent",
-   "restore_cmd": "cmd overlay disable --user current com.android.internal.systemui.navbar.transparent",
+   "restore_cmd": "Restore the prior overlay state for the same Android user.",
    "value_type": "overlay state",
    "default": "disabled",
    "min_api": 34,
@@ -2120,8 +2930,8 @@
    "section": "Drawing (Android 14 only; later under Display or Accessibility)",
    "layer": "aosp",
    "mechanism": "Settings.Secure contrast_level (-1.0 to 1.0)",
-   "read_cmd": "settings get secure contrast_level",
-   "write_cmd": "settings put secure contrast_level 1.0",
+   "read_cmd": "settings --user USER get secure contrast_level",
+   "write_cmd": "settings --user USER put secure contrast_level 1.0",
    "restore_cmd": "SNAPSHOT",
    "value_type": "float",
    "default": "0",
@@ -2144,15 +2954,15 @@
   },
   {
    "id": "aosp.text_cursor_blink_rate",
-   "ui_name": "Text cursor blink rate",
+   "ui_name": "Text cursor blinking",
    "section": "Drawing",
    "layer": "aosp",
    "mechanism": "Settings.Secure accessibility_text_cursor_blink_interval_ms",
-   "read_cmd": "settings get secure accessibility_text_cursor_blink_interval_ms",
-   "write_cmd": "settings put secure accessibility_text_cursor_blink_interval_ms 0",
+   "read_cmd": "settings --user USER get secure accessibility_text_cursor_blink_interval_ms",
+   "write_cmd": "settings --user USER put secure accessibility_text_cursor_blink_interval_ms 0",
    "restore_cmd": "SNAPSHOT",
    "value_type": "int ms",
-   "default": "500",
+   "default": null,
    "min_api": 36,
    "max_api": null,
    "needs_reboot": "no",
@@ -2160,7 +2970,7 @@
    "testing_use": [
     "input_accessibility"
    ],
-   "oem_notes": "A non-blinking cursor makes screenshot comparison stable. Key name taken from the preference key; verify on a device.",
+   "oem_notes": "Seen on Pixel on Android 16. The stored milliseconds describe a request. The defaults depend on the build.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/res/xml/development_settings.xml"
    ],
@@ -2177,7 +2987,7 @@
    "mechanism": "System property debug.hwui.show_dirty_regions",
    "read_cmd": "getprop debug.hwui.show_dirty_regions",
    "write_cmd": "setprop debug.hwui.show_dirty_regions true",
-   "restore_cmd": "PROP_EMPTY",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "boolean string",
    "default": "empty",
    "min_api": 29,
@@ -2204,7 +3014,7 @@
    "mechanism": "System property debug.hwui.show_layers_updates",
    "read_cmd": "getprop debug.hwui.show_layers_updates",
    "write_cmd": "setprop debug.hwui.show_layers_updates true",
-   "restore_cmd": "PROP_EMPTY",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "boolean string",
    "default": "empty",
    "min_api": 29,
@@ -2231,7 +3041,7 @@
    "mechanism": "System property debug.hwui.overdraw (false, show, show_deuteranomaly)",
    "read_cmd": "getprop debug.hwui.overdraw",
    "write_cmd": "setprop debug.hwui.overdraw show",
-   "restore_cmd": "setprop debug.hwui.overdraw false",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "string",
    "default": "false",
    "min_api": 29,
@@ -2259,7 +3069,7 @@
    "mechanism": "System property debug.hwui.show_non_rect_clip (hide, highlight, stencil)",
    "read_cmd": "getprop debug.hwui.show_non_rect_clip",
    "write_cmd": "setprop debug.hwui.show_non_rect_clip highlight",
-   "restore_cmd": "setprop debug.hwui.show_non_rect_clip hide",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "string",
    "default": "hide",
    "min_api": 29,
@@ -2286,7 +3096,7 @@
    "mechanism": "System property debug.hwui.force_dark",
    "read_cmd": "getprop debug.hwui.force_dark",
    "write_cmd": "setprop debug.hwui.force_dark true",
-   "restore_cmd": "PROP_EMPTY",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "boolean string",
    "default": "empty",
    "min_api": 29,
@@ -2297,7 +3107,7 @@
     "layout",
     "compatibility"
    ],
-   "oem_notes": "Only acts while dark theme is on. Shows how an app without a dark theme looks under forced darkening.",
+   "oem_notes": "Only acts while dark theme is on. Shows how an app without a dark theme looks under forced darkening. Samsung label: Force Dark mode.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/ForceDarkPreferenceController.java"
    ],
@@ -2315,26 +3125,26 @@
    "layer": "aosp",
    "mechanism": "Settings.Global disable_window_blurs (inverted: 1 = blurs off)",
    "read_cmd": "settings get global disable_window_blurs",
-   "write_cmd": "settings put global disable_window_blurs 1",
-   "restore_cmd": "SNAPSHOT",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1",
-   "default": "0",
+   "default": null,
    "min_api": 30,
    "max_api": null,
    "needs_reboot": "no",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "performance",
     "layout"
    ],
-   "oem_notes": "Shown only when the device supports cross-window blur. Turning blurs off approximates a low-end GPU.",
+   "oem_notes": "Seen in One UI 9. The key has the opposite sense from the switch: 1 requests disabling blurs. Seen on Samsung One UI 9.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/EnableBlursPreferenceController.java"
    ],
    "confidence": "high",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Allow window-level blurs is available."
   },
   {
    "id": "aosp.force_msaa",
@@ -2344,7 +3154,7 @@
    "mechanism": "System property debug.egl.force_msaa",
    "read_cmd": "getprop debug.egl.force_msaa",
    "write_cmd": "setprop debug.egl.force_msaa true",
-   "restore_cmd": "setprop debug.egl.force_msaa false",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "boolean string",
    "default": "false",
    "min_api": 29,
@@ -2369,7 +3179,7 @@
    "section": "Hardware accelerated rendering",
    "layer": "aosp",
    "mechanism": "SurfaceFlinger binder transaction 1008 (write), 1010 (read)",
-   "read_cmd": "service call SurfaceFlinger 1010",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "boolean",
@@ -2396,8 +3206,8 @@
    "section": "Hardware accelerated rendering",
    "layer": "aosp",
    "mechanism": "Settings.Secure accessibility_display_daltonizer_enabled and accessibility_display_daltonizer (0 monochromacy, 11 protanomaly, 12 deuteranomaly, 13 tritanomaly)",
-   "read_cmd": "settings get secure accessibility_display_daltonizer_enabled ; settings get secure accessibility_display_daltonizer",
-   "write_cmd": "settings put secure accessibility_display_daltonizer 0 ; settings put secure accessibility_display_daltonizer_enabled 1",
+   "read_cmd": "settings --user USER get secure accessibility_display_daltonizer_enabled ; settings --user USER get secure accessibility_display_daltonizer",
+   "write_cmd": "settings --user USER put secure accessibility_display_daltonizer 0 ; settings --user USER put secure accessibility_display_daltonizer_enabled 1",
    "restore_cmd": "SNAPSHOT for both keys",
    "value_type": "int plus int mode",
    "default": "0",
@@ -2426,7 +3236,7 @@
    "section": "Media",
    "layer": "aosp",
    "mechanism": "Settings.Secure usb_audio_automatic_routing_disabled",
-   "read_cmd": "settings get secure usb_audio_automatic_routing_disabled",
+   "read_cmd": "settings --user USER get secure usb_audio_automatic_routing_disabled",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "int 0/1",
@@ -2452,8 +3262,8 @@
    "ui_name": "Media transcoding settings",
    "section": "Media (sub-page)",
    "layer": "aosp",
-   "mechanism": "persist.sys.fuse.transcode_* system properties",
-   "read_cmd": "getprop | grep transcode",
+   "mechanism": "Media transcoding settings page",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "mixed",
@@ -2465,14 +3275,149 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "For testing HEVC to AVC compatible media transcoding.",
+   "oem_notes": "The individual transcoding properties are listed separately. A preference alone does not establish that a file was converted.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Media transcoding settings\" (section: Media (sub-page)). ADAPT cannot change it from the shell. For testing HEVC to AVC compatible media transcoding."
+   "guidance": "Do this on the device. Look for Media transcoding settings under Media (sub-page)."
+  },
+  {
+   "id": "aosp.media_transcode_control",
+   "ui_name": "Override transcoding defaults",
+   "section": "Media transcoding settings",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.sys.fuse.transcode_user_control",
+   "read_cmd": "getprop persist.sys.fuse.transcode_user_control",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Controls whether the override preferences apply. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Media transcoding settings. Controls whether the override preferences apply. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.media_transcode_enabled",
+   "ui_name": "Enable transcoding",
+   "section": "Media transcoding settings",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.sys.fuse.transcode_enabled",
+   "read_cmd": "getprop persist.sys.fuse.transcode_enabled",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Requests compatible media transcoding. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Media transcoding settings. Requests compatible media transcoding. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.media_transcode_default",
+   "ui_name": "Assume apps support modern formats",
+   "section": "Media transcoding settings",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.sys.fuse.transcode_default",
+   "read_cmd": "getprop persist.sys.fuse.transcode_default",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The stored property and the UI wording use opposite senses. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Media transcoding settings. The stored property and the UI wording use opposite senses. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.media_transcode_notification",
+   "ui_name": "Show transcoding notifications",
+   "section": "Media transcoding settings",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.sys.fuse.transcode_notification",
+   "read_cmd": "getprop persist.sys.fuse.transcode_notification",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Requests notifications for conversion. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Media transcoding settings. Requests notifications for conversion. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
+  },
+  {
+   "id": "aosp.media_transcode_cache_disabled",
+   "ui_name": "Disable transcoding cache",
+   "section": "Media transcoding settings",
+   "layer": "aosp",
+   "mechanism": "AOSP system property persist.sys.fuse.disable_transcode_cache",
+   "read_cmd": "getprop persist.sys.fuse.disable_transcode_cache",
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Requests that converted files not be cached. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android12-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Media transcoding settings. Requests that converted files not be cached. Samsung storage binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
   },
   {
    "id": "aosp.media_drm",
@@ -2500,6 +3445,33 @@
    "automated_by": [],
    "automation": "guidance_only",
    "guidance": "Do this on the device: open Settings > Developer options > \"Media DRM settings\" (section: Media (sub-page)). ADAPT cannot change it from the shell. Forces software secure crypto (Widevine L3) for playback tests."
+  },
+  {
+   "id": "aosp.media_drm_software_crypto",
+   "ui_name": "Force Software Secure Crypto",
+   "section": "Media DRM settings",
+   "layer": "aosp",
+   "mechanism": "Widevine preference with no verified shell key",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "boolean",
+   "default": null,
+   "min_api": 31,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "dangerous",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Samsung label: Force software secure crypto. Support depends on Widevine. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
+   "sources": [
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "never_automate",
+   "guidance": "Never automate this action. Samsung label: Force software secure crypto. Support depends on Widevine. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16."
   },
   {
    "id": "aosp.strict_mode",
@@ -2537,7 +3509,7 @@
    "mechanism": "System property debug.hwui.profile (false, visual_bars, true = record for dumpsys gfxinfo)",
    "read_cmd": "getprop debug.hwui.profile",
    "write_cmd": "setprop debug.hwui.profile visual_bars",
-   "restore_cmd": "setprop debug.hwui.profile false",
+   "restore_cmd": "Restore the saved property value. An empty getprop response cannot distinguish unset from empty.",
    "value_type": "string",
    "default": "false",
    "min_api": 29,
@@ -2647,8 +3619,8 @@
    "section": "Apps",
    "layer": "aosp",
    "mechanism": "Settings.Secure show_first_crash_dialog_dev_option (with Settings.Global show_first_crash_dialog)",
-   "read_cmd": "settings get secure show_first_crash_dialog_dev_option",
-   "write_cmd": "settings put secure show_first_crash_dialog_dev_option 1",
+   "read_cmd": "settings --user USER get secure show_first_crash_dialog_dev_option",
+   "write_cmd": "settings --user USER put secure show_first_crash_dialog_dev_option 1",
    "restore_cmd": "SNAPSHOT",
    "value_type": "int 0/1",
    "default": "0",
@@ -2711,7 +3683,7 @@
    "write_cmd": "settings put global cached_apps_freezer enabled",
    "restore_cmd": "SNAPSHOT, then a reboot by the user",
    "value_type": "string enum",
-   "default": "device_default",
+   "default": null,
    "min_api": 30,
    "max_api": null,
    "needs_reboot": "yes",
@@ -2720,7 +3692,7 @@
     "lifecycle",
     "power"
    ],
-   "oem_notes": "Needs a user reboot both to apply and to restore. On by default from Android 12 on most devices.",
+   "oem_notes": "The menu offers Device default, Enabled and Disabled. An absent request leaves policy to the device.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/CachedAppsFreezerPreferenceController.java"
    ],
@@ -2887,7 +3859,7 @@
     "display_desktop",
     "compatibility"
    ],
-   "oem_notes": "Guides say a reboot is needed. On Samsung the same behaviour is offered as Labs > Multi window for all apps (One UI 4 and later).",
+   "oem_notes": "Seen on Pixel on Android 16 and Android 17 preview, and in Samsung One UI 9. Samsung shows a separate Multi window for all apps row.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
    ],
@@ -2914,7 +3886,7 @@
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "Already in ADAPT (desktop-testing). The Settings app asks for a reboot when enabling.",
+   "oem_notes": "Legacy freeform request used by desktop-testing. Listed in source on Android 16 and 17, with menu visibility dependent on the build. See also the newer override_desktop_mode_features key.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/desktopexperience/FreeformWindowsPreferenceController.java"
    ],
@@ -2927,7 +3899,7 @@
   },
   {
    "id": "aosp.force_desktop_mode",
-   "ui_name": "Force desktop mode (Android 16+: Enable desktop mode on secondary display)",
+   "ui_name": "Enable freeform windows on secondary display",
    "section": "Apps (Android 16+: Window management)",
    "layer": "aosp",
    "mechanism": "Settings.Global force_desktop_mode_on_external_displays; in Android 16 the toggle also writes enable_freeform_support",
@@ -2943,7 +3915,7 @@
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "Already in ADAPT (desktop-testing). AOSP documents a reboot after enabling. Samsung ignores it in favour of DeX.",
+   "oem_notes": "Legacy external-display request used by desktop-testing. Listed in source on Android 16 and 17. A reboot may be required and firmware may ignore the request.",
    "sources": [
     "https://source.android.com/docs/core/display/multi_display/testing-dev-environment",
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/desktopexperience/DesktopModeSecondaryDisplayPreferenceController.java"
@@ -2974,7 +3946,7 @@
     "display_desktop",
     "compatibility"
    ],
-   "oem_notes": "Lets apps declared non-resizable enter split screen and freeform without being resized.",
+   "oem_notes": "Samsung label: Multi window for all apps. The label-to-key binding on Samsung is inferred. The historical Labs control has its own entry. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/window/NonResizableMultiWindowPreferenceController.java"
    ],
@@ -3012,30 +3984,30 @@
   },
   {
    "id": "aosp.override_desktop_mode_features",
-   "ui_name": "Enable freeform windows / desktop mode features (override)",
+   "ui_name": "Enable freeform windows (newer override)",
    "section": "Window management",
    "layer": "aosp",
    "mechanism": "Settings.Global override_desktop_mode_features (ToggleOverride: unset, off, on); the Settings app shows a reboot dialog",
    "read_cmd": "settings get global override_desktop_mode_features",
-   "write_cmd": "settings put global override_desktop_mode_features 1",
-   "restore_cmd": "SNAPSHOT (settings delete when absent), then a reboot by the user",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int enum",
    "default": "absent (unset)",
    "min_api": 36,
    "max_api": null,
    "needs_reboot": "yes",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "The numeric values of the override enum were not read from source: verify on a device before building. Devices without desktop windowing support ignore it.",
+   "oem_notes": "Source-only in the Android 17 preview and One UI 9 inventories. Separate from the legacy freeform support key and the visible Desktop experience features option.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/desktopexperience/DesktopModePreferenceController.java"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Enable freeform windows (newer override) is available."
   },
   {
    "id": "aosp.override_desktop_experience_features",
@@ -3044,26 +4016,26 @@
    "layer": "aosp",
    "mechanism": "Settings.Global override_desktop_experience_features (ToggleOverride); the Settings app shows a reboot dialog",
    "read_cmd": "settings get global override_desktop_experience_features",
-   "write_cmd": "settings put global override_desktop_experience_features 1",
-   "restore_cmd": "SNAPSHOT (settings delete when absent), then a reboot by the user",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int enum",
    "default": "absent (unset)",
    "min_api": 36,
    "max_api": null,
    "needs_reboot": "yes",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "Google introduced it for Pixel 8 and 9 series on Android 16 QPR1 Beta 2. Connected-display desktop became generally available on supported devices with Android 16 QPR3, so the override matters less there. Enum values not verified.",
+   "oem_notes": "Samsung label: Desktop experience features. Seen on Pixel on Android 16 and Android 17 preview, and in One UI 9. The control may be on and greyed out. The Samsung binding is unverified. See also pixel.connected_display_desktop.",
    "sources": [
     "https://android-developers.googleblog.com/2025/06/developer-preview-enhanced-android-desktop-experiences-connected-displays.html",
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/desktopexperience/DesktopExperiencePreferenceController.java"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Enable desktop experience features is available."
   },
   {
    "id": "aosp.predictive_back_animations",
@@ -3101,7 +4073,7 @@
    "mechanism": "shortcut service",
    "read_cmd": "dumpsys shortcut",
    "write_cmd": "cmd shortcut reset-throttling",
-   "restore_cmd": "none needed (one-time action)",
+   "restore_cmd": null,
    "value_type": "action",
    "default": null,
    "min_api": 29,
@@ -3111,7 +4083,7 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "Harmless one-time reset; nothing to snapshot.",
+   "oem_notes": "Samsung label: Reset the ShortcutManager API call limit. The prior quota cannot be recovered after resetting it.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options"
    ],
@@ -3138,7 +4110,7 @@
    "testing_use": [
     "lifecycle"
    ],
-   "oem_notes": "The switch is on the screen from Android 14; on 12L and 13 the same flag sits on the Feature flags page. The default limit is 32 child processes across all apps. The Android 12 device_config route may be blocked for the shell from Android 14. Samsung keeps its own process management.",
+   "oem_notes": "The stored key enables monitoring and uses the opposite sense from the Disable child process restrictions switch. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16. Seen on Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/PhantomProcessPreferenceController.java",
     "https://github.com/agnostic-apollo/Android-Docs/blob/master/en/docs/apps/processes/phantom-cached-and-empty-processes.md"
@@ -3153,12 +4125,12 @@
    "ui_name": "Force enable Notes role",
    "section": "Apps",
    "layer": "aosp",
-   "mechanism": "System property for the notes role",
-   "read_cmd": "cmd role get-role-holders android.app.role.NOTES",
+   "mechanism": "OverlayManager overlay com.android.role.notes.enabled",
+   "read_cmd": "cmd overlay list --user USER com.android.role.notes.enabled",
    "write_cmd": null,
    "restore_cmd": null,
-   "value_type": "boolean",
-   "default": "off",
+   "value_type": "overlay state",
+   "default": null,
    "min_api": 34,
    "max_api": null,
    "needs_reboot": "yes",
@@ -3166,14 +4138,14 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "For testing note-taking apps on devices that do not enable the role.",
+   "oem_notes": "The overlay enables the role on supporting builds. The selected notes app is a separate setting. Samsung's overlay binding is unverified. Seen on Pixel on Android 17 preview, Samsung One UI 9, Pixel on Android 16.",
    "sources": [
-    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android14-release/res/xml/development_settings.xml"
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/main/src/com/android/settings/development/ForceEnableNotesRolePreferenceController.java"
    ],
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Force enable Notes role\" (section: Apps). ADAPT cannot change it from the shell. For testing note-taking apps on devices that do not enable the role."
+   "guidance": "Do this on the device under Apps to make the Notes role available where supported."
   },
   {
    "id": "aosp.disable_screen_share_protections",
@@ -3182,38 +4154,38 @@
    "layer": "aosp",
    "mechanism": "Settings.Global disable_screen_share_protections_for_apps_and_notifications",
    "read_cmd": "settings get global disable_screen_share_protections_for_apps_and_notifications",
-   "write_cmd": "settings put global disable_screen_share_protections_for_apps_and_notifications 1",
-   "restore_cmd": "SNAPSHOT",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1",
    "default": "0",
    "min_api": 35,
    "max_api": null,
    "needs_reboot": "no",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "security",
     "debugging"
    ],
-   "oem_notes": "Android 15 hides notifications, one-time passwords and login fields during screen sharing and recording, which also blanks them in scrcpy and screenrecord. This turns that off for a demo or test. Key name taken from the preference key; verify on a device. Privacy trade-off: always restore.",
+   "oem_notes": "Samsung label: Turn off screen share protections. System recording exemptions may vary. The stored key does not establish whether a particular app's content is protected.",
    "sources": [
     "https://developer.android.com/studio/debug/dev-options",
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android15-release/res/xml/development_settings.xml"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Check this option on the phone before sharing your screen. Private content may be visible while protections are off."
   },
   {
    "id": "aosp.webapp_minter",
-   "ui_name": "Enable web app minter (string name enable_webapp_minter_title)",
+   "ui_name": "Enable Web App Installer Service",
    "section": "Apps",
    "layer": "aosp",
-   "mechanism": "Not read",
-   "read_cmd": null,
+   "mechanism": "AOSP Settings.Global enable_webapp_minter",
+   "read_cmd": "settings get global enable_webapp_minter",
    "write_cmd": null,
    "restore_cmd": null,
-   "value_type": "boolean",
+   "value_type": "int 0/1",
    "default": null,
    "min_api": 37,
    "max_api": null,
@@ -3222,21 +4194,22 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "New in android17-release. The on-screen label and purpose were not verified.",
+   "oem_notes": "Samsung label: Web app installer. The control is visible in One UI 9 and its backing key is unverified. Seen on Samsung One UI 9.",
    "sources": [
-    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml"
+    "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android17-release/res/xml/development_settings.xml",
+    "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/provider/Settings.java"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Enable web app minter (string name enable_webapp_minter_title)\" (section: Apps). ADAPT cannot change it from the shell. New in android17-release. The on-screen label and purpose were not verified."
+   "guidance": "Look under Apps for the web app installer control. Availability depends on the build."
   },
   {
    "id": "aosp.autofill_logging",
-   "ui_name": "Autofill: logging level, max requests per session, max visible datasets, reset",
+   "ui_name": "Autofill logging level",
    "section": "Autofill",
    "layer": "aosp",
-   "mechanism": "Settings.Global autofill_logging_level (0 off, 2 debug, 4 verbose), autofill_max_partitions_size, autofill_max_visible_datasets",
+   "mechanism": "Settings.Global autofill_logging_level (0 off, 2 debug, 4 verbose)",
    "read_cmd": "settings get global autofill_logging_level",
    "write_cmd": "settings put global autofill_logging_level 4",
    "restore_cmd": "SNAPSHOT",
@@ -3388,7 +4361,7 @@
     "debugging",
     "compatibility"
    ],
-   "oem_notes": "Pixel from Android 15 QPR2 (March 2025). Other OEMs from Android 16 and only on supported chipsets: press reports name Galaxy Z Flip 7 and Galaxy Tab S11 as supporting it and Z Fold 7 and S25 Ultra as not. Downloads several hundred megabytes on first use.",
+   "oem_notes": "Seen on Pixel on Android 16 and Android 17 preview. The menu entry and Terminal package alone do not establish that a usable virtual machine can start. Seen on Pixel on Android 17 preview, Pixel on Android 16.",
    "sources": [
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/res/xml/development_settings.xml",
     "https://www.androidauthority.com/galaxy-z-flip-7-linux-terminal-3578675"
@@ -3396,7 +4369,7 @@
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Linux development environment\" (section: Debugging). ADAPT cannot change it from the shell. Pixel from Android 15 QPR2 (March 2025). Other OEMs from Android 16 and only on supported chipsets: press reports name Galaxy Z Flip 7 and Galaxy Tab S11 as supporting it and Z Fold 7 and S25 Ultra as not. Downloads several hundred megabytes on first use."
+   "guidance": "Do this on the device. Look for Linux development environment under Debugging."
   },
   {
    "id": "pixel.boot_16kb_page_size",
@@ -3416,7 +4389,7 @@
    "testing_use": [
     "compatibility"
    ],
-   "oem_notes": "Pixel 8, 8 Pro and 8a from Android 15 QPR1; Pixel 9, 9 Pro and 9 Pro XL from Android 15 QPR2; Pixel 9a from Android 16. The AOSP controller checks OEM unlock and the ext4 file system first, and those steps wipe the device. Never automate; ADAPT can only read the page size and guide.",
+   "oem_notes": "On supported Pixel models, initial bootloader unlocking wipes your data. Switching page sizes on a prepared phone requires a reboot. getconf PAGE_SIZE reports the running page size independently of the stored request.",
    "sources": [
     "https://developer.android.com/guide/practices/page-sizes",
     "https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/android16-release/src/com/android/settings/development/Enable16kPagesPreferenceController.java"
@@ -3424,7 +4397,7 @@
    "confidence": "high",
    "automated_by": [],
    "automation": "never_automate",
-   "guidance": "Never automated. Pixel 8, 8 Pro and 8a from Android 15 QPR1; Pixel 9, 9 Pro and 9 Pro XL from Android 15 QPR2; Pixel 9a from Android 16. The AOSP controller checks OEM unlock and the ext4 file system first, and those steps wipe the device. Never automate; ADAPT can only read the page size and guide."
+   "guidance": "Never automate preparation or switching. Bootloader unlocking wipes your data. Use a phone already booted with 16 KB pages for app testing."
   },
   {
    "id": "pixel.page_size_compat_mode",
@@ -3459,26 +4432,26 @@
    "section": "Window management",
    "layer": "pixel",
    "mechanism": "Same keys as aosp.override_desktop_experience_features and aosp.force_desktop_mode",
-   "read_cmd": "settings get global override_desktop_experience_features ; dumpsys display | grep -i mDisplayId",
-   "write_cmd": "see aosp.override_desktop_experience_features",
-   "restore_cmd": "see aosp.override_desktop_experience_features",
+   "read_cmd": "settings get global override_desktop_experience_features",
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int enum",
    "default": "absent",
    "min_api": 36,
    "max_api": null,
    "needs_reboot": "yes",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "display_desktop"
    ],
-   "oem_notes": "Developer preview on Pixel 8 and 9 series with Android 16 QPR1 Beta 2; general availability on supported devices with Android 16 QPR3; Android 17 adds per-display eligibility. Needs DisplayPort output, which Pixel 8 and later have.",
+   "oem_notes": "The shared Developer options control is cataloged as aosp.override_desktop_experience_features. This read covers the override request. Verify desktop windowing separately.",
    "sources": [
     "https://android-developers.googleblog.com/2025/06/developer-preview-enhanced-android-desktop-experiences-connected-displays.html"
    ],
    "confidence": "medium",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Do this on the device if Desktop windowing on connected displays (Pixel availability) is available."
   },
   {
    "id": "pixel.device_config_flags",
@@ -3486,7 +4459,7 @@
    "section": "adb only",
    "layer": "pixel",
    "mechanism": "DeviceConfig namespaces",
-   "read_cmd": "device_config list",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "namespace/flag=value list",
@@ -3622,7 +4595,7 @@
   {
    "id": "samsung.gpuwatch",
    "ui_name": "GPUWatch",
-   "section": "Developer options",
+   "section": "Hardware accelerated rendering",
    "layer": "samsung",
    "mechanism": "Samsung overlay app; backing key not known",
    "read_cmd": null,
@@ -3637,7 +4610,7 @@
    "testing_use": [
     "performance"
    ],
-   "oem_notes": "Overlay with frame rate, CPU and GPU load, graphics API, resolution and driver. v1.0 on Android 9, v1.5 on Android 10, v2.0 on Android 11 (all Samsung phones). Reported missing on some models (XCover 7, A55) and hidden while the USB security setting is on.",
+   "oem_notes": "Seen on One UI 9 under Hardware accelerated rendering. Its individual widgets depend on the build. Seen on Samsung One UI 9.",
    "sources": [
     "https://developer.samsung.com/galaxy-gamedev/gpuwatch.html",
     "https://forum.developer.samsung.com/t/gpuwatch-missind/29661"
@@ -3645,7 +4618,115 @@
    "confidence": "medium",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"GPUWatch\" (section: Developer options). ADAPT cannot change it from the shell. Overlay with frame rate, CPU and GPU load, graphics API, resolution and driver. v1.0 on Android 9, v1.5 on Android 10, v2.0 on Android 11 (all Samsung phones). Reported missing on some models (XCover 7, A55) and hidden while the USB security setting is on."
+   "guidance": "Open GPUWatch on the phone. Use its overlay when testing the app in the foreground."
+  },
+  {
+   "id": "samsung.graphics_driver",
+   "ui_name": "Graphics driver",
+   "section": "Debugging",
+   "layer": "samsung",
+   "mechanism": "Samsung graphics driver preference page and master control",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The Samsung control has no verified binding to the AOSP global driver policy.",
+   "sources": [
+    "https://www.samsung.com/uk/support/mobile-devices/how-do-i-turn-on-the-developer-options-menu-on-my-samsung-galaxy-device/"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Debugging. The Samsung control has no verified binding to the AOSP global driver policy."
+  },
+  {
+   "id": "samsung.more_settings",
+   "ui_name": "More settings",
+   "section": "Developer options",
+   "layer": "samsung",
+   "mechanism": "Samsung Developer options navigation page",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "Opens Samsung controls across Debugging, Networking, Drawing, Apps and Security. The page has no setting of its own. Seen on Samsung One UI 9.",
+   "sources": [
+    "https://www.samsung.com/uk/support/mobile-devices/how-do-i-turn-on-the-developer-options-menu-on-my-samsung-galaxy-device/"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in Developer options. Opens Samsung controls across Debugging, Networking, Drawing, Apps and Security. The page has no setting of its own. Seen on Samsung One UI 9."
+  },
+  {
+   "id": "samsung.bluetooth_pbap",
+   "ui_name": "Bluetooth PBAP",
+   "section": "More settings / Networking",
+   "layer": "samsung",
+   "mechanism": "Samsung phone book access page",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The page has its own Apply and Version rows. The storage binding is unconfirmed. Seen on Samsung One UI 9.",
+   "sources": [
+    "https://www.samsung.com/uk/support/mobile-devices/how-do-i-turn-on-the-developer-options-menu-on-my-samsung-galaxy-device/"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in More settings / Networking. The page has its own Apply and Version rows. The storage binding is unconfirmed. Seen on Samsung One UI 9."
+  },
+  {
+   "id": "samsung.bluetooth_map",
+   "ui_name": "Bluetooth MAP",
+   "section": "More settings / Networking",
+   "layer": "samsung",
+   "mechanism": "Samsung message access page",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
+   "value_type": "page",
+   "default": null,
+   "min_api": 37,
+   "max_api": null,
+   "needs_reboot": "unknown",
+   "adapt_class": "ui_only",
+   "testing_use": [
+    "compatibility"
+   ],
+   "oem_notes": "The page has its own Apply and Version rows. The storage binding is unconfirmed. Seen on Samsung One UI 9.",
+   "sources": [
+    "https://www.samsung.com/uk/support/mobile-devices/how-do-i-turn-on-the-developer-options-menu-on-my-samsung-galaxy-device/"
+   ],
+   "confidence": "medium",
+   "automated_by": [],
+   "automation": "guidance_only",
+   "guidance": "Do this on the device in More settings / Networking. The page has its own Apply and Version rows. The storage binding is unconfirmed. Seen on Samsung One UI 9."
   },
   {
    "id": "samsung.game_optimizing_service",
@@ -3759,7 +4840,7 @@
   {
    "id": "samsung.verbose_debug_logging",
    "ui_name": "Verbose debug logging switch (owner-reported label)",
-   "section": "Developer options",
+   "section": "More settings / Debugging",
    "layer": "samsung",
    "mechanism": "Not known; firmware-specific",
    "read_cmd": null,
@@ -3774,42 +4855,42 @@
    "testing_use": [
     "logging"
    ],
-   "oem_notes": "No public source found for this label or its key. It is not AOSP verbose vendor logging and not SysDump Debug Level. Find the key by diffing settings list before and after toggling it on a device.",
+   "oem_notes": "Seen in One UI 9 under More settings. Its storage binding is unknown. The common vendor logging control is separate. Seen on Samsung One UI 9.",
    "sources": [
     "https://docs.samsungknox.com/admin/knox-manage/original-console/monitor/collect-bug-reports/"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Verbose debug logging switch (owner-reported label)\" (section: Developer options). ADAPT cannot change it from the shell. No public source found for this label or its key. It is not AOSP verbose vendor logging and not SysDump Debug Level. Find the key by diffing settings list before and after toggling it on a device."
+   "guidance": "Open More settings on the phone and look in Debugging."
   },
   {
    "id": "samsung.multi_window_all_apps",
-   "ui_name": "Labs > Multi window for all apps (One UI 3: Force activities to be resizable)",
+   "ui_name": "Labs > Multi window for all apps",
    "section": "Settings > Advanced features > Labs",
    "layer": "samsung",
-   "mechanism": "Reported to map to Settings.Global force_resizable_activities",
-   "read_cmd": "settings get global force_resizable_activities",
-   "write_cmd": "settings put global force_resizable_activities 1",
-   "restore_cmd": "SNAPSHOT",
+   "mechanism": "Historical Samsung Labs control with an unverified storage binding",
+   "read_cmd": null,
+   "write_cmd": null,
+   "restore_cmd": null,
    "value_type": "int 0/1",
-   "default": "0",
+   "default": null,
    "min_api": 30,
    "max_api": null,
    "needs_reboot": "unknown",
-   "adapt_class": "profile",
+   "adapt_class": "ui_only",
    "testing_use": [
     "display_desktop",
     "compatibility"
    ],
-   "oem_notes": "Labs menu from One UI 4 (Android 12). That the Labs switch uses the AOSP key is a community claim: read the key before and after toggling on a device to confirm. Applies to split screen, pop-up view and DeX.",
+   "oem_notes": "The One UI 9 Developer options row is separate. A mapping from the old Labs control to force_resizable_activities is a community claim.",
    "sources": [
     "https://sammobile.com/news/one-ui-4-0-multitasking-hack-you-need-to-check-out"
    ],
    "confidence": "low",
    "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automation": "guidance_only",
+   "guidance": "Check the historical Labs option on the phone if the build exposes it."
   },
   {
    "id": "samsung.dex_state",
@@ -3844,7 +4925,7 @@
    "section": "Settings > Display",
    "layer": "samsung",
    "mechanism": "Samsung key, reported as Settings.Secure refresh_rate_mode (0 standard, 1 adaptive, 2 high)",
-   "read_cmd": "settings get secure refresh_rate_mode ; dumpsys display | grep -i refreshRate",
+   "read_cmd": "settings --user USER get secure refresh_rate_mode",
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "int enum",
@@ -3856,7 +4937,7 @@
    "testing_use": [
     "performance"
    ],
-   "oem_notes": "Samsung ignores the AOSP min_refresh_rate key. Key name and values are from memory of community posts and not verified; record the mode with every performance capture.",
+   "oem_notes": "The user-scoped preference is separate from measured refresh behavior.",
    "sources": [
     "https://android-shell.se/android/settings/"
    ],
@@ -3899,7 +4980,7 @@
    "section": "adb only",
    "layer": "samsung",
    "mechanism": "Settings provider listing compared before and after a manual toggle",
-   "read_cmd": "settings list global ; settings list secure ; settings list system",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "key=value lists",
@@ -3938,14 +5019,14 @@
    "testing_use": [
     "debugging"
    ],
-   "oem_notes": "One UI 8 on some chipsets only (press reports: Z Flip 7 and Tab S11 yes; Z Fold 7 and S25 Ultra no).",
+   "oem_notes": "Source entry on One UI 9. Availability depends on the build, chipset and virtualization support.",
    "sources": [
     "https://www.androidauthority.com/galaxy-z-flip-7-linux-terminal-3578675"
    ],
    "confidence": "low",
    "automated_by": [],
    "automation": "guidance_only",
-   "guidance": "Do this on the device: open Settings > Developer options > \"Linux development environment on Galaxy devices\" (section: Developer options). ADAPT cannot change it from the shell. One UI 8 on some chipsets only (press reports: Z Flip 7 and Tab S11 yes; Z Fold 7 and S25 Ultra no)."
+   "guidance": "Do this on the device. Look for Linux development environment on Galaxy devices under Developer options."
   },
   {
    "id": "adb.device_identity",
@@ -3980,7 +5061,7 @@
    "section": "Detection",
    "layer": "adb_control",
    "mechanism": "Service, feature, overlay and display listings",
-   "read_cmd": "cmd -l ; pm list features ; cmd overlay list ; dumpsys display ; device_config list ; settings list global",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "lists",
@@ -4182,8 +5263,8 @@
    "section": "Display",
    "layer": "adb_control",
    "mechanism": "Settings.System accelerometer_rotation and user_rotation",
-   "read_cmd": "settings get system accelerometer_rotation ; settings get system user_rotation",
-   "write_cmd": "settings put system accelerometer_rotation 0 ; settings put system user_rotation 1",
+   "read_cmd": "settings --user USER get system accelerometer_rotation ; settings --user USER get system user_rotation",
+   "write_cmd": "settings --user USER put system accelerometer_rotation 0 ; settings --user USER put system user_rotation 1",
    "restore_cmd": "SNAPSHOT for both keys",
    "value_type": "int 0/1 plus int 0-3",
    "default": "device dependent",
@@ -4270,7 +5351,7 @@
    "mechanism": "Settings.Global low_power; cmd power set-mode",
    "read_cmd": "settings get global low_power",
    "write_cmd": "cmd power set-mode 1",
-   "restore_cmd": "cmd power set-mode 0 (when the snapshot value was 0)",
+   "restore_cmd": "Restore the saved battery saver mode.",
    "value_type": "int 0/1",
    "default": "0",
    "min_api": 29,
@@ -4328,7 +5409,7 @@
    "mechanism": "UsageStats app idle state",
    "read_cmd": "am get-inactive PKG ; am get-standby-bucket PKG",
    "write_cmd": "am set-inactive PKG true",
-   "restore_cmd": "am set-inactive PKG false",
+   "restore_cmd": "Restore the saved inactive state and standby bucket for the selected app.",
    "value_type": "boolean",
    "default": "false",
    "min_api": 29,
@@ -4386,7 +5467,7 @@
    "mechanism": "Thermal service status override",
    "read_cmd": "dumpsys thermalservice",
    "write_cmd": "cmd thermalservice override-status 3",
-   "restore_cmd": "cmd thermalservice reset",
+   "restore_cmd": "Restore the prior thermal override, clearing it only when the original had no override.",
    "value_type": "int 0 none to 6 shutdown",
    "default": "0",
    "min_api": 29,
@@ -4468,9 +5549,9 @@
    "section": "Network",
    "layer": "adb_control",
    "mechanism": "Connectivity service",
-   "read_cmd": "cmd connectivity airplane-mode ; settings get global airplane_mode_on",
+   "read_cmd": "settings get global airplane_mode_on",
    "write_cmd": "cmd connectivity airplane-mode enable",
-   "restore_cmd": "cmd connectivity airplane-mode disable (when the snapshot value was 0)",
+   "restore_cmd": "Restore the saved airplane mode.",
    "value_type": "enabled/disabled",
    "default": "disabled",
    "min_api": 30,
@@ -4499,7 +5580,7 @@
    "mechanism": "svc utility",
    "read_cmd": "settings get global wifi_on ; settings get global mobile_data",
    "write_cmd": "svc wifi disable ; svc data disable",
-   "restore_cmd": "svc wifi enable ; svc data enable (according to the snapshot)",
+   "restore_cmd": "Restore the saved Wi-Fi and mobile data states.",
    "value_type": "int 0/1",
    "default": "1",
    "min_api": 29,
@@ -4554,9 +5635,9 @@
    "section": "Notifications",
    "layer": "adb_control",
    "mechanism": "Notification service shell",
-   "read_cmd": "dumpsys notification --noredact | grep -c NotificationRecord ; settings get global zen_mode",
+   "read_cmd": "settings get global zen_mode",
    "write_cmd": "cmd notification post -t 'Title' TAG 'Text' ; cmd notification set_dnd priority",
-   "restore_cmd": "cmd notification set_dnd off (when the snapshot zen_mode was 0)",
+   "restore_cmd": "Restore the saved Do Not Disturb mode.",
    "value_type": "action plus zen mode",
    "default": "zen_mode 0",
    "min_api": 29,
@@ -4609,8 +5690,8 @@
    "section": "Accessibility",
    "layer": "adb_control",
    "mechanism": "Settings.Secure enabled_accessibility_services and accessibility_enabled",
-   "read_cmd": "settings get secure enabled_accessibility_services ; settings get secure accessibility_enabled",
-   "write_cmd": "settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService ; settings put secure accessibility_enabled 1",
+   "read_cmd": "settings --user USER get secure accessibility_enabled",
+   "write_cmd": "settings --user USER put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService ; settings --user USER put secure accessibility_enabled 1",
    "restore_cmd": "SNAPSHOT for both keys (keep the user's other services in the list)",
    "value_type": "colon-separated component list plus int",
    "default": "empty / 0",
@@ -4636,8 +5717,8 @@
    "section": "Accessibility",
    "layer": "adb_control",
    "mechanism": "Settings.Secure high_text_contrast_enabled, font_weight_adjustment (300 = bold, Android 12+), accessibility_display_inversion_enabled",
-   "read_cmd": "settings get secure high_text_contrast_enabled ; settings get secure font_weight_adjustment ; settings get secure accessibility_display_inversion_enabled",
-   "write_cmd": "settings put secure high_text_contrast_enabled 1 ; settings put secure font_weight_adjustment 300",
+   "read_cmd": "settings --user USER get secure high_text_contrast_enabled ; settings --user USER get secure font_weight_adjustment ; settings --user USER get secure accessibility_display_inversion_enabled",
+   "write_cmd": "settings --user USER put secure high_text_contrast_enabled 1 ; settings --user USER put secure font_weight_adjustment 300",
    "restore_cmd": "SNAPSHOT for each key",
    "value_type": "int",
    "default": "0",
@@ -4666,7 +5747,7 @@
    "section": "Capture",
    "layer": "adb_control",
    "mechanism": "screenrecord and screencap binaries",
-   "read_cmd": "screenrecord --time-limit 30 /sdcard/Download/test.mp4 ; screencap -p /sdcard/Download/test.png",
+   "read_cmd": null,
    "write_cmd": null,
    "restore_cmd": null,
    "value_type": "files",
@@ -4804,10 +5885,10 @@
    "section": "Input",
    "layer": "adb_control",
    "mechanism": "Navigation bar mode overlays",
-   "read_cmd": "cmd overlay list | grep navbar ; settings get secure navigation_mode",
+   "read_cmd": "settings --user USER get secure navigation_mode",
    "write_cmd": "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton",
    "restore_cmd": "cmd overlay enable-exclusive --category SAVED_NAVBAR_OVERLAY",
-   "value_type": "overlay package",
+   "value_type": "int enum",
    "default": "device dependent",
    "min_api": 29,
    "max_api": null,
@@ -4832,8 +5913,8 @@
    "section": "Power",
    "layer": "adb_control",
    "mechanism": "Settings.System screen_off_timeout",
-   "read_cmd": "settings get system screen_off_timeout",
-   "write_cmd": "settings put system screen_off_timeout 1800000",
+   "read_cmd": "settings --user USER get system screen_off_timeout",
+   "write_cmd": "settings --user USER put system screen_off_timeout 1800000",
    "restore_cmd": "SNAPSHOT",
    "value_type": "int ms",
    "default": "30000 to 60000",
@@ -4861,7 +5942,7 @@
    "mechanism": "Settings.Global block_untrusted_touches (0 off, 2 default) and compat change BLOCK_UNTRUSTED_TOUCHES",
    "read_cmd": "settings get global block_untrusted_touches",
    "write_cmd": "settings put global block_untrusted_touches 0",
-   "restore_cmd": "settings put global block_untrusted_touches 2 (or SNAPSHOT)",
+   "restore_cmd": "SNAPSHOT",
    "value_type": "int",
    "default": "2",
    "min_api": 31,

@@ -178,7 +178,7 @@ def _resolve_adb_path(adb_path: Path | str | None) -> Path:
     return Path(resolved)
 
 
-def _run_process(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+def _run_process(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         args,
         capture_output=True,
@@ -188,10 +188,10 @@ def _run_process(args: list[str], timeout: int) -> subprocess.CompletedProcess[s
     )
 
 
-def _run_adb(adb_path: Path, serial: str, device_args: list[str]) -> str:
+def _run_adb(adb_path: Path, serial: str, device_args: list[str], *, timeout: float = ADB_TIMEOUT_SECONDS) -> str:
     command = [str(adb_path), "-s", _validate_serial(serial), *device_args]
     try:
-        result = _run_process(command, ADB_TIMEOUT_SECONDS)
+        result = _run_process(command, timeout)
     except subprocess.TimeoutExpired as exc:
         raise AdbCommandError("timeout", "adb command timed out.") from exc
     except FileNotFoundError as exc:
@@ -210,19 +210,27 @@ def _run_adb(adb_path: Path, serial: str, device_args: list[str]) -> str:
     return stdout.strip()
 
 
-def _run_checked(adb_path: Path, serial: str, device_args: list[str]) -> str:
+def _run_checked(
+    adb_path: Path, serial: str, device_args: list[str], *, timeout: float = ADB_TIMEOUT_SECONDS
+) -> str:
     """Run a device command only when it matches an allowlisted argv shape."""
     if match_dev_options_shell(device_args) is None:
         raise DevOptionsError("untrusted_operation", "Device command is not an allowlisted shape.")
-    return _run_adb(adb_path, serial, device_args)
+    return _run_adb(adb_path, serial, device_args, timeout=timeout)
 
 
-def _reader(adb: Path, serial: str):
+def _reader(adb: Path, serial: str, *, deadline: float | None = None):
     """A never-raising reader for the detection and catalog modules: (ok, text or failure kind)."""
 
     def read(args: list[str]) -> tuple[bool, str]:
         try:
-            return True, _run_checked(adb, serial, args)[: ent.MAX_READ_CHARS]
+            timeout = ADB_TIMEOUT_SECONDS
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False, "time_budget_reached"
+                timeout = min(timeout, remaining)
+            return True, _run_checked(adb, serial, args, timeout=timeout)[: ent.MAX_READ_CHARS]
         except UnicodeDecodeError:
             return False, "malformed_value"
         except DevOptionsError as exc:
@@ -498,6 +506,19 @@ def _handler_for(
     raise DevOptionsError("untrusted_setting", "Entry is not allowlisted.", failure_id="devopts.snapshot_untrusted")
 
 
+def _loaded_catalog() -> dict[str, Any]:
+    catalog = dev_catalog.load_catalog()
+    if catalog.get("ok") is False:
+        raise DevOptionsError("catalog_unavailable", catalog["message"])
+    return catalog
+
+
+def _known_api(api: int | None) -> int:
+    if api is None:
+        raise DevOptionsError("api_unavailable", "The phone's reported API level could not be read.")
+    return api
+
+
 def _read_identity(adb_path: Path, serial: str) -> DeviceIdentity:
     ro_serialno = _run_checked(adb_path, serial, ["shell", "getprop", "ro.serialno"])
     fingerprint = _run_checked(
@@ -540,8 +561,8 @@ def _catalog_reads(adb: Path, serial: str, identity: DeviceIdentity, detection: 
     """Read every catalog entry that has an allowlisted read command for this device, within a time budget."""
     api, oem = detection.get("api_level"), detection.get("oem")
     plan = dev_catalog.plan_reads(api, oem, identity.android_user)
-    read = _reader(adb, serial)
     deadline = time.monotonic() + CATALOG_READ_SECONDS
+    read = _reader(adb, serial, deadline=deadline)
     results: list[dict[str, Any]] = []
     for item in plan:
         if item["skipped"] is not None:
@@ -557,9 +578,13 @@ def _catalog_reads(adb: Path, serial: str, identity: DeviceIdentity, detection: 
             if not ok:
                 failed = text
                 break
+            if not text or (argv[0] == "settings" and text == "null"):
+                failed = "empty" if not text else "absent"
+                break
             texts.append(text)
         if failed is not None:
-            results.append({"id": item["id"], "status": "error", "reason": failed, "value": None})
+            status = "not_read" if failed in {"time_budget_reached", "empty", "absent"} else "error"
+            results.append({"id": item["id"], "status": status, "reason": failed, "value": None})
         else:
             results.append({"id": item["id"], "status": "observed", "reason": None, "value": dev_catalog.bound_value(texts)})
     counts = {name: sum(1 for r in results if r["status"] == name) for name in ("observed", "error", "skipped", "not_read")}
@@ -1619,7 +1644,7 @@ def _render_inspection(report: dict[str, Any]) -> str:
         counts = reads["counts"]
         lines.append(
             f"Catalog reads: {counts['observed']} observed, {counts['error']} failed, "
-            f"{counts['skipped']} without an allowlisted read, {counts['not_read']} not read (time budget)."
+            f"{counts['skipped']} without an allowlisted read, {counts['not_read']} without a value."
         )
         for item in reads["entries"]:
             if item["status"] == "observed":
@@ -1651,13 +1676,16 @@ def _render_profiles(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _emit_error(exc: DevOptionsError, *, json_output: bool = False, command: str = "dev-options") -> None:
+def _emit_error(
+    exc: DevOptionsError, *, json_output: bool = False, command: str = "dev-options",
+    report: dict[str, Any] | None = None,
+) -> None:
     # The first line and the JSON keys are unchanged; failure guidance is added after
     # them (stderr in human mode, an additive `failure` key in JSON mode).
     failure_id = classify(exc, area="dev_options")
     context = FailureContext.from_runtime(command=command)
     if json_output:
-        payload = {"ok": False, "error": exc.kind, "message": str(exc)}
+        payload = {**(report or {}), "ok": False, "error": exc.kind, "message": str(exc)}
         typer.echo(json.dumps(attach_failure(payload, failure_id, context)))
     else:
         typer.echo(f"Error: {exc}", err=True)

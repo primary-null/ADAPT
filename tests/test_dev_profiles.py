@@ -51,6 +51,12 @@ def names(tmp_path):
     return [e["name"] for e in saved(tmp_path)["settings"]]
 
 
+def test_desktop_profile_explains_the_two_legacy_switches():
+    profile = prof.PROFILE_BY_NAME["desktop-testing"]
+    assert "legacy switches may be absent" in profile.notes
+    assert "Desktop experience features" in profile.notes
+
+
 # --- 1 layout-debug -------------------------------------------------------------------------------
 
 

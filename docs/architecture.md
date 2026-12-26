@@ -62,7 +62,7 @@ ADAPT/
 |   |                               annotation hints), resources.py (adapt:// resources,
 |   |                               help tool)
 |   |-- data/51-android.rules       Linux udev rules shipped in the wheel (copy of packaging/linux)
-|   |-- data/dev-options-catalog.json   curated Developer Options catalog (176 entries)
+|   |-- data/dev-options-catalog.json   curated Developer Options catalog (216 entries)
 |   |-- data/skill/adapt/           the Agent Skill (SKILL.md, references/) shipped in the wheel
 |   `-- resources/dex_bridge/       AdaptDexBridge.java, locally built JAR, build.json
 |-- tests/                          offline test modules (mocked adb/ssh/tailscale)
@@ -86,7 +86,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 101 commands |                      | 39 tools, policy:     |
+ | 105 commands |                      | 39 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

@@ -29,8 +29,8 @@ ENTRY_FIELDS = (
 )
 PAGE_SIZE_GUIDE_URL = "https://developer.android.com/guide/practices/page-sizes"
 BOOT_16KB_WARNING = (
-    "The 'Boot with 16KB page size' developer option on supported Pixel models needs an unlocked bootloader "
-    "(OEM unlocking) and wipes the device."
+    "The 'Boot with 16KB page size' option on supported Pixel models requires an unlocked bootloader. "
+    "Unlocking wipes the device. Switching page sizes after preparation requires a reboot."
 )
 
 _CACHE: dict[str, Any] = {}
@@ -120,27 +120,26 @@ def render_catalog(report: dict[str, Any]) -> str:
 # --------------------------------------------------------------------------
 
 
-def _read_plan(read_cmd: str | None, user: int) -> tuple[list[list[str]] | None, str | None]:
+def _read_part(read_cmd: str | None, user: int) -> tuple[list[str], str | None]:
     if not read_cmd:
-        return None, "no_read_command"
+        return [], "no_read_command"
     if read_cmd.startswith("(host)"):
-        return None, "host_command"
-    argvs: list[list[str]] = []
-    for part in read_cmd.split(" ; "):
-        if "|" in part:
-            return None, "pipe_not_allowed"
-        try:
-            tokens = shlex.split(part)
-        except ValueError:
-            return None, "unparseable"
-        tokens = [str(user) if token == "USER" else token for token in tokens]
-        if any(token in ("PKG", "SERIAL") for token in tokens):
-            return None, "needs_package"
-        shape = match_dev_options_shell(["shell", *tokens])
-        if shape is None or dev_options_shape_writes(shape):
-            return None, "no_allowlisted_read"
-        argvs.append(tokens)
-    return argvs, None
+        return [], "host_command"
+    if "|" in read_cmd:
+        return [], "pipe_not_allowed"
+    try:
+        tokens = shlex.split(read_cmd)
+    except ValueError:
+        return [], "unparseable"
+    tokens = [str(user) if token == "USER" else token for token in tokens]
+    if any(token in ("PKG", "SERIAL") for token in tokens):
+        return [], "needs_package"
+    if tokens[:3] in (["settings", "get", "secure"], ["settings", "get", "system"]):
+        return [], "no_allowlisted_read"
+    shape = match_dev_options_shell(["shell", *tokens])
+    if shape is None or dev_options_shape_writes(shape):
+        return [], "no_allowlisted_read"
+    return tokens, None
 
 
 def plan_reads(api: int | None, oem: str | None, user: int) -> list[dict[str, Any]]:
@@ -151,8 +150,11 @@ def plan_reads(api: int | None, oem: str | None, user: int) -> list[dict[str, An
     for entry in document.get("entries", []):
         if entry["layer"] not in layers or not _in_api(entry, api):
             continue
-        argvs, skipped = _read_plan(entry.get("read_cmd"), user)
-        plan.append({"id": entry["id"], "layer": entry["layer"], "argvs": argvs or [], "skipped": skipped})
+        parts = (entry.get("read_cmd") or "").split(" ; ")
+        components = [_read_part(part, user) for part in parts]
+        skipped = next((reason for _, reason in components if reason), None)
+        argvs = [] if skipped else [argv for argv, _ in components]
+        plan.append({"id": entry["id"], "layer": entry["layer"], "argvs": argvs, "skipped": skipped, "components": components})
     return plan
 
 

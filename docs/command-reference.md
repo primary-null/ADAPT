@@ -476,6 +476,25 @@ adapt dev-options inspect -s SERIAL --json
 adapt dev-options inspect -s SERIAL --all
 ```
 
+### `adapt dev-options explain-device`
+
+See the Developer options that apply to one device: each stored value and how it can be changed.
+
+**Effects.** Reads the device. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target serial. |
+| `section` | `--section` | text | no |  | Only sections containing this text, ignoring case. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Each option is `set`, `not set`, `empty`, `denied`, `unreadable`, `timed out` or `not readable by ADAPT`. Names of apps, accounts, networks and devices are hidden.
+- A stored value does not prove that the option has an effect. See [Developer options](dev-options.md#explain-the-catalog-for-a-phone).
+
+```text
+adapt dev-options explain-device -s SERIAL --section Input
+```
+
 ### `adapt dev-options profiles`
 
 List every profile and whether this device is eligible, from read-only facts.
@@ -552,7 +571,7 @@ List the curated Developer Options catalog (offline, no device).
 | `layer` | `--layer` | text | no |  | `aosp`, `pixel`, `samsung` or `adb_control`. Exit 2 for any other value. |
 | `api` | `--api` | integer | no |  | Only entries present at this Android API level. |
 
-- 176 entries: read-only, reversible shell changes (some used by a profile), "do this on the device" entries and never-automate entries, each with sources and a confidence. Nothing in it was run on a device by ADAPT.
+- 216 entries: read-only, reversible shell changes (some used by a profile), "do this on the device" entries and never-automate entries, each with sources and a confidence. Nothing in it was run on a device by ADAPT.
 
 ```text
 adapt dev-options catalog --layer samsung --api 34
@@ -1221,6 +1240,26 @@ adapt desktop app youtube --place left
 adapt desktop app chrome --place right
 ```
 
+### `adapt desktop verify`
+
+Measure where an app's window really is on the open desktop.
+
+**Effects.** Reads the device. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | argument | text | yes |  | Package name, or a part of it that fits one app: `chrome`, `youtube`. |
+| `place` | `--place` | text | no |  | Compare with `left`, `right`, `full` or `center`. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several desktops are open. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- With `--place`, a difference of up to 4 pixels counts as `matched`.
+- The exit code is 0 for `measured` and `matched`, otherwise 2. [Every status is explained here](desktop-testing.md#check-where-a-window-is).
+
+```text
+adapt desktop verify com.example.app --place left --json
+```
+
 ### `adapt desktop open`
 
 Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and keyboard.
@@ -1516,6 +1555,49 @@ adapt app crash -s SERIAL --package com.example.app --since "12-25 10:00:00.000"
 ```text
 adapt app perf -s SERIAL --package com.example.app
 adapt app perf -s SERIAL --package com.example.app --cold-start --json
+```
+
+### `adapt app memory-trend`
+
+Sample an app's memory several times and see whether it keeps growing.
+
+**Effects.** Reads the device. With `--flow --yes` it also runs that flow on the device before each sample.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target serial. |
+| `package` | `--package` | text | yes |  | Exact package name. The app must be running. |
+| `flow` | `--flow` | path | no |  | A flow file for the same app, run before each sample. |
+| `cycles` | `--cycles` | integer | no | 5 | Number of samples, 4 to 20. The first is a warm-up. |
+| `interval` | `--interval` | integer | no | 5 | Seconds between samples without a flow, 1 to 60. |
+| `yes` | `--yes` | flag | no | off | Approve running the flow on the device. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The verdict is `growing` when the total rises by more than 10 MiB and most steps rise, `steady` when it stays within 5 MiB, and `unclear` otherwise. A restart or an unreadable sample also gives `unclear`.
+- Growth is a clue, not proof of a leak.
+
+```text
+adapt app memory-trend -s SERIAL --package com.example.app --cycles 8
+```
+
+### `adapt app native-check`
+
+Check whether your app's native code is aligned for phones with 16 KB memory pages.
+
+**Effects.** Reads the APK files on your computer. With `-s` it also reads the device's page size. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `apks` | argument | text | yes |  | The base APK and any split APKs of one build. |
+| `serial` | `--serial` `-s` | text | no |  | Also read this device's memory page size. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The verdict is `ready`, `not_ready`, `no_native_code` or `incomplete`. Exit code 0 means `ready` or `no_native_code`, 1 means `not_ready` and 2 means `incomplete` or refused.
+- The checks follow Google's [16 KB page size guide](https://developer.android.com/guide/practices/page-sizes). 32-bit libraries are not affected.
+- A pass does not show that your app works on 16 KB pages, because code can still assume 4096-byte pages.
+
+```text
+adapt app native-check base.apk split_config.arm64_v8a.apk
 ```
 
 ## `adapt flow`

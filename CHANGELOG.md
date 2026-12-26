@@ -20,6 +20,12 @@ GitHub release notes.
   from it into any folder or program, or drop files on it to send them. It opens with `adapt desktop open` and
   `adapt dex open`; `adapt files shelf` opens it on its own.
 - **`adapt desktop start --audio` plays the phone's sound on your computer.**
+- **`adapt desktop verify` measures where an app's window is on the open desktop,** and tells you when it is not where
+  you asked for it.
+- **`adapt dev-options explain-device` shows the Developer options that apply to your phone,** each stored value, and
+  how it can be changed. Personal values are hidden. The catalog now covers Android 17 and One UI 9.
+- **`adapt app memory-trend` shows whether an app's memory keeps growing,** also while a flow runs again and again.
+- **`adapt app native-check` checks whether your app's native libraries are ready for phones with 16 KB memory pages.**
 
 ### Changed
 

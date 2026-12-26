@@ -15,9 +15,10 @@ APPS = ["com.android.chrome/com.google.android.apps.chrome.Main", "com.chrome.de
         "com.example.notes/.Main"]
 
 
-def tasks(mode, package="com.google.android.youtube", display=5, group=None):
+def tasks(mode, package="com.google.android.youtube", display=5, group=None, bounds=None):
+    own = "      mBounds=Rect({}, {} - {}, {})\n".format(*bounds) if bounds else ""
     return (f"Display #{display} (activities from top to bottom):\n"
-            f"  * Task{{3b6 #22 type=standard A=10075:{group or package} U=0 visible=true mode={mode} translucent=false sz=1}}\n"
+            f"  * Task{{3b6 #22 type=standard A=10075:{group or package} U=0 visible=true mode={mode} translucent=false sz=1}}\n{own[2:]}"
             f"    * Hist  #0: ActivityRecord{{634 u0 {package}/.Shell$HomeActivity t22}}\n"
             "Display #0 (activities from top to bottom):\n"
             "  * Task{512 #1 type=home U=0 visible=true mode=fullscreen translucent=false sz=1}\n"
@@ -40,13 +41,17 @@ def test_the_window_is_found_inside_a_desk():
 
 @pytest.fixture
 def desk(monkeypatch):
-    state = {"mode": "freeform", "displays": {"a": DISPLAY}, "resize": "placed", "sent": []}
+    state = {"mode": "freeform", "displays": {"a": DISPLAY}, "resize": "placed", "sent": [], "now": None, "android": lambda asked: asked}
 
     def shell(serial):
         def ask(command):
             state["sent"].append(command)
+            if command.startswith("am task") and state["resize"]:
+                state["now"] = state["android"](tuple(map(int, command.split()[4:8])))
+            if command == windows.ACTIVITIES and state.get("unreadable"):
+                return {"status": "timeout", "value": None}
             answers = {"dumpsys display": state["displays"][serial], "getprop": state.get("serialno", serial), "cmd package": "\n".join(APPS),
-                       "am start": state.get("start", "Starting"), "dumpsys activity": tasks(state["mode"], display=state.get("on", 5)),
+                       "am start": state.get("start", "Starting"), "dumpsys activity": tasks(state["mode"], display=state.get("on", 5), bounds=state["now"]),
                        "dumpsys window": INSETS, "am task": state["resize"]}
             value = next(answer for start, answer in answers.items() if command.startswith(start))
             return {"status": "observed" if value else "failed", "value": value or None}
@@ -67,6 +72,7 @@ def test_an_app_opens_as_a_window_beside_the_taskbar(desk):
     result = run("youtube", "--place", "left", "--json")
     report = json.loads(result.stdout)
     assert result.exit_code == 0 and report["window"] and report["bounds"] == [0, 28, 1280, 1384]
+    assert report["placed"] is True and report["place"] == "left" and report["requested_bounds"] == report["bounds"]
     assert "am start --display 5 --windowingMode 5 -n 'com.google.android.youtube/.app.honeycomb.Shell$HomeActivity'" in desk["sent"]
     assert "am task resize 22 0 28 1280 1384 && echo placed" in desk["sent"]
 
@@ -80,9 +86,42 @@ def test_a_running_app_is_never_closed_without_restart(desk):
 
 
 def test_a_refused_placement_is_reported(desk):
-    desk["resize"] = ""
+    desk.update(resize="", now=(10, 40, 600, 500))
     report = json.loads(run("youtube", "--json").stdout)
     assert report["window"] and report["place"] is None and "did not let ADAPT place it" in report["note"]
+    assert report["placed"] is False and report["bounds"] == [10, 40, 600, 500]
+
+
+def test_the_size_android_chose_is_reported_not_the_one_asked_for(desk):
+    desk["android"] = lambda asked: (asked[0], asked[1], 1500, asked[3])
+    report = json.loads(run("youtube", "--place", "left", "--json").stdout)
+    assert report["placed"] is False and report["place"] is None and report["window"]
+    assert report["bounds"] == [0, 28, 1500, 1384] and report["requested_bounds"] == [0, 28, 1280, 1384]
+    assert "Android chose another size: 1500 x 1356 at 0, 28 instead of 1280 x 1356 at 0, 28" in report["note"]
+
+
+def test_a_full_screen_app_reports_the_whole_display(desk):
+    desk["mode"] = "fullscreen"
+    report = json.loads(run("youtube", "--json").stdout)
+    assert report["window"] is False and report["placed"] is False and report["bounds"] == [0, 0, 2560, 1440]
+
+
+def test_a_window_that_settles_late_is_measured_when_it_stands_still(desk, monkeypatch):
+    places = iter([(5, 28, 1285, 1384), (3, 28, 1283, 1384)])
+
+    def moving(seconds):
+        desk["now"] = next(places, (0, 28, 1280, 1384))
+    monkeypatch.setattr(windows.time, "sleep", moving)
+    assert json.loads(run("youtube", "--place", "left", "--json").stdout)["bounds"] == [0, 28, 1280, 1384]
+
+
+@pytest.mark.parametrize("unreadable", [True, False])
+def test_a_window_that_cannot_be_measured_is_unknown_not_placed(desk, unreadable):
+    desk.update(unreadable=unreadable, android=lambda asked: None)
+    result = run("youtube", "--place", "left", "--json")
+    report = json.loads(result.stdout)
+    assert result.exit_code == 0 and report["placed"] is report["bounds"] is report["window"] is report["place"] is None
+    assert "place is not known" in report["note"] and report["requested_bounds"] == [0, 28, 1280, 1384]
 
 
 @pytest.mark.parametrize("change, failure", [

@@ -92,10 +92,11 @@ PROFILES: tuple[ProfileSpec, ...] = (
         notes="Requests screen-on while USB-powered; it does not unlock the phone or beat a device policy.",
     ),
     ProfileSpec(
-        "desktop-testing", "Request freeform windows and desktop mode on external displays.",
+        "desktop-testing", "Set two legacy freeform and external-display desktop requests.",
         (_s("freeform_windows", "1"), _s("force_desktop", "1")),
         needs_reboot="unknown",
-        notes="A manual reboot may be needed and the OEM may ignore the settings; no reboot is performed.",
+        notes=("The two legacy switches may be absent from the menu, even when Desktop experience features is visible. "
+               "The OEM may ignore these requests. A manual reboot may be needed."),
     ),
     ProfileSpec(
         "layout-debug", "Show layout bounds and enable view attribute inspection.",

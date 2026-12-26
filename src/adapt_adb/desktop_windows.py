@@ -83,18 +83,21 @@ def bounds(place: str, area: tuple[int, int, int, int]) -> tuple[int, int, int, 
 
 def find_task(text: str, display: int, package: str) -> tuple[int, str] | None:
     """The app's top task on that display and its windowing mode, from `dumpsys activity activities`."""
-    here = False
+    here, modes = False, {}
     for line in text.splitlines():
         if line.startswith("Display #"):
             here = line.startswith(f"Display #{display} ")
-        elif here and (match := re.search(r"#(\d+) .*?(?:A=\d+:|I=)([\w.]+).*\bmode=([\w-]+)", line)) and match[2] == package:
-            return int(match[1]), match[3]
+        elif here and (task := re.search(r"[*] Task[{]\S+ #(\d+) .*\bmode=([\w-]+)", line)):
+            modes[task[1]] = task[2]
+        # The task's own name can differ from the app's package, so its activities decide.
+        elif here and (activity := re.search(r" u\d+ ([\w.]+)/\S+ t(\d+)[}]", line)) and activity[1] == package and activity[2] in modes:
+            return int(activity[2]), modes[activity[2]]
     return None
 
 
 def _wait_for_task(shell: Shell, display: int, package: str) -> tuple[int, str] | None:
     for _ in range(10):
-        tasks = shell("dumpsys activity activities | grep -E '^Display #|^ *[*] Task[{]'")
+        tasks = shell("dumpsys activity activities | grep -E '^Display #|^ *[*] (Task[{]|Hist )'")
         if task := find_task(tasks["value"] or "", display, package):
             return task
         time.sleep(0.3)

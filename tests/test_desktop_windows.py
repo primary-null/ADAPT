@@ -15,11 +15,27 @@ APPS = ["com.android.chrome/com.google.android.apps.chrome.Main", "com.chrome.de
         "com.example.notes/.Main"]
 
 
-def tasks(mode, package="com.google.android.youtube", display=5):
+def tasks(mode, package="com.google.android.youtube", display=5, group=None):
     return (f"Display #{display} (activities from top to bottom):\n"
-            f"  * Task{{3b6 #22 type=standard A=10075:{package} U=0 visible=true mode={mode} sz=1}}\n"
+            f"  * Task{{3b6 #22 type=standard A=10075:{group or package} U=0 visible=true mode={mode} translucent=false sz=1}}\n"
+            f"    * Hist  #0: ActivityRecord{{634 u0 {package}/.Shell$HomeActivity t22}}\n"
             "Display #0 (activities from top to bottom):\n"
-            "  * Task{512 #1 type=home I=com.launcher/.Home U=0 visible=true mode=fullscreen sz=1}")
+            "  * Task{512 #1 type=home U=0 visible=true mode=fullscreen translucent=false sz=1}\n"
+            "    * Hist  #0: ActivityRecord{635 u0 com.launcher/.Home t1}")
+
+
+def test_an_app_is_found_when_its_window_group_has_another_name():
+    listing = tasks("freeform", "com.android.settings", group="com.android.settings.root")
+    assert windows.find_task(listing, 5, "com.android.settings") == (22, "freeform")
+    assert windows.find_task(listing, 5, "com.android.settings.root") is None
+    assert windows.find_task(listing, 5, "com.launcher") is None
+
+
+def test_the_window_is_found_inside_a_desk():
+    listing = ("Display #14 (activities from top to bottom):\n  * Task{e88 #6446 name=Desk type=standard U=0 mode=freeform sz=2}\n"
+               "    * Task{3d2 #6452 type=standard A=1:com.x U=0 rootTaskId=6446 mode=freeform sz=1}\n"
+               "      * Hist  #0: ActivityRecord{156 u0 com.x/com.y.Main t6452}")
+    assert windows.find_task(listing, 14, "com.x") == (6452, "freeform")
 
 
 @pytest.fixture

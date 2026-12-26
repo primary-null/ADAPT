@@ -68,7 +68,8 @@ first and then fails on those files, which leaves a shim with no package (`No mo
    unless `--stop-servers` is given, which stops exactly those processes;
 2. on Windows, when it runs from the install it replaces, hands the rest to a helper (a copy of
    `upgrade.py` run by the base Python with `-I`) that waits for the command to exit;
-3. renames the environment aside (this fails, changing nothing, if a file is still in use), runs
+3. moves the `adapt` command aside, so nothing can start it halfway, then the environment (if a
+   file stays in use for 20 seconds, both go back and nothing has changed), runs
    `uv tool install --force`, then checks `adapt --version` and `import adapt_adb`;
 4. deletes the old environment on success, or puts it and the shim back on failure, and prints a
    rollback command.

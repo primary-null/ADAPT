@@ -261,6 +261,7 @@ def test_a_failed_install_or_check_puts_the_previous_install_back(box, failure):
 
 
 def test_an_install_still_in_use_changes_nothing(box, monkeypatch):
+    monkeypatch.setattr(upgrade, "IN_USE_TIMEOUT_S", 0)
     def locked(src, dst):
         raise PermissionError(5, "Access is denied")
 
@@ -488,11 +489,46 @@ def test_an_existing_backup_folder_is_never_deleted(box):
     assert (backup / "adapt-adb").is_dir() and box.env.is_dir() and not uv.installs()
 
 
-def test_a_shim_that_cannot_be_saved_changes_nothing(box, monkeypatch):
-    def refuse(*args, **kwargs):
-        raise PermissionError("locked")
+@pytest.mark.parametrize("held", ["shim", "env"])
+def test_a_file_that_stays_in_use_puts_everything_back(box, monkeypatch, held):
+    real, target = upgrade.os.replace, Path(getattr(box, held))
 
-    monkeypatch.setattr(upgrade.shutil, "copy2", refuse)
+    def replace(src, dst):
+        if Path(src) == target:
+            raise PermissionError(32, "in use")
+        real(src, dst)
+
+    monkeypatch.setattr(upgrade, "IN_USE_TIMEOUT_S", 0)
+    monkeypatch.setattr(upgrade.os, "replace", replace)
     uv = FakeUv(box)
     code, out, _ = invoke(box, [], uv)
-    assert code == 1 and "nothing was changed" in out and box.env.is_dir() and not uv.installs()
+    assert code == 1 and "nothing was changed" in out and not uv.installs()
+    assert box.shim.read_text() == "shim-old" and (box.env / "marker.txt").read_text() == "old"
+    assert [p.name for p in box.bin_dir.iterdir()] == [box.shim.name]
+
+
+def test_a_command_that_is_just_finishing_does_not_stop_the_upgrade(box, monkeypatch):
+    real, busy = upgrade.os.replace, [2]
+
+    def replace(src, dst):
+        if busy[0]:
+            busy[0] -= 1
+            raise PermissionError(32, "in use")
+        real(src, dst)
+
+    monkeypatch.setattr(upgrade.os, "replace", replace)
+    monkeypatch.setattr(upgrade.time, "sleep", lambda seconds: None)
+    code, out, _ = invoke(box, [], FakeUv(box))
+    assert code == 0 and "Upgraded" in out and box.shim.read_text() == "shim-new"
+    assert [p.name for p in box.bin_dir.iterdir()] == [box.shim.name]
+
+
+def test_nothing_can_start_adapt_while_it_is_being_replaced(box):
+    class Watching(FakeUv):
+        def __call__(self, argv, **kwargs):
+            if argv[1:3] == ["tool", "install"]:
+                assert not self.box.shim.exists() and not self.box.env.exists()
+            return super().__call__(argv, **kwargs)
+
+    code, out, _ = invoke(box, [], Watching(box))
+    assert code == 0, out

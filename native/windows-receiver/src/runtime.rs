@@ -1,7 +1,7 @@
 use crate::{
     adapt_trace::{
         build_status, classify, AdmissionSummary, EndLedger, EndRecord, PeerPrivacy, PeerSummary,
-        ReasonCode, Scope, StatusView, Trace,
+        ReasonCode, Scope, SessionQuality, StatusView, Trace,
     },
     protocol::{self, VideoMode},
     settings::Settings,
@@ -130,6 +130,66 @@ pub fn publish_status(directory: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::rename(&temporary, directory.join(crate::settings::STATUS_FILE))
 }
 
+/// Lock-free atomic backing for `SessionQuality` so hot RTP, decoder and audio
+/// threads never contend with `status.json` writes or the panic hook.
+#[derive(Default)]
+pub struct QualityCounters {
+    pub rtp_packets_received: AtomicU64,
+    pub rtp_packets_lost: AtomicU64,
+    pub rtp_packets_reordered: AtomicU64,
+    pub rtp_packets_duplicate: AtomicU64,
+    pub rtp_packets_late: AtomicU64,
+    pub rtp_packets_unreadable: AtomicU64,
+    pub video_recoveries: AtomicU64,
+    pub idr_requests_sent: AtomicU64,
+    pub video_interruption_total_ms: AtomicU64,
+    pub video_interruption_max_ms: AtomicU64,
+    pub audio_underruns: AtomicU64,
+    pub audio_trimmed_frames: AtomicU64,
+    pub session_seconds: AtomicU64,
+}
+
+impl QualityCounters {
+    pub fn reset(&self) {
+        self.rtp_packets_received.store(0, Ordering::Release);
+        self.rtp_packets_lost.store(0, Ordering::Release);
+        self.rtp_packets_reordered.store(0, Ordering::Release);
+        self.rtp_packets_duplicate.store(0, Ordering::Release);
+        self.rtp_packets_late.store(0, Ordering::Release);
+        self.rtp_packets_unreadable.store(0, Ordering::Release);
+        self.video_recoveries.store(0, Ordering::Release);
+        self.idr_requests_sent.store(0, Ordering::Release);
+        self.video_interruption_total_ms.store(0, Ordering::Release);
+        self.video_interruption_max_ms.store(0, Ordering::Release);
+        self.audio_underruns.store(0, Ordering::Release);
+        self.audio_trimmed_frames.store(0, Ordering::Release);
+        self.session_seconds.store(0, Ordering::Release);
+    }
+
+    pub fn record_interruption_ms(&self, ms: u64) {
+        self.video_interruption_total_ms.fetch_add(ms, Ordering::AcqRel);
+        self.video_interruption_max_ms.fetch_max(ms, Ordering::AcqRel);
+    }
+
+    pub fn snapshot(&self) -> SessionQuality {
+        SessionQuality {
+            rtp_packets_received: self.rtp_packets_received.load(Ordering::Acquire),
+            rtp_packets_lost: self.rtp_packets_lost.load(Ordering::Acquire),
+            rtp_packets_reordered: self.rtp_packets_reordered.load(Ordering::Acquire),
+            rtp_packets_duplicate: self.rtp_packets_duplicate.load(Ordering::Acquire),
+            rtp_packets_late: self.rtp_packets_late.load(Ordering::Acquire),
+            rtp_packets_unreadable: self.rtp_packets_unreadable.load(Ordering::Acquire),
+            video_recoveries: self.video_recoveries.load(Ordering::Acquire),
+            idr_requests_sent: self.idr_requests_sent.load(Ordering::Acquire),
+            video_interruption_total_ms: self.video_interruption_total_ms.load(Ordering::Acquire),
+            video_interruption_max_ms: self.video_interruption_max_ms.load(Ordering::Acquire),
+            audio_underruns: self.audio_underruns.load(Ordering::Acquire),
+            audio_trimmed_frames: self.audio_trimmed_frames.load(Ordering::Acquire),
+            session_seconds: self.session_seconds.load(Ordering::Acquire),
+        }
+    }
+}
+
 pub struct AppState {
     pub adapt_trace: Shared<crate::adapt_trace::Trace>,
     status_writer: Shared<()>,
@@ -149,6 +209,8 @@ pub struct AppState {
     pub advertising: AtomicBool,
     /// Connection requests ignored because a session was already active.
     pub ignored_requests: AtomicU64,
+    /// Streaming quality counters for the current or last session.
+    pub quality: QualityCounters,
     /// What the log may reveal about the phone, and the per-run peer tag.
     pub privacy: PeerPrivacy,
     directory: PathBuf,
@@ -199,6 +261,7 @@ impl AppState {
             input: Shared::new(None),
             advertising: AtomicBool::new(false),
             ignored_requests: AtomicU64::new(0),
+            quality: QualityCounters::default(),
             privacy: PeerPrivacy::new(reveal_peer_details),
             directory,
             started_at_epoch_ms: now_ms(),
@@ -260,6 +323,7 @@ impl AppState {
     fn persist(&self, trace: &Trace, phase: &Phase, ends: &EndLedger, peer: &PeerSummary, admission: AdmissionSummary) {
         let running = self.running.load(Ordering::Acquire);
         let (text, code) = reported_phase(phase, running);
+        let quality = self.quality.snapshot();
         let status = build_status(&StatusView {
             process_id: std::process::id(),
             started_at_epoch_ms: self.started_at_epoch_ms,
@@ -276,6 +340,7 @@ impl AppState {
             ignored_connection_requests: self.ignored_requests.load(Ordering::Acquire),
             last_failure: ends.last_failure.as_ref(),
             last_session_end: ends.last_session_end.as_ref(),
+            quality: &quality,
         });
         if let Ok(bytes) = serde_json::to_vec(&status) {
             let _ = publish_status(&self.directory, &bytes);
@@ -290,6 +355,7 @@ impl AppState {
         self.adapt_trace.lock().unwrap().begin_attempt();
         *self.peer.lock().unwrap() = PeerSummary::default();
         *self.stop_reason.lock().unwrap() = None;
+        self.quality.reset();
         self.log("ADAPT stage: ConnectionRequest");
         self.write_status();
     }
@@ -748,5 +814,45 @@ mod tests {
         // Re-entrancy: a panic on a thread that holds the trace lock must not deadlock.
         let _held = state.adapt_trace.lock().unwrap();
         state.record_panic("panic: while holding the lock");
+    }
+
+    #[test]
+    fn quality_counters_survive_session_end_and_reset_on_next_attempt() {
+        let fixture = Fixture::new("quality", false);
+        let state = &fixture.state;
+        state.begin_attempt();
+        state.quality.rtp_packets_received.fetch_add(1200, Ordering::AcqRel);
+        state.quality.rtp_packets_lost.fetch_add(3, Ordering::AcqRel);
+        state.quality.rtp_packets_reordered.fetch_add(14, Ordering::AcqRel);
+        state.quality.video_recoveries.fetch_add(2, Ordering::AcqRel);
+        state.quality.idr_requests_sent.fetch_add(2, Ordering::AcqRel);
+        state.quality.record_interruption_ms(40);
+        state.quality.record_interruption_ms(95);
+        state.quality.audio_underruns.fetch_add(1, Ordering::AcqRel);
+        state.quality.session_seconds.store(360, Ordering::Release);
+        // After orderly stop, quality stays readable and phase_code is stopped.
+        state.set_phase(Phase::Connected);
+        state.running.store(false, Ordering::Release);
+        state.record_end(ReasonCode::UserStopped, Scope::Session, "stopped");
+        let status = fixture.status();
+        assert_eq!(status["running"], false);
+        assert_eq!(status["phase_code"], "stopped");
+        assert_eq!(status["phase"], "Stopped");
+        assert_eq!(status["quality"]["rtp_packets_received"], 1200);
+        assert_eq!(status["quality"]["rtp_packets_lost"], 3);
+        assert_eq!(status["quality"]["rtp_packets_reordered"], 14);
+        assert_eq!(status["quality"]["video_recoveries"], 2);
+        assert_eq!(status["quality"]["video_interruption_total_ms"], 135);
+        assert_eq!(status["quality"]["video_interruption_max_ms"], 95);
+        assert_eq!(status["quality"]["audio_underruns"], 1);
+        assert_eq!(status["quality"]["session_seconds"], 360);
+        // Starting a new attempt resets every quality counter.
+        state.running.store(true, Ordering::Release);
+        state.begin_attempt();
+        let fresh = fixture.status();
+        assert_eq!(fresh["quality"]["rtp_packets_received"], 0);
+        assert_eq!(fresh["quality"]["video_interruption_max_ms"], 0);
+        assert_eq!(fresh["quality"]["audio_underruns"], 0);
+        assert_eq!(fresh["quality"]["session_seconds"], 0);
     }
 }

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Build the experimental ADAPT Windows wireless receiver (dexdesk.exe) locally from source.
+Build the ADAPT Windows wireless receiver (dexdesk.exe) locally from source.
 
 .DESCRIPTION
 Runs `cargo build --release --locked` in native\windows-receiver, then prints the
@@ -56,7 +56,12 @@ function Stop-Build([string]$Message, [int]$Code) {
 }
 
 # A step runs only when this returns true. -DryRun and -WhatIf both make it false.
-function Confirm-Step([string]$Target, [string]$Action) {
+function Confirm-Step {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [string]$Target,
+        [string]$Action
+    )
     if ($DryRun) {
         Write-Host "[dry run] would run: $Action"
         return $false
@@ -115,23 +120,55 @@ $pin = Get-Content -LiteralPath (Join-Path $receiver 'rust-toolchain.toml') -Raw
 if ($pin -match 'channel\s*=\s*"([^"]+)"') { $channel = $Matches[1] }
 $toolchainState = 'unknown'
 $rustup = Join-Path $cargoDirectory 'rustup.exe'
-if ($channel -and (Test-Path -LiteralPath $rustup -PathType Leaf)) {
-    $installed = @(& $rustup toolchain list | ForEach-Object { "$_" })
-    $toolchainState = if (@($installed | Where-Object { $_ -like "$channel*" }).Count -gt 0) { 'installed' } else { 'missing' }
+if (-not (Test-Path -LiteralPath $rustup -PathType Leaf)) {
+    $rustupCmd = Get-Command rustup -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $rustup = if ($rustupCmd) { $rustupCmd.Source } else { $null }
+}
+if ($channel -and $rustup) {
+    $previousPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $installed = @(& $rustup toolchain list 2>$null | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -eq 0) {
+            $pattern = "^$([regex]::Escape($channel))(\s|-|$)"
+            $toolchainState = if (@($installed | Where-Object { $_ -match $pattern }).Count -gt 0) { 'installed' } else { 'missing' }
+        }
+    }
+    catch {
+        $toolchainState = 'unknown'
+    }
+    finally {
+        $ErrorActionPreference = $previousPref
+    }
+} elseif (-not $rustup) {
+    $rustc = Join-Path $cargoDirectory 'rustc.exe'
+    if (-not (Test-Path -LiteralPath $rustc -PathType Leaf)) {
+        $rustcCmd = Get-Command rustc -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $rustc = if ($rustcCmd) { $rustcCmd.Source } else { $null }
+    }
+    if (-not $rustc) {
+        Stop-Build ("rustc was not found alongside cargo or on PATH, and rustup was not found. " +
+            "Install the Rust toolchain with rustup (https://rustup.rs); this script does not install it.") 2
+    }
 }
 
 $targetRoot = if ($env:CARGO_TARGET_DIR) {
-    [IO.Path]::GetFullPath((Join-Path $receiver $env:CARGO_TARGET_DIR))
+    if ([IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) {
+        [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)
+    } else {
+        [IO.Path]::GetFullPath((Join-Path $receiver $env:CARGO_TARGET_DIR))
+    }
 } else {
     Join-Path $receiver 'target'
 }
 $exe = Join-Path $targetRoot 'release\dexdesk.exe'
 $offlineArgument = if ($Offline) { @('--offline') } else { @() }
+$channelLabel = if ($channel) { "pinned $channel" } else { 'unpinned' }
 
-Write-Host 'ADAPT Windows receiver build (experimental source; nothing here starts or publishes it)'
+Write-Host 'ADAPT Windows receiver build (beta source; nothing here starts or publishes it)'
 Write-Host "  source:    $receiver"
 Write-Host "  cargo:     $cargo"
-Write-Host "  toolchain: pinned $channel, $toolchainState"
+Write-Host "  toolchain: $channelLabel, $toolchainState"
 Write-Host "  output:    $exe"
 if ($toolchainState -eq 'missing') {
     if ($Offline) {
@@ -161,7 +198,8 @@ try {
     }
     if ($Stamp) {
         $stampArguments = @('run', '--release', '--locked') + $offlineArgument + @('--bin', 'resource_stamp', '--', $exe, 'app.manifest')
-        if (Confirm-Step $exe ("cargo " + ($stampArguments -join ' '))) {
+        $stampDisplay = ('cargo run --release --locked' + $(if ($Offline) { ' --offline' } else { '' }) + " --bin resource_stamp -- `"$exe`" app.manifest")
+        if (Confirm-Step $exe $stampDisplay) {
             if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Stop-Build "cannot stamp: $exe does not exist." 1 }
             if ((Invoke-Native $cargo $stampArguments) -ne 0) { Stop-Build 'resource_stamp failed.' 1 }
         }

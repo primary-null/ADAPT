@@ -69,7 +69,7 @@ CAPTURE_ARGV = ["adapt", "--no-banner", "--no-tips", "android", "versions"]
 CAPTURE_DISPLAY = " ".join(CAPTURE_ARGV)
 CAPTURE_STEM = "cli-android-versions"
 COLS = 70  # terminal width used for every generated view
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 # --------------------------------------------------------------------------
 # Real source modules (public checkout only, imported via ./src)
@@ -584,12 +584,12 @@ def view_dex() -> View:
         T("  overlay   overlay_display_devices=WxH/DPI,hdmi", "t", "methods"),
         BLANK,
         M("@pg{NATIVE WINDOWS RECEIVER}  native/windows-receiver (Rust)", "native"),
-        T("  source included, manual build; 15 unit tests in source", "t", "native"),
-        T("  history: one Android 13 reconnect observed, not universal", "y", "native"),
-        T("  experimental source: manual launch; no CLI backend", "d", "native"),
+        T("  beta; source included, you build it", "t", "native"),
+        T("  receiver-check | receiver-start | receiver-status | receiver-stop", "t", "native"),
+        T("  asks on this PC before a new phone connects", "d", "native"),
     ]
     return View(
-        7, "dex", "DeX native (experimental)", "Samsung DeX for PC, native receiver (experimental)", "generated",
+        7, "dex", "DeX native (beta)", "Samsung DeX for PC, native receiver (beta)", "generated",
         "adapt dex pc-plan | pc-start | pc-stop",
         "The conservative activation flow and the evidence gates that decide whether a desktop is real.",
         rows,
@@ -600,11 +600,11 @@ def view_dex() -> View:
              "A generic or blank display is a failed activation, never a working DeX desktop. Display 0 and manufacturer text prove nothing (docs/dex-pc.md)."),
             ("methods", "Two methods",
              "Loopback needs Samsung API availability and vendor permission, which ADAPT never grants. Overlay requests a simulated display."),
-            ("native", "Experimental receiver",
-             "15 native tests exist in source. One Android 13 reconnect was observed historically; this is not support for every Android version or device."),
+            ("native", "Beta receiver",
+             "Shows the phone's DeX desktop in a window on the PC, with mouse and keyboard. It is not support for every Android version, Wi-Fi adapter or device."),
         ],
         ["src/adapt_adb/dex_pc.py", "native/windows-receiver/src", "scripts/build_dex_bridge.py", "docs/dex-pc.md", "docs/dex.md"],
-        "Experimental. No DeX session ran to make this view and Windows receiver launch is not part of the shipped CLI.",
+        "pc-start is experimental; the native receiver is beta. No DeX session ran to make this view.",
     )
 
 
@@ -1100,7 +1100,7 @@ def write_provenance(capture: dict, stdout_text: str, norm_sha: str) -> dict:
 # --------------------------------------------------------------------------
 TILE_TITLES = {
     1: "Home: original banner", 2: "Host doctor", 3: "Developer profiles", 4: "Tool catalog and ROM plans",
-    5: "Android capability matrix", 6: "Tailscale connection stages", 7: "Samsung DeX, native (experimental)",
+    5: "Android capability matrix", 6: "Tailscale connection stages", 7: "Samsung DeX, native (beta)",
     8: "Rapid ADAPT test plan", 9: "MCP and SSH access", 10: "Actual CLI output: android versions",
 }
 
@@ -1551,7 +1551,7 @@ def build_html(views: list[View], nrows: int, prov: dict) -> str:
     <ul>
       <li>Generated views show the shape of ADAPT output, not results. No host check, device, network or pairing ran, and every serial, package and peer name is a placeholder.</li>
       <li>There are no Android screenshots here. The rendered capture image is drawn by <code>scripts/build_showcase.py</code>; it is not a Windows Terminal screenshot.</li>
-      <li>Samsung DeX for PC is experimental. Fifteen native unit tests exist in source, one Android 13 reconnect was observed historically, and that is not support for every device or Android version. Receiver launch is not a shipped CLI backend.</li>
+      <li>The native receiver for wireless Samsung DeX is beta; starting DeX from the PC is experimental. Neither is support for every device, Wi-Fi adapter or Android version.</li>
       <li>Direct Tailnet ADB is not confirmed end to end because the current live verifier has a gap; view 6 shows the documented stages only.</li>
       <li>Android 10 to 18 rows are planning data from the CLI's own matrix, not certification on every OEM build.</li>
     </ul>
@@ -1769,7 +1769,7 @@ Ten equal views:
 | 4 | Tool catalog and ROM plans | generated |
 | 5 | Android capability matrix | generated |
 | 6 | Tailscale connection stages (documented, not proven) | generated |
-| 7 | Samsung DeX, native receiver (experimental) | generated |
+| 7 | Samsung DeX, native receiver (beta) | generated |
 | 8 | Rapid ADAPT test plan | generated |
 | 9 | MCP and SSH access | generated |
 | 10 | `{CAPTURE_DISPLAY}` | **actual** |

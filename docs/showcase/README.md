@@ -14,7 +14,7 @@ Ten equal views:
 | 4 | Tool catalog and ROM plans | generated |
 | 5 | Android capability matrix | generated |
 | 6 | Tailscale connection stages (documented, not proven) | generated |
-| 7 | Samsung DeX, native receiver (experimental) | generated |
+| 7 | Samsung DeX, native receiver (beta) | generated |
 | 8 | Rapid ADAPT test plan | generated |
 | 9 | MCP and SSH access | generated |
 | 10 | `adapt --no-banner --no-tips android versions` | **actual** |

@@ -37,7 +37,7 @@ def decorate(canvas, doc):
     canvas.setFillColor(GRAY)
     canvas.drawString(48, height - 28, 'ADAPT / PUBLIC SOURCE OVERVIEW')
     canvas.setFont('Helvetica', 8)
-    canvas.drawString(48, 29, '0.4.1 alpha  |  MIT  |  No Android screenshots')
+    canvas.drawString(48, 29, '0.5.0 alpha  |  MIT  |  No Android screenshots')
     canvas.drawRightString(width - 48, 29, str(doc.page))
 
 
@@ -48,7 +48,7 @@ def main():
     story = [Spacer(1, 30), p('ADAPT', 'Section'), p('Android Device Agent Provisioning Toolkit', 'Area'),
         p('One console for Android setup, inspection, repeatable testing and AI tool access.'), Spacer(1, 15),
         p('PUBLIC ALPHA / WINDOWS 11 AND DEBIAN-LINUX', 'Label'),
-        p('ADAPT combines a Python command-line tool, a local stdio MCP server and an experimental Windows-native wireless DeX receiver. The native receiver is included as source and built manually; it is outside the Python wheel.'),
+        p('ADAPT combines a Python command-line tool, a local stdio MCP server and a Windows-native wireless DeX receiver (beta). The native receiver is included as source and built manually; it is outside the Python wheel.'),
         p('The original ADAPT console retains the green-to-white-to-gray block identity. Rapid ADAPT is a focused option inside that console. Built-in help explains the full toolset and gives contextual tips that users can disable.'),
         Spacer(1, 15), p('A counted, bounded toolset', 'Area'),
         p(f"{counts['functional_areas']} reviewed functional areas; {counts['visible_leaf_commands']} visible commands in {counts['visible_groups_including_root']} groups including the root; {counts['mcp_tools']} MCP tools; {counts['catalog_tools']} catalog entries; {counts['developer_profiles']} recoverable Developer Options profiles."),
@@ -94,7 +94,7 @@ Phone     -- selected ADB transport --> scrcpy attachment''', STYLES['MonoSmall'
         p('Evidence and open work', 'Section'),
         p('The public source is checked independently from the original private workspace. See docs/publication-checks.json for the current offline results and docs/validation.md for the evidence boundaries.'),
         p('Physical observations come mostly from Samsung devices at API 33, 36 and 37, plus read-only checks on a Pixel. Ten configured API rows cover Android 10-17, including 12L, and the Android 18 beta, for planning and conservative capability evaluation. Intermediate versions, other OEMs and native Debian execution remain acceptance gaps.'),
-        p('The native Windows receiver completed a wireless DeX session on Android 13. A controlled process replacement and one reconnect passed after a keyboard-focus correction. This does not certify every radio, Windows update, Android build, audio mode or long-running session.'),
+        p('The native Windows receiver is beta. It has shown wireless DeX from devices on Android 13, 16 and 17, with mouse and keyboard. This does not certify every radio, Windows update, Android build, audio mode or long-running session.'),
         p('Direct Tailnet ADB remains unproven in the current test evidence. A strict TLS-port verifier encounters an empty property on the tested firmware. A successful private VPN/hotspot ADB path, pairing success and a reachable TCP port are separate facts.'),
         p('MCP is locally tested through the protocol SDK. External AI-client registration and live SSH-worker acceptance remain separate. The current input tools do not expose a secondary-display selector.'),
         p('Root, ROM and bootloader observations are indicators, not conclusive certification. Samsung Download mode differs from fastboot. ADAPT does not silently unlock, flash, root, build a ROM, or attach a debugger.'),

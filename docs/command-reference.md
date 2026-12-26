@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **93 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **94 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.4.1, which adds `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.5.0, which adds `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -115,7 +115,7 @@ Learn workflows or explore everything this installed ADAPT can do.
 | `all_commands` | `--all` | flag | no | off | Show every registered command and option. |
 | `json_output` | `--json` | flag | no | off | Emit the guide as JSON. |
 
-- 91 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
+- 92 authored help topics (commands plus `wireless`, `device_manager`, `udev`, `recheck`) each with a generic example and a boundary note. A topic view also lists its common failures.
 - `--all` lists every registered command and option of the installed build. A failure ID (for example `adb.not_found`) shows the same guide as `adapt explain`. An unknown topic exits 2.
 
 ```text
@@ -699,7 +699,7 @@ adapt android versions --json
 
 ## `adapt dex`
 
-Samsung DeX display inspection, dual mirroring and the experimental `pc-*` workflow and the native receiver's `receiver-*` commands. 16 commands.
+Samsung DeX display inspection, dual mirroring, the `pc-*` workflow and the native receiver's `receiver-*` commands. 17 commands.
 
 ### `adapt dex inspect`
 
@@ -778,7 +778,7 @@ adapt dex mirror -s SERIAL --dex-display DISPLAY_ID --view-only --yes
 
 ### `adapt dex receiver-plan`
 
-Explain both PC receiver routes, including the experimental native one; runs nothing.
+Explain both PC receiver routes, including the native one (beta); runs nothing.
 
 **Effects.** Offline; runs and checks nothing on this PC.
 
@@ -786,10 +786,30 @@ Explain both PC receiver routes, including the experimental native one; runs not
 |---|---|---|---|---|---|
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
-- Compares Microsoft's Wireless Display feature (`pc-receiver-plan`) with ADAPT's own native receiver. For the native one it lists the prerequisites (Windows x64, a Wi-Fi adapter with Wi-Fi Direct support, the pinned Rust toolchain, TCP 7236 free), the build command and output path, the security posture (open admission by default; optional name/ID restrictions are not authentication; it listens on TCP 7236), the data directory and the follow-up commands. Whether any prerequisite holds on this PC is not observed.
+- Compares Microsoft's Wireless Display feature (`pc-receiver-plan`) with ADAPT's own native receiver. For the native one it lists the prerequisites (Windows x64, a Wi-Fi adapter with Wi-Fi Direct support, the pinned Rust toolchain, TCP 7236 free), the build command and output path, the security posture (it asks before a new phone connects; optional name/ID restrictions are not authentication; it listens on TCP 7236), the data directory and the follow-up commands. Whether any prerequisite holds on this PC is not observed.
 
 ```text
 adapt dex receiver-plan --json
+```
+
+### `adapt dex receiver-check`
+
+*(since 0.5.0)* Check whether this PC is ready to build or run dexdesk.exe; read-only, needs no phone or admin rights.
+
+**Effects.** Read-only. Runs `netsh wlan show drivers`, tests whether TCP 7236 is free, lists `dexdesk.exe` processes and, without `--exe`, asks an installed `cargo` for its version. Starts and changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `exe` | `--exe` | path | no |  | Check this built `dexdesk.exe` instead of the Rust toolchain. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
+
+- Each check is `ok`, `problem` or `unknown` and names a next step. A Windows display language that ADAPT cannot read is `unknown`, never a problem.
+- Exit codes: `0` everything passed, `1` a problem, `2` nothing failed but something could not be checked.
+- Passing does not prove that Wi-Fi Direct or Samsung DeX will work with this Wi-Fi adapter.
+
+```text
+adapt dex receiver-check
+adapt dex receiver-check --exe PATH_TO_DEXDESK_EXE --json
 ```
 
 ### `adapt dex receiver-status`

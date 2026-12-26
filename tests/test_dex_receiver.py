@@ -182,7 +182,7 @@ def test_plan_command_json_is_clean_and_pc_receiver_plan_points_at_the_second_ro
     assert result.exit_code == 0 and result.stderr == ""
     assert json.loads(result.stdout)["status"] == "plan_only"
     human = runner.invoke(app, ["dex", "receiver-plan"])
-    assert human.exit_code == 0 and "ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER" in human.stdout
+    assert human.exit_code == 0 and "ADAPT / DeX NATIVE RECEIVER (BETA)" in human.stdout
     microsoft = json.loads(runner.invoke(app, ["dex", "pc-receiver-plan", "--json"]).stdout)
     assert microsoft["alternative_route"]["plan_command"] == "adapt dex receiver-plan"
     assert microsoft["feature"] == "App.WirelessDisplay.Connect~~~~0.0.1.0"  # existing content is intact
@@ -679,7 +679,7 @@ def test_start_cli_human_output_and_exit_code(exe, data, monkeypatch):
     install_popen(monkeypatch, data, status=lambda pid: live_doc(pid))
     result = CliRunner().invoke(app, ["dex", "receiver-start", "--exe", str(exe), "--data-dir", str(data), "--yes"])
     assert result.exit_code == 0
-    for needle in ("ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER", "Start: started", "asks on this PC before a phone you have not allowed", "TCP 7236"):
+    for needle in ("ADAPT / DeX NATIVE RECEIVER (BETA)", "Start: started", "asks on this PC before a phone you have not allowed", "TCP 7236"):
         assert needle in result.stdout
     assert str(data) in result.stdout  # a path the user supplied is echoed as supplied
 
@@ -933,8 +933,39 @@ def test_the_build_script_is_local_only_and_has_a_dry_run():
     raw = (ROOT / "scripts" / "build_receiver.ps1").read_bytes()
     assert all(byte < 128 for byte in raw), "PowerShell 5.1 reads BOM-less files as ANSI"
     text = raw.decode("ascii")
-    for needle in ("--locked", "SupportsShouldProcess", "[switch]$DryRun", r".cargo\bin", "Get-FileHash", "SHA256", "resource_stamp", "--offline"):
+    for needle in ("--locked", "SupportsShouldProcess", "[switch]$DryRun", r".cargo\bin", "Get-FileHash", "SHA256",
+                   "resource_stamp", "--offline", "IsPathRooted"):
         assert needle in text, needle
     for forbidden in ("Invoke-WebRequest", "Invoke-RestMethod", "DownloadFile", "Start-BitsTransfer", "winget", "curl ", "wget ", "git push", "gh ", "Start-Process", "& $exe"):
         assert forbidden not in text, forbidden
     assert "does not download anything itself" in text
+
+
+def test_start_refusal_messages_include_concrete_next_steps(tmp_path, exe, monkeypatch):
+    # Missing exe
+    missing = dr.start(str(tmp_path / "missing" / "dexdesk.exe"), yes=True)
+    assert missing["reason"] == "exe_missing" and "Next step:" in missing["error"] and "build_receiver.ps1" in missing["error"]
+    # Wrong exe name
+    wrong = exe.with_name("wrong.exe")
+    wrong.write_bytes(b"MZ")
+    bad_name = dr.start(str(wrong), yes=True)
+    assert bad_name["reason"] == "exe_name" and "Next step:" in bad_name["error"] and "dexdesk.exe" in bad_name["error"]
+    # Missing --yes
+    no_yes = dr.start(str(exe))
+    assert no_yes["reason"] == "yes_required" and "Next step:" in no_yes["error"] and "receiver-check" in no_yes["error"]
+    # Port busy vs denied
+    monkeypatch.setattr(dr, "port_state", lambda port=7236: "in_use")
+    busy = dr.start(str(exe), yes=True)
+    assert busy["reason"] == "port_in_use" and "Next step:" in busy["error"] and "receiver-check" in busy["error"]
+    monkeypatch.setattr(dr, "port_state", lambda port=7236: "denied")
+    denied = dr.start(str(exe), yes=True)
+    assert denied["reason"] == "port_in_use" and "Next step:" in denied["error"] and "excludedportrange" in denied["error"]
+    # Already running
+    monkeypatch.setattr(dr, "port_state", lambda port=7236: "free")
+    monkeypatch.setattr(dr, "receiver_processes", lambda: [1234])
+    running = dr.start(str(exe), yes=True)
+    assert running["reason"] == "already_running" and "Next step:" in running["error"] and "receiver-stop --yes" in running["error"]
+    # Non-Windows
+    monkeypatch.setattr(dr, "_is_windows", lambda: False)
+    non_win = dr.start(str(exe), yes=True)
+    assert non_win["reason"] == "not_windows" and "Next step:" in non_win["error"] and "receiver-check" in non_win["error"]

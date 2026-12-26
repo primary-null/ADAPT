@@ -1,4 +1,4 @@
-"""Supervise the experimental native Windows receiver (``dexdesk.exe``) from ADAPT.
+"""Supervise the native Windows receiver (beta) (``dexdesk.exe``) from ADAPT.
 
 The receiver (``native/windows-receiver``) is a Windows Wi-Fi Display sink that a
 Samsung phone projects wireless DeX to. ADAPT never builds, bundles, downloads or
@@ -31,7 +31,9 @@ import csv
 import io
 import json
 import os
+import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -43,6 +45,7 @@ from typing import Any, Mapping
 
 import typer
 
+from adapt_adb.build_info import short_path as _build_short_path
 from adapt_adb.dex import dex_app
 from adapt_adb.failure_guide import RECEIVER_GUIDES, Step
 from adapt_adb.failure_report import FailureContext, attach_failure, current_command, emit_failure, emit_pointer
@@ -61,7 +64,9 @@ START_POLL_SECONDS = 0.25
 STOP_POLL_SECONDS = 0.5
 NAME_LIMIT_BYTES = 256       # ADAPT_DEX_EXPECTED_NAME, as validated by the receiver
 ID_LIMIT_BYTES = 1024        # ADAPT_DEX_EXPECTED_ID
-HEADER = "ADAPT / EXPERIMENTAL DeX NATIVE RECEIVER"
+PINNED_RUST_TOOLCHAIN = "1.99.1"
+CHECK_TIMEOUT_SECONDS = 15
+HEADER = "ADAPT / DeX NATIVE RECEIVER (BETA)"
 
 ENV_NAME = "ADAPT_DEX_EXPECTED_NAME"
 ENV_ID = "ADAPT_DEX_EXPECTED_ID"
@@ -99,6 +104,8 @@ LISTENER_NOTE = ("The receiver listens on TCP 7236 on every IPv4 interface while
 STATUS_BOUNDARY = ("Read from the receiver's own status file and a process-list check; ADAPT did not contact the phone or the "
                    "Wi-Fi radio. An advertising receiver is not a working desktop, and a decoded frame does not certify "
                    "input, audio or Samsung DeX state.")
+CHECK_BOUNDARY = ("Read-only host check: ADAPT started nothing, changed nothing and contacted no phone. Passing these checks "
+                  "does not prove that Wi-Fi Direct, the undocumented Miracast provider or Samsung DeX will work on this hardware.")
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +151,24 @@ def _truthy(value: str | None) -> bool:
 def _refuse(reason: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "status": "refused", "reason": reason, "error": error,
             "changes_performed": False, **extra}
+
+
+def _short_path(path: Path | str, environ: Mapping[str, str] | None = None) -> str:
+    """Shorten home/profile paths to `~` (forward slashes) so user names are not printed."""
+    text = str(path).replace("\\", "/")
+    if environ is not None:
+        for key in ("USERPROFILE", "HOME"):
+            base = (environ.get(key) or "").rstrip("/\\").replace("\\", "/")
+            if base and os.path.normcase(text).startswith(os.path.normcase(base)):
+                rest = text[len(base):]
+                if not rest or rest.startswith("/"):
+                    return "~" + rest
+        local = (environ.get("LOCALAPPDATA") or "").rstrip("/\\").replace("\\", "/")
+        if local and os.path.normcase(text).startswith(os.path.normcase(local)):
+            rest = text[len(local):]
+            if not rest or rest.startswith("/"):
+                return "%LOCALAPPDATA%" + rest
+    return _build_short_path(text)
 
 
 # ---------------------------------------------------------------------------
@@ -215,12 +240,15 @@ def resolve_data_dir(option: str | None, environ: Mapping[str, str] | None = Non
     else:
         local = env.get("LOCALAPPDATA")
         if not local:
-            return DataDir(None, "%LOCALAPPDATA%\\DeXDesk", "default", "Windows local app data (LOCALAPPDATA) is not set on this host.")
+            return DataDir(None, "%LOCALAPPDATA%\\DeXDesk", "default",
+                           "Windows local app data (LOCALAPPDATA) is not set on this host. Next step: pass an explicit folder with --data-dir DIRECTORY.")
         return DataDir(Path(local) / "DeXDesk", "%LOCALAPPDATA%\\DeXDesk", "default")
     if not supplied or "\x00" in supplied or any(unicodedata.category(c) == "Cc" for c in supplied):
-        return DataDir(None, "(invalid)", source, "The data directory is empty or contains control characters.")
+        return DataDir(None, "(invalid)", source,
+                       "The data directory is empty or contains control characters. Next step: pass a valid directory path with --data-dir DIRECTORY.")
     if source == "environment" and not os.path.isabs(supplied):
-        return DataDir(None, supplied, source, "ADAPT_DEX_DATA_DIR is not an absolute path; the receiver refuses to use it.")
+        return DataDir(None, supplied, source,
+                       "ADAPT_DEX_DATA_DIR is not an absolute path; the receiver refuses to use it. Next step: set ADAPT_DEX_DATA_DIR to a full path or pass --data-dir DIRECTORY.")
     return DataDir(Path(os.path.abspath(supplied)), supplied, source)
 
 
@@ -564,15 +592,23 @@ def _start_failure(code: int | None, process_id: int, observed: dict[str, Any] |
     if not alive and code == 0:
         text = ("The receiver process exited at once with code 0 and recorded nothing. That is what it does when another instance already "
                 "owns the window (it focuses that window and exits); the process list could not rule that out beforehand.")
+        steps = [{"text": "Read the state of the running receiver (pass --data-dir if it uses a different folder):",
+                  "command": "adapt dex receiver-status", "effect": "read_only"},
+                 {"text": "Stop the running receiver before starting a new one:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"}]
     elif not alive:
         text = (f"The receiver process exited with code {code} before it recorded a state. Start-up errors that happen before it has any state "
                 "(the data directory cannot be created, the log cannot be opened) go to its stderr and a message box; ADAPT does not capture either.")
+        steps = [{"text": "Check this PC's prerequisites and executable path:", "command": "adapt dex receiver-check", "effect": "read_only"},
+                 {"text": "Check that the data directory is writable, or run 'dexdesk.exe --print-data-dir' in a terminal to see any start-up message.", "effect": "manual"},
+                 {"text": "Read the recorded state:", "command": "adapt dex receiver-status", "effect": "read_only"}]
     else:
         text = ("The receiver process is running but has written no status for itself within the wait. If a message box appeared, it describes a "
                 "start-up problem that the receiver reports only there.")
-    return {"summary": text, "last_failure": None,
-            "next_steps": [{"text": "Read the state again:", "command": "adapt dex receiver-status", "effect": "read_only"},
-                           {"text": "Close the receiver if it is still running:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"}]}
+        steps = [{"text": "Check for a Windows message box or firewall prompt on screen, then read the state again:",
+                  "command": "adapt dex receiver-status", "effect": "read_only"},
+                 {"text": "Close the receiver if it is still running:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"},
+                 {"text": "Check this PC's prerequisites:", "command": "adapt dex receiver-check", "effect": "read_only"}]
+    return {"summary": text, "last_failure": None, "next_steps": steps}
 
 
 def _admission_note(reported: dict[str, Any] | None, restricted: bool) -> str:
@@ -589,51 +625,72 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
     """Start a user-built receiver detached and return once its status shows it advertising."""
     env = dict(os.environ if environ is None else environ)
     if not _is_windows():
-        return _refuse("not_windows", "The native receiver is a Windows program; ADAPT starts it only on Windows.")
+        return _refuse("not_windows", "The native receiver is a Windows program; ADAPT starts it only on Windows. "
+                       "Next step: run this command on a Windows 10/11 x64 PC (run 'adapt dex receiver-check' there first).")
     executable = Path(exe)
     if executable.name.lower() != RECEIVER_EXE:
-        return _refuse("exe_name", f"--exe must name a file called {RECEIVER_EXE}; ADAPT does not search for it or run any other program.", exe=exe)
+        return _refuse("exe_name", f"--exe must name a file called {RECEIVER_EXE}; ADAPT does not search for it or run any other program. "
+                       f"Next step: pass the path to your built {RECEIVER_EXE} (for example native\\windows-receiver\\target\\release\\{RECEIVER_EXE}), "
+                       "or build it with 'powershell -NoProfile -File scripts\\build_receiver.ps1'.", exe=exe)
     try:
         usable = executable.is_file()
     except OSError:
         usable = False
     if not usable:
-        return _refuse("exe_missing", "No file exists at the --exe path; ADAPT does not search the disk or PATH. Build it first (adapt dex receiver-plan).", exe=exe)
+        return _refuse("exe_missing", "No file exists at the --exe path; ADAPT does not search the disk or PATH. "
+                       "Next step: build it with 'powershell -NoProfile -File scripts\\build_receiver.ps1' "
+                       "(or check readiness with 'adapt dex receiver-check' and 'adapt dex receiver-plan'), then pass the built dexdesk.exe path to --exe.", exe=exe)
     location = resolve_data_dir(data_dir, env)
     if location.problem:
         return _refuse("data_dir_invalid", location.problem, data_dir=location.display)
     try:
         if location.path is not None and location.path.exists() and not location.path.is_dir():
-            return _refuse("data_dir_invalid", "The data directory path exists and is not a directory.", data_dir=location.display)
+            return _refuse("data_dir_invalid", "The data directory path exists and is not a directory. "
+                           "Next step: pass a directory path with --data-dir DIRECTORY or remove the conflicting file.", data_dir=location.display)
     except OSError:
-        return _refuse("data_dir_invalid", "The data directory could not be examined.", data_dir=location.display)
+        return _refuse("data_dir_invalid", "The data directory could not be examined. "
+                       "Next step: verify permissions or pass a writable folder with --data-dir DIRECTORY.", data_dir=location.display)
     effective = {ENV_NAME: expect_name if expect_name is not None else env.get(ENV_NAME, ""),
                  ENV_ID: expect_id if expect_id is not None else env.get(ENV_ID, "")}
     for variable, option, limit in ((ENV_NAME, expect_name, NAME_LIMIT_BYTES), (ENV_ID, expect_id, ID_LIMIT_BYTES)):
         if option is not None or effective[variable]:
             problem = _valid_value(variable, effective[variable], limit)
             if problem:
-                source = "the option" if option is not None else "this terminal's environment"
-                return _refuse("restriction_invalid", f"{problem} (from {source}) The receiver would refuse to start with it.", restriction=variable)
+                if option is not None:
+                    flag = "--expect-name" if variable == ENV_NAME else "--expect-id"
+                    step = f"Next step: fix or omit {flag} and retry."
+                    source = "the option"
+                else:
+                    step = f"Next step: fix or unset {variable} in this terminal and retry."
+                    source = "this terminal's environment"
+                return _refuse("restriction_invalid", f"{problem} (from {source}) The receiver would refuse to start with it. {step}", restriction=variable)
     if not yes:
         return _refuse("yes_required", "Starting the receiver advertises this PC over Wi-Fi Direct, opens TCP 7236 on every IPv4 interface and "
-                       "lets a phone connect to it. Review adapt dex receiver-plan, then repeat with --yes.")
+                       "lets a phone connect to it. Next step: check readiness with 'adapt dex receiver-check' (or review 'adapt dex receiver-plan'), "
+                       "then repeat this command with --yes.")
     processes = receiver_processes()
     if processes:
         return _refuse("already_running", f"A {RECEIVER_EXE} process is already running (process ID {processes[0]}"
                        + (f" and {len(processes) - 1} more" if len(processes) > 1 else "")
                        + "). The receiver is single-instance: a second launch would only focus the running window and exit. "
-                       "Read adapt dex receiver-status, or close it with adapt dex receiver-stop --yes.", process_ids=processes)
+                       "Next step: inspect it with 'adapt dex receiver-status', or close it with 'adapt dex receiver-stop --yes' before starting again.", process_ids=processes)
     existing = read_status(location.path)
     if processes is None and existing.kind == "ok" and existing.observed["running"] \
             and _age_seconds(existing.observed, int(_now() * 1000)) <= STALE_AFTER_SECONDS:
         return _refuse("already_running", "This host cannot list processes, and the data directory's status file was updated moments ago by a "
-                       "receiver that says it is running; not starting a second one.")
+                       "receiver that says it is running; not starting a second one. "
+                       "Next step: read 'adapt dex receiver-status' or close the running receiver window first.")
     port = port_state()
     if port in {"in_use", "denied"}:
-        return _refuse("port_in_use", f"TCP port {RECEIVER_PORT} is {'already in use' if port == 'in_use' else 'not available to this user (access denied, often a reserved range)'}, "
-                       "and no receiver of this data directory is running. Another program holds it: for example Windows' own Wireless Display "
-                       "receiver or another receiver. Close that program first.", port=port, port_number=RECEIVER_PORT)
+        if port == "in_use":
+            detail = (f"TCP port {RECEIVER_PORT} is already in use, and no receiver of this data directory is running. "
+                      "Another program holds it: for example Windows' own Wireless Display receiver or another receiver. "
+                      "Next step: close that program, confirm port 7236 is free with 'adapt dex receiver-check', then retry.")
+        else:
+            detail = (f"TCP port {RECEIVER_PORT} is not available to this user (access denied, often a reserved port range), "
+                      "and no receiver of this data directory is running (another receiver such as Windows' own Wireless Display can also conflict). "
+                      "Next step: inspect excluded ranges with 'netsh interface ipv4 show excludedportrange protocol=tcp' and re-run 'adapt dex receiver-check'.")
+        return _refuse("port_in_use", detail, port=port, port_number=RECEIVER_PORT)
     child_env = dict(env)
     if expect_name is not None:
         child_env[ENV_NAME] = expect_name
@@ -663,7 +720,9 @@ def start(exe: str, *, data_dir: str | None = None, expect_name: str | None = No
                                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
     except (OSError, ValueError) as exc:
         return _refuse("launch_failed", "Windows could not start the file named by --exe"
-                       + (f" ({_oserror_text(exc)})" if isinstance(exc, OSError) else "") + "; nothing is running.", exe=exe)
+                       + (f" ({_oserror_text(exc)})" if isinstance(exc, OSError) else "")
+                       + "; nothing is running. Next step: verify it is a valid Windows x64 dexdesk.exe build "
+                       "(rebuild with 'powershell -NoProfile -File scripts\\build_receiver.ps1' if corrupted or built for another architecture).", exe=exe)
     deadline = _clock() + max(0.0, wait_seconds)
     observed: dict[str, Any] | None = None
     state = "starting"
@@ -823,7 +882,7 @@ def receiver_plan() -> dict[str, Any]:
         "routes": [
             {"id": "microsoft_wireless_display", "maturity": "Microsoft's optional Windows feature", "plan_command": "adapt dex pc-receiver-plan",
              "summary": "Install Microsoft's Wireless Display feature (administrator approval) and use its receiver window. ADAPT only explains the steps."},
-            {"id": "native_receiver", "maturity": "experimental source that you build yourself", "plan_command": "adapt dex receiver-plan",
+            {"id": "native_receiver", "maturity": "beta source that you build yourself", "plan_command": "adapt dex receiver-plan",
              "summary": "ADAPT's own Windows receiver (package dexdesk, window title 'ADAPT Wireless DeX'), derived from the MIT-licensed DeXDesk. "
                         "Samsung DeX still runs on the phone; this PC shows and controls that desktop in the receiver's own window."},
         ],
@@ -849,6 +908,7 @@ def receiver_plan() -> dict[str, Any]:
                 "Its log withholds the phone's name, peer ID and addresses by default; ADAPT never reads the log.",
             ],
             "commands": [
+                {"step": "Check whether this PC is ready (read-only)", "command": "adapt dex receiver-check"},
                 {"step": "Build it (locked; ADAPT does not run this for you)", "command": "powershell -NoProfile -File scripts\\build_receiver.ps1"},
                 {"step": "Start it and wait for it to advertise (advertises this PC over Wi-Fi Direct)", "command": "adapt dex receiver-start --exe PATH_TO_DEXDESK_EXE --yes"},
                 {"step": "Choose this PC in Samsung DeX's wireless receiver picker on the phone", "command": None},
@@ -862,6 +922,487 @@ def receiver_plan() -> dict[str, Any]:
         "note": "Plan only: this command runs nothing and checks nothing on this PC. Whether your adapter supports Wi-Fi Direct, whether Rust is installed and whether port 7236 is free are not observed here.",
         "claim_boundary": "A built, running or advertising receiver is not a working desktop and not Samsung DeX. Compatibility with Android builds, Wi-Fi radios and Windows versions is not promised; the receiver relies on an undocumented Windows provider.",
     }
+
+
+# ---------------------------------------------------------------------------
+# Readiness check (read-only)
+# ---------------------------------------------------------------------------
+
+_WFD_LINE = re.compile(r"^\s*Wireless Display Supported\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+_WFD_DETAIL = re.compile(
+    r"\(\s*Graphics\s+Driver\s*:\s*(Yes|No)\s*,\s*Wi-Fi\s+Driver\s*:\s*(Yes|No)\s*\)",
+    re.IGNORECASE,
+)
+_CARGO_VERSION = re.compile(r"\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?)\b")
+
+
+def _windows_version() -> tuple[int, int, int, str] | None:
+    """(major, minor, build, machine) on Windows, or None when unavailable."""
+    if not _is_windows():
+        return None
+    try:
+        ver = sys.getwindowsversion()
+        return (int(ver.major), int(ver.minor), int(ver.build), platform.machine() or "")
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def _pinned_rust_toolchain() -> str:
+    """Read the pinned Rust channel from native/windows-receiver/rust-toolchain.toml when present."""
+    candidate = Path(__file__).resolve().parents[2] / "native" / "windows-receiver" / "rust-toolchain.toml"
+    try:
+        if candidate.is_file():
+            match = re.search(r'channel\s*=\s*"([0-9A-Za-z._-]+)"', candidate.read_text(encoding="utf-8"))
+            if match:
+                return match.group(1)
+    except OSError:
+        pass
+    return PINNED_RUST_TOOLCHAIN
+
+
+def _check_item(check_id: str, label: str, item_status: str, summary: str, next_step: str, **details: Any) -> dict[str, Any]:
+    item: dict[str, Any] = {"id": check_id, "label": label, "status": item_status, "summary": summary, "next_step": next_step}
+    if details:
+        item["details"] = details
+    return item
+
+
+def _check_windows_version() -> dict[str, Any]:
+    if not _is_windows():
+        return _check_item(
+            "windows_version", "Windows version", "problem",
+            "This host is not running Windows; dexdesk.exe is a Windows x64 program.",
+            "Run adapt dex receiver-check on a Windows 10 or Windows 11 x64 PC.",
+        )
+    info = _windows_version()
+    if info is None:
+        return _check_item(
+            "windows_version", "Windows version", "unknown",
+            "Windows was detected, but its version or build number could not be read.",
+            "Run 'winver' to confirm Windows 10 or Windows 11 (64-bit x64).",
+        )
+    major, minor, build, machine = info
+    arch = machine.upper() if machine else "unknown"
+    edition = "Windows 11" if (major > 10 or (major == 10 and build >= 22000)) else f"Windows {major}"
+    if major < 10:
+        return _check_item(
+            "windows_version", "Windows version", "problem",
+            f"Windows {major}.{minor} (build {build}) is older than Windows 10; dexdesk.exe targets Windows 10 or 11 x64.",
+            "Use a Windows 10 or Windows 11 x64 PC.",
+            major=major, minor=minor, build=build, arch=arch,
+        )
+    if arch in {"X86", "I386", "I686"}:
+        return _check_item(
+            "windows_version", "Windows version", "problem",
+            f"{edition} (build {build}, {arch}) is 32-bit; dexdesk.exe targets 64-bit Windows (x64).",
+            "Use a 64-bit (x64) Windows 10 or Windows 11 PC.",
+            major=major, minor=minor, build=build, arch=arch,
+        )
+    if arch not in {"AMD64", "X86_64"}:
+        return _check_item(
+            "windows_version", "Windows version", "unknown",
+            f"{edition} (build {build}, {arch}) detected; dexdesk.exe targets x64 and this architecture is untested.",
+            "Use an x64 Windows 10 or Windows 11 PC if wireless display does not work on this architecture.",
+            major=major, minor=minor, build=build, arch=arch,
+        )
+    note = "" if build >= 22000 else " (physical receiver runs so far used Windows 11)"
+    return _check_item(
+        "windows_version", "Windows version", "ok",
+        f"{edition} (build {build}, x64) meets the Windows 10/11 x64 requirement{note}.",
+        "No action needed.",
+        major=major, minor=minor, build=build, arch=arch,
+    )
+
+
+def _parse_netsh_wireless_display(output: str) -> tuple[str, str, str, dict[str, Any]]:
+    """Defensively parse `netsh wlan show drivers`. Unrecognised/localised layouts return 'unknown', never 'problem'."""
+    matches = _WFD_LINE.findall(output or "")
+    if not matches:
+        return (
+            "unknown",
+            "Could not recognise a 'Wireless Display Supported' line in netsh wlan show drivers (output may be localised or in another layout).",
+            "Run 'netsh wlan show drivers' and check whether Wireless Display Supported is Yes for both Graphics and Wi-Fi drivers in your Windows language.",
+            {"recognised_adapters": 0},
+        )
+    parsed: list[tuple[bool | None, bool | None, bool | None]] = []
+    for raw_value in matches:
+        overall_match = re.match(r"^(yes|no)\b", raw_value.strip(), re.IGNORECASE)
+        if not overall_match:
+            parsed.append((None, None, None))
+            continue
+        overall = overall_match.group(1).lower() == "yes"
+        detail = _WFD_DETAIL.search(raw_value)
+        graphics = (detail.group(1).lower() == "yes") if detail else None
+        wifi = (detail.group(2).lower() == "yes") if detail else None
+        if overall and (graphics is False or wifi is False):
+            parsed.append((None, graphics, wifi))
+        else:
+            parsed.append((overall, graphics, wifi))
+    if any(overall is True for overall, _, _ in parsed):
+        winner = next(item for item in parsed if item[0] is True)
+        _, graphics, wifi = winner
+        detail_text = " (Graphics Driver: Yes, Wi-Fi Driver: Yes)" if (graphics is True and wifi is True) else ""
+        return (
+            "ok",
+            f"A Wi-Fi adapter reports Wireless Display Supported: Yes{detail_text}; this is a driver hint, not proof of Wi-Fi Direct compatibility.",
+            "No action needed.",
+            {"recognised_adapters": len(parsed), "graphics_driver": graphics, "wifi_driver": wifi},
+        )
+    if all(overall is False for overall, _, _ in parsed):
+        _, graphics, wifi = parsed[0]
+        if graphics is False and wifi is False:
+            why = "both Graphics and Wi-Fi drivers report No"
+        elif wifi is False:
+            why = "the Wi-Fi driver reports No"
+        elif graphics is False:
+            why = "the Graphics driver reports No"
+        else:
+            why = "the adapter reports No"
+        return (
+            "problem",
+            f"netsh wlan show drivers reports Wireless Display Supported: No ({why}).",
+            "Update your Wi-Fi and graphics drivers (or use a Wi-Fi Direct / Miracast-capable Wi-Fi adapter), then re-run adapt dex receiver-check.",
+            {"recognised_adapters": len(parsed), "graphics_driver": graphics, "wifi_driver": wifi},
+        )
+    return (
+        "unknown",
+        "netsh wlan show drivers contained an unrecognised Wireless Display Supported value (output may be localised).",
+        "Run 'netsh wlan show drivers' and check whether Wireless Display Supported is Yes for both Graphics and Wi-Fi drivers.",
+        {"recognised_adapters": len(parsed)},
+    )
+
+
+def _check_wireless_display(environ: Mapping[str, str]) -> dict[str, Any]:
+    if not _is_windows():
+        return _check_item(
+            "wireless_display", "Wi-Fi Wireless Display", "unknown",
+            "Wi-Fi driver check applies only on Windows.",
+            "Run adapt dex receiver-check on the Windows PC you plan to use.",
+        )
+    root = environ.get("SystemRoot") or environ.get("windir")
+    program = os.path.join(root, "System32", "netsh.exe") if root else None
+    if not program or not os.path.isfile(program):
+        return _check_item(
+            "wireless_display", "Wi-Fi Wireless Display", "unknown",
+            "System netsh.exe was not found, so Wi-Fi Wireless Display support could not be checked.",
+            "Run 'netsh wlan show drivers' manually and check the Wireless Display Supported line.",
+        )
+    try:
+        result = subprocess.run(
+            [program, "wlan", "show", "drivers"],
+            capture_output=True, text=True, errors="replace",
+            timeout=CHECK_TIMEOUT_SECONDS, check=False, creationflags=CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return _check_item(
+            "wireless_display", "Wi-Fi Wireless Display", "unknown",
+            "Running netsh wlan show drivers failed or timed out.",
+            "Run 'netsh wlan show drivers' in a terminal and check the Wireless Display Supported line.",
+        )
+    combined = (result.stdout or "") + "\n" + (result.stderr or "")
+    if result.returncode != 0:
+        lower = combined.lower()
+        if "no wireless interface" in lower:
+            return _check_item(
+                "wireless_display", "Wi-Fi Wireless Display", "problem",
+                "Windows reported no wireless interface; Wi-Fi Direct requires a Wi-Fi adapter.",
+                "Enable or connect a Wi-Fi Direct capable Wi-Fi adapter, then re-run adapt dex receiver-check.",
+            )
+        if "wlansvc" in lower or "wireless autoconfig" in lower:
+            return _check_item(
+                "wireless_display", "Wi-Fi Wireless Display", "problem",
+                "The Windows Wireless AutoConfig service (wlansvc) is not running, so Wi-Fi drivers could not be queried.",
+                "Turn Wi-Fi on in Windows Settings (or start the WLAN AutoConfig service) and re-run adapt dex receiver-check.",
+            )
+        return _check_item(
+            "wireless_display", "Wi-Fi Wireless Display", "unknown",
+            "netsh wlan show drivers returned a non-zero exit code; Wi-Fi support could not be determined.",
+            "Turn Wi-Fi on and run 'netsh wlan show drivers' to check the Wireless Display Supported line.",
+        )
+    item_status, summary, next_step, details = _parse_netsh_wireless_display(result.stdout or "")
+    return _check_item("wireless_display", "Wi-Fi Wireless Display", item_status, summary, next_step, **details)
+
+
+def _check_port(processes: list[int] | None) -> dict[str, Any]:
+    if not _is_windows():
+        return _check_item(
+            "port_7236", f"TCP port {RECEIVER_PORT}", "unknown",
+            f"TCP port {RECEIVER_PORT} check applies only on Windows.",
+            "Run adapt dex receiver-check on the Windows PC you plan to use.",
+        )
+    state = port_state(RECEIVER_PORT)
+    if state == "free":
+        return _check_item(
+            "port_7236", f"TCP port {RECEIVER_PORT}", "ok",
+            f"TCP port {RECEIVER_PORT} is free on IPv4.",
+            "No action needed.",
+            port=RECEIVER_PORT, state=state,
+        )
+    if state == "in_use":
+        if processes:
+            return _check_item(
+                "port_7236", f"TCP port {RECEIVER_PORT}", "problem",
+                f"TCP port {RECEIVER_PORT} is in use (a {RECEIVER_EXE} process is also running).",
+                "Stop the running receiver with 'adapt dex receiver-stop --yes', or close whichever other program holds TCP 7236.",
+                port=RECEIVER_PORT, state=state,
+            )
+        return _check_item(
+            "port_7236", f"TCP port {RECEIVER_PORT}", "problem",
+            f"TCP port {RECEIVER_PORT} is already in use by another program.",
+            "Close Windows Wireless Display (Projecting to this PC) or any other Miracast receiver holding TCP 7236, then re-run adapt dex receiver-check.",
+            port=RECEIVER_PORT, state=state,
+        )
+    if state == "denied":
+        return _check_item(
+            "port_7236", f"TCP port {RECEIVER_PORT}", "problem",
+            f"TCP port {RECEIVER_PORT} could not be bound (access denied, often an excluded/reserved port range on Windows).",
+            "Check excluded TCP ranges with 'netsh interface ipv4 show excludedportrange protocol=tcp' and free port 7236.",
+            port=RECEIVER_PORT, state=state,
+        )
+    return _check_item(
+        "port_7236", f"TCP port {RECEIVER_PORT}", "unknown",
+        f"TCP port {RECEIVER_PORT} availability could not be determined.",
+        "Confirm no other wireless-display receiver is using TCP 7236 before starting dexdesk.exe.",
+        port=RECEIVER_PORT, state=state,
+    )
+
+
+def _check_running_receiver(processes: list[int] | None) -> dict[str, Any]:
+    if not _is_windows():
+        return _check_item(
+            "receiver_process", "Running receiver", "unknown",
+            f"Process check for {RECEIVER_EXE} applies only on Windows.",
+            "Run adapt dex receiver-check on the Windows PC you plan to use.",
+        )
+    if processes is None:
+        return _check_item(
+            "receiver_process", "Running receiver", "unknown",
+            f"Could not check whether {RECEIVER_EXE} is already running on this host.",
+            f"Check Task Manager to confirm no {RECEIVER_EXE} process is already running before starting one.",
+        )
+    if not processes:
+        return _check_item(
+            "receiver_process", "Running receiver", "ok",
+            f"No {RECEIVER_EXE} process is running.",
+            "No action needed.",
+            process_ids=[],
+        )
+    extra = f" and {len(processes) - 1} more" if len(processes) > 1 else ""
+    return _check_item(
+        "receiver_process", "Running receiver", "problem",
+        f"A {RECEIVER_EXE} process is already running (PID {processes[0]}{extra}); the receiver is single-instance.",
+        "Inspect it with 'adapt dex receiver-status' or stop it cleanly with 'adapt dex receiver-stop --yes'.",
+        process_ids=processes,
+    )
+
+
+def _check_exe(exe: str, environ: Mapping[str, str]) -> dict[str, Any]:
+    if not exe or "\x00" in exe or any(unicodedata.category(c) == "Cc" for c in exe):
+        return _check_item(
+            "receiver_exe", "Receiver executable", "problem",
+            "The --exe path is empty or contains control characters.",
+            f"Pass the path to your built {RECEIVER_EXE}, or omit --exe to check Rust build prerequisites.",
+        )
+    shown = _short_path(exe, environ)
+    executable = Path(exe)
+    if executable.name.lower() != RECEIVER_EXE:
+        return _check_item(
+            "receiver_exe", "Receiver executable", "problem",
+            f"The --exe path ({shown}) does not name a file called {RECEIVER_EXE}.",
+            f"Point --exe at your built {RECEIVER_EXE} (for example native\\windows-receiver\\target\\release\\{RECEIVER_EXE}).",
+            exe=shown,
+        )
+    try:
+        exists = executable.is_file()
+    except OSError:
+        exists = False
+    if not exists:
+        return _check_item(
+            "receiver_exe", "Receiver executable", "problem",
+            f"No {RECEIVER_EXE} file exists at {shown}.",
+            "Build it with 'powershell -NoProfile -File scripts\\build_receiver.ps1' and re-run with --exe PATH.",
+            exe=shown,
+        )
+    return _check_item(
+        "receiver_exe", "Receiver executable", "ok",
+        f"{RECEIVER_EXE} exists at {shown}.",
+        "No action needed.",
+        exe=shown,
+    )
+
+
+def _find_cargo(environ: Mapping[str, str]) -> Path | None:
+    found = shutil.which("cargo", path=environ.get("PATH"))
+    if found:
+        return Path(found)
+    exe_name = "cargo.exe" if _is_windows() else "cargo"
+    candidates: list[Path] = []
+    if environ.get("CARGO_HOME"):
+        candidates.append(Path(environ["CARGO_HOME"]) / "bin" / exe_name)
+    home = environ.get("USERPROFILE") or environ.get("HOME")
+    if home:
+        candidates.append(Path(home) / ".cargo" / "bin" / exe_name)
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def _find_rustup(cargo_path: Path, environ: Mapping[str, str]) -> Path | None:
+    sibling = cargo_path.parent / ("rustup.exe" if _is_windows() else "rustup")
+    try:
+        if sibling.is_file():
+            return sibling
+    except OSError:
+        pass
+    found = shutil.which("rustup", path=environ.get("PATH"))
+    return Path(found) if found else None
+
+
+def _check_rust_toolchain(environ: Mapping[str, str]) -> dict[str, Any]:
+    pinned = _pinned_rust_toolchain()
+    cargo = _find_cargo(environ)
+    if cargo is None:
+        return _check_item(
+            "rust_toolchain", "Rust toolchain", "problem",
+            f"No Rust toolchain (cargo) was found on PATH or in ~/.cargo/bin (needed to build {RECEIVER_EXE} when --exe is not given).",
+            f"Install Rust with rustup (https://rustup.rs) to build {RECEIVER_EXE}, or pass --exe PATH if you already built it.",
+            pinned_toolchain=pinned,
+        )
+    flags = CREATE_NO_WINDOW if _is_windows() else 0
+    rustup = _find_rustup(cargo, environ)
+    if rustup is not None:
+        try:
+            listed = subprocess.run(
+                [str(rustup), "toolchain", "list"],
+                capture_output=True, text=True, errors="replace",
+                timeout=CHECK_TIMEOUT_SECONDS, check=False, creationflags=flags,
+            )
+        except (OSError, subprocess.SubprocessError):
+            listed = None
+        if listed is not None and listed.returncode == 0:
+            pattern = re.compile(rf"^{re.escape(pinned)}(?:\s|-|$)")
+            installed = any(pattern.match(line.strip()) for line in (listed.stdout or "").splitlines())
+            if installed:
+                return _check_item(
+                    "rust_toolchain", "Rust toolchain", "ok",
+                    f"Rust toolchain is present (cargo found; pinned toolchain {pinned} is installed).",
+                    "Build dexdesk.exe with 'powershell -NoProfile -File scripts\\build_receiver.ps1'.",
+                    pinned_toolchain=pinned, pinned_installed=True,
+                )
+            return _check_item(
+                "rust_toolchain", "Rust toolchain", "problem",
+                f"cargo and rustup are installed, but the pinned Rust toolchain {pinned} is not installed yet.",
+                f"Run 'rustup toolchain install {pinned}' (or let 'powershell -NoProfile -File scripts\\build_receiver.ps1' install it on first build).",
+                pinned_toolchain=pinned, pinned_installed=False,
+            )
+    try:
+        probe = subprocess.run(
+            [str(cargo), "--version"],
+            capture_output=True, text=True, errors="replace",
+            timeout=CHECK_TIMEOUT_SECONDS, check=False, creationflags=flags,
+        )
+    except (OSError, subprocess.SubprocessError):
+        probe = None
+    if probe is not None and probe.returncode == 0:
+        match = _CARGO_VERSION.search(probe.stdout or "")
+        version = match.group(1) if match else None
+        if version == pinned:
+            return _check_item(
+                "rust_toolchain", "Rust toolchain", "ok",
+                f"Rust toolchain is present (cargo {version}).",
+                "Build dexdesk.exe with 'powershell -NoProfile -File scripts\\build_receiver.ps1'.",
+                pinned_toolchain=pinned, cargo_version=version,
+            )
+        return _check_item(
+            "rust_toolchain", "Rust toolchain", "unknown",
+            f"cargo{f' {version}' if version else ''} was found, but rustup could not confirm whether the pinned toolchain ({pinned}) is installed.",
+            f"Confirm Rust {pinned} is available (or install rustup), then run 'powershell -NoProfile -File scripts\\build_receiver.ps1'.",
+            pinned_toolchain=pinned, cargo_version=version,
+        )
+    return _check_item(
+        "rust_toolchain", "Rust toolchain", "unknown",
+        "cargo was found, but its version or installed toolchains could not be queried.",
+        "Run 'cargo --version' in a terminal to verify your Rust installation.",
+        pinned_toolchain=pinned,
+    )
+
+
+def receiver_check(exe: str | None = None, *, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """Read-only readiness check for building or running the native Windows receiver on this PC."""
+    env = os.environ if environ is None else environ
+    processes = receiver_processes() if _is_windows() else None
+    checks = [
+        _check_windows_version(),
+        _check_wireless_display(env),
+        _check_port(processes),
+        _check_running_receiver(processes),
+    ]
+    if exe is not None:
+        checks.append(_check_exe(exe, env))
+    else:
+        checks.append(_check_rust_toolchain(env))
+
+    problems = [item for item in checks if item["status"] == "problem"]
+    unknowns = [item for item in checks if item["status"] == "unknown"]
+    if problems:
+        overall = "problem"
+        summary = f"This PC is not ready yet: {len(problems)} problem(s)" + (f" and {len(unknowns)} unknown check(s)" if unknowns else "") + "."
+    elif unknowns:
+        overall = "unknown"
+        summary = f"No problems found, but {len(unknowns)} check(s) could not be confirmed automatically."
+    else:
+        overall = "ok"
+        summary = (f"This PC passed all {len(checks)} readiness checks for running {RECEIVER_EXE}."
+                   if exe is not None else
+                   f"This PC passed all {len(checks)} readiness checks for building and running {RECEIVER_EXE}.")
+
+    next_steps: list[dict[str, str]] = []
+    for item in [*problems, *unknowns]:
+        next_steps.append({"text": f"{item['label']}: {item['next_step']}", "effect": "manual"})
+    if overall == "ok":
+        if exe is not None:
+            next_steps.append({"text": "Start the receiver when you are ready (advertises this PC over Wi-Fi Direct):",
+                               "command": "adapt dex receiver-start --exe PATH_TO_DEXDESK_EXE --yes", "effect": "changes_host"})
+        else:
+            next_steps.append({"text": "Build dexdesk.exe locally from the source checkout:",
+                               "command": "powershell -NoProfile -File scripts\\build_receiver.ps1", "effect": "changes_host"})
+            next_steps.append({"text": "Then re-check with the built binary and start it:",
+                               "command": "adapt dex receiver-check --exe native\\windows-receiver\\target\\release\\dexdesk.exe", "effect": "read_only"})
+
+    shown_exe = _short_path(exe, env) if (exe is not None and exe and "\x00" not in exe and not any(unicodedata.category(c) == "Cc" for c in exe)) else None
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "checked",
+        "read_only": True,
+        "changes_performed": False,
+        "runs_nothing": True,
+        "overall": overall,
+        "ready": overall == "ok",
+        "summary": summary,
+        "exe": shown_exe,
+        "checks": checks,
+        "next_steps": next_steps,
+        "claim_boundary": CHECK_BOUNDARY,
+    }
+
+
+def render_check(report: dict[str, Any]) -> str:
+    badge = {"ok": "OK", "problem": "PROBLEM", "unknown": "UNKNOWN"}
+    heading = {"ok": "ready", "problem": "not ready", "unknown": "incomplete (manual check needed)"}.get(report["overall"], report["overall"])
+    lines = [HEADER, f"Readiness check: {heading}", report["summary"], "", "Checks:"]
+    for item in report["checks"]:
+        tag = f"[{badge.get(item['status'], item['status'].upper())}]".ljust(9)
+        lines.append(f"  {tag} {item['label']}: {item['summary']}")
+        if item["status"] != "ok":
+            lines.append(f"            Next: {item['next_step']}")
+    if report["overall"] == "ok" and report.get("next_steps"):
+        lines += ["", "Next steps:"] + _step_lines(report["next_steps"])
+    lines += ["", report["claim_boundary"]]
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -1056,13 +1597,15 @@ def report_failure_id(report: Mapping[str, Any]) -> str | None:
     return _recorded_failure_id(failure) if failure and failure.get("current") else None
 
 
-_RENDERERS = {"plan_only": render_plan, "started": render_start, "failed": render_start, "start_pending": render_start,
+_RENDERERS = {"plan_only": render_plan, "checked": render_check, "started": render_start, "failed": render_start, "start_pending": render_start,
               "stopped": render_stop, "nothing_running": render_stop, "stop_pending": render_stop}
 
 
 def exit_code(report: dict[str, Any]) -> int:
     """0 done or observed normally; 1 refused, failed or unreadable; 2 pending or needs attention."""
     outcome = report["status"]
+    if outcome == "checked":
+        return {"ok": 0, "problem": 1, "unknown": 2}.get(report.get("overall"), 2)
     if outcome in {"refused", "failed"}:
         return 1
     if outcome in {"start_pending", "stop_pending"}:
@@ -1095,8 +1638,14 @@ def _emit(report: dict[str, Any], json_output: bool) -> None:
 
 @dex_app.command("receiver-plan")
 def receiver_plan_command(json_output: bool = typer.Option(False, "--json")):
-    """Explain both PC receiver routes, including the experimental native one; runs nothing."""
+    """Explain both PC receiver routes, including the native one (beta); runs nothing."""
     _emit(receiver_plan(), json_output)
+
+
+@dex_app.command("receiver-check")
+def receiver_check_command(exe: str | None = typer.Option(None, "--exe"), json_output: bool = typer.Option(False, "--json")):
+    """Check whether this PC is ready to build or run dexdesk.exe; read-only, needs no phone or admin rights."""
+    _emit(receiver_check(exe=exe), json_output)
 
 
 @dex_app.command("receiver-status")

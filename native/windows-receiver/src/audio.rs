@@ -1,6 +1,6 @@
 //! Experimental Wi-Fi Display audio playback through WASAPI (shared mode).
 //!
-//! OFF by default and UNVERIFIED on hardware: enable it with the `audio`
+//! OFF by default: enable it with the `audio`
 //! setting or `ADAPT_DEX_AUDIO=1`. The demuxer (`transport_stream`) turns the
 //! phone's LPCM stream into `AudioFrame`s; this module plays them.
 //!
@@ -20,12 +20,12 @@
 //! The pure policy (queue, drift trimming, buffering and underrun decisions,
 //! sample writing) is separated from the COM calls and unit tested.
 
-use crate::transport_stream::{AudioFrame, TransportStream};
+use crate::transport_stream::{pts_delta, AudioFrame, TransportStream};
 use anyhow::{bail, Result};
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard,
     },
     thread,
@@ -36,16 +36,25 @@ use std::{
 pub const ENV_VAR: &str = "ADAPT_DEX_AUDIO";
 
 /// Queued audio above this is trimmed (oldest dropped) so delay cannot grow.
-const QUEUE_MAX_MS: u64 = 120;
+const QUEUE_MAX_MS: u64 = 200;
 /// A trim drops down to this much, so one glitch buys a long calm stretch.
-const QUEUE_TRIM_MS: u64 = 60;
+const QUEUE_TRIM_MS: u64 = 80;
 /// Audio the queue must hold before playback (re)starts.
-const PREFILL_MS: u64 = 40;
+/// Sized to absorb 33 ms video-aligned audio bursts plus Wi-Fi jitter.
+const PREFILL_MS: u64 = 80;
 /// Most audio kept inside the device buffer; the rest waits in the queue.
-const DEVICE_TARGET_MS: u64 = 60;
+const DEVICE_TARGET_MS: u64 = 80;
 /// Device buffer requested from WASAPI.
-const DEVICE_BUFFER_MS: i64 = 120;
-/// Render thread polling period.
+const DEVICE_BUFFER_MS: i64 = 200;
+/// Below this total buffered audio (device + queue) while actively receiving
+/// frames, gently interpolate one sample frame to absorb a slower source clock.
+const LOW_WATER_MS: u64 = 35;
+/// Minimum interval between drift-compensation insertions (~0.2% max stretch).
+const DRIFT_INSERT_COOLDOWN_MS: u64 = 10;
+/// PTS jump beyond this (in ms) relative to expected duration triggers a gap resync.
+const RESYNC_GAP_MS: i64 = 250;
+/// Render thread polling period (used while waiting for prefill or if event
+/// callbacks are unavailable).
 const TICK: Duration = Duration::from_millis(8);
 
 /// Resolves whether audio is on: a recognised environment value wins over the
@@ -99,6 +108,11 @@ pub enum Push {
 pub struct PcmQueue {
     format: Option<AudioFormat>,
     samples: VecDeque<i16>,
+    last_sample: Vec<i16>,
+    last_pts: Option<u64>,
+    last_frame_count: usize,
+    frames_since_insert: usize,
+    drift_inserted_frames: u64,
 }
 
 impl PcmQueue {
@@ -114,9 +128,38 @@ impl PcmQueue {
         }
     }
 
+    /// Number of single-frame interpolations inserted to compensate a slower source clock.
+    pub fn drift_inserted_frames(&self) -> u64 {
+        self.drift_inserted_frames
+    }
+
     /// Appends whole sample frames. Past `QUEUE_MAX_MS` the oldest audio is
     /// dropped down to `QUEUE_TRIM_MS` instead of letting the delay grow.
     pub fn push(&mut self, format: AudioFormat, samples: &[i16]) -> Push {
+        self.push_inner(format, samples, None, false, None)
+    }
+
+    /// Appends a demuxed `AudioFrame`, resyncing after stream discontinuities
+    /// or large 33-bit PTS jumps and applying gentle slow-clock drift
+    /// compensation when `device_padding` is provided (active playback).
+    pub fn push_frame(&mut self, frame: &AudioFrame, device_padding: Option<usize>) -> Push {
+        self.push_inner(
+            AudioFormat::of(frame),
+            &frame.samples,
+            frame.pts,
+            frame.discontinuity,
+            device_padding,
+        )
+    }
+
+    fn push_inner(
+        &mut self,
+        format: AudioFormat,
+        samples: &[i16],
+        pts: Option<u64>,
+        discontinuity: bool,
+        device_padding: Option<usize>,
+    ) -> Push {
         if format.channels == 0 || format.sample_rate == 0 {
             return Push::Rejected;
         }
@@ -126,13 +169,71 @@ impl PcmQueue {
         }
         let channels = usize::from(format.channels);
         let whole = samples.len() - samples.len() % channels;
+        let incoming_frames = whole / channels;
+        let mut dropped_frames = 0usize;
+
+        // Detect a stream gap via explicit discontinuity or a large 33-bit PTS jump.
+        let pts_gap = match (pts, self.last_pts) {
+            (Some(curr), Some(prev)) => {
+                let actual_ms = pts_delta(curr, prev) / 90;
+                let expected_ms = (self.last_frame_count as i64 * 1000) / i64::from(format.sample_rate);
+                (actual_ms - expected_ms).abs() >= RESYNC_GAP_MS
+            }
+            _ => false,
+        };
+        let resync = discontinuity || pts_gap;
+        if resync {
+            // Trim stale pre-gap audio so delay does not accumulate across gaps.
+            let keep = ms_to_frames(format.sample_rate, PREFILL_MS / 2);
+            if self.frames() > keep {
+                let excess = self.frames() - keep;
+                self.samples.drain(..excess * channels);
+                dropped_frames += excess;
+            }
+            self.last_sample.clear();
+            self.frames_since_insert = 0;
+        }
+
+        // Gentle slow-clock drift compensation: when playback is active and
+        // total buffered audio dips below LOW_WATER_MS while frames are still
+        // arriving steadily, insert one linearly interpolated sample frame.
+        if !resync && incoming_frames > 0 {
+            if let Some(padding) = device_padding {
+                let total_buffered = padding.saturating_add(self.frames());
+                let low_water = ms_to_frames(format.sample_rate, LOW_WATER_MS);
+                let cooldown = ms_to_frames(format.sample_rate, DRIFT_INSERT_COOLDOWN_MS).max(1);
+                if total_buffered < low_water
+                    && self.frames_since_insert >= cooldown
+                    && self.last_sample.len() == channels
+                {
+                    for ch in 0..channels {
+                        let mid = (i32::from(self.last_sample[ch]) + i32::from(samples[ch])) / 2;
+                        self.samples.push_back(mid as i16);
+                    }
+                    self.frames_since_insert = 0;
+                    self.drift_inserted_frames = self.drift_inserted_frames.saturating_add(1);
+                }
+            }
+        }
+
         self.samples.extend(&samples[..whole]);
+        if incoming_frames > 0 {
+            self.frames_since_insert = self.frames_since_insert.saturating_add(incoming_frames);
+            self.last_sample.clear();
+            self.last_sample
+                .extend_from_slice(&samples[whole - channels..whole]);
+        }
+        if pts.is_some() {
+            self.last_pts = pts;
+            self.last_frame_count = incoming_frames;
+        }
+
         let max = ms_to_frames(format.sample_rate, QUEUE_MAX_MS).max(1);
-        let mut dropped_frames = 0;
         if self.frames() > max {
             let keep = ms_to_frames(format.sample_rate, QUEUE_TRIM_MS).min(max);
-            dropped_frames = self.frames() - keep;
-            self.samples.drain(..dropped_frames * channels);
+            let excess = self.frames() - keep;
+            dropped_frames += excess;
+            self.samples.drain(..excess * channels);
         }
         Push::Accepted { dropped_frames }
     }
@@ -222,12 +323,17 @@ pub fn write_pcm16_le(destination: &mut [u8], samples: &[i16]) -> usize {
 
 /// Where audio messages go (the receiver passes `AppState::log`).
 pub type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
+/// Optional callback invoked with audio quality counter updates.
+pub type CountFn = Arc<dyn Fn(u64) + Send + Sync>;
 
 struct Shared {
     queue: Mutex<PcmQueue>,
     stop: AtomicBool,
     failed: AtomicBool,
+    playing: AtomicBool,
+    device_padding: AtomicUsize,
     log: LogFn,
+    on_underrun: Option<CountFn>,
 }
 
 impl Shared {
@@ -251,17 +357,29 @@ pub struct AudioSink {
     announced_streams: String,
     dropped: u64,
     drop_events: u64,
+    on_trim: Option<CountFn>,
 }
 
 impl AudioSink {
     /// Starts the render thread. The audio device is opened later, on that
     /// thread, once audio actually arrives.
     pub fn start(log: LogFn) -> Result<Self> {
+        Self::start_with_hooks(log, None, None)
+    }
+
+    pub fn start_with_hooks(
+        log: LogFn,
+        on_underrun: Option<CountFn>,
+        on_trim: Option<CountFn>,
+    ) -> Result<Self> {
         let shared = Arc::new(Shared {
             queue: Mutex::new(PcmQueue::default()),
             stop: AtomicBool::new(false),
             failed: AtomicBool::new(false),
+            playing: AtomicBool::new(false),
+            device_padding: AtomicUsize::new(0),
             log,
+            on_underrun,
         });
         let worker_shared = shared.clone();
         let worker = thread::Builder::new()
@@ -273,6 +391,7 @@ impl AudioSink {
             announced_streams: String::new(),
             dropped: 0,
             drop_events: 0,
+            on_trim,
         })
     }
 
@@ -292,12 +411,21 @@ impl AudioSink {
             (self.shared.log)(&format!("Audio: transport stream carries {streams}"));
             self.announced_streams = streams;
         }
+        let device_padding = self
+            .shared
+            .playing
+            .load(Ordering::Acquire)
+            .then(|| self.shared.device_padding.load(Ordering::Acquire));
+        let mut queue = self.shared.queue();
         for frame in &frames {
-            let outcome = self.shared.queue().push(AudioFormat::of(frame), &frame.samples);
+            let outcome = queue.push_frame(frame, device_padding);
             match outcome {
                 Push::Accepted { dropped_frames } if dropped_frames > 0 => {
                     self.dropped += dropped_frames as u64;
                     self.drop_events += 1;
+                    if let Some(on_trim) = &self.on_trim {
+                        on_trim(dropped_frames as u64);
+                    }
                     if should_log(self.drop_events) {
                         (self.shared.log)(&format!(
                             "Audio: trimmed {dropped_frames} sample frames to hold delay down ({} dropped so far)",
@@ -307,6 +435,7 @@ impl AudioSink {
                 }
                 Push::Accepted { .. } | Push::Rejected => {}
                 Push::FormatChanged => {
+                    drop(queue);
                     self.shared.fail("Audio disabled: the phone changed the audio format mid-session");
                     demux.set_audio_enabled(false);
                     return;
@@ -346,10 +475,26 @@ pub fn for_session(
         return None;
     }
     let log_state = state.clone();
-    match AudioSink::start(Arc::new(move |message: &str| log_state.log(message))) {
+    let underrun_state = state.clone();
+    let trim_state = state.clone();
+    match AudioSink::start_with_hooks(
+        Arc::new(move |message: &str| log_state.log(message)),
+        Some(Arc::new(move |total: u64| {
+            underrun_state
+                .quality
+                .audio_underruns
+                .store(total, Ordering::Release);
+        })),
+        Some(Arc::new(move |trimmed: u64| {
+            trim_state
+                .quality
+                .audio_trimmed_frames
+                .fetch_add(trimmed, Ordering::AcqRel);
+        })),
+    ) {
         Ok(sink) => {
             demux.set_audio_enabled(true);
-            state.log("Audio playback is on (experimental, unverified on hardware)");
+            state.log("Audio playback is on (experimental)");
             Some(sink)
         }
         Err(error) => {
@@ -380,28 +525,54 @@ fn render_loop(shared: &Shared, format: AudioFormat, output: &device::Output) ->
     let capacity = output.capacity() as usize;
     let mut planner = RenderPlanner::new(format.sample_rate);
     let mut logged_underruns = 0;
-    output.start()?;
+    let mut started = false;
     (shared.log)(&format!(
-        "Audio output open: {} Hz, {} ch, 16-bit, device buffer {capacity} frames",
-        format.sample_rate, format.channels
+        "Audio output open: {} Hz, {} ch, 16-bit, device buffer {capacity} frames ({})",
+        format.sample_rate,
+        format.channels,
+        if output.event_driven() { "event-driven" } else { "polling" }
     ));
     while !shared.stop.load(Ordering::Acquire) && !shared.failed.load(Ordering::Acquire) {
         let padding = output.padding()? as usize;
-        let queued = shared.queue().frames();
-        let count = planner.plan(queued, padding, capacity);
-        if count > 0 {
-            let samples = shared.queue().take(count);
+        shared.device_padding.store(padding, Ordering::Release);
+        let samples = {
+            let mut queue = shared.queue();
+            let count = planner.plan(queue.frames(), padding, capacity);
+            if count > 0 {
+                Some(queue.take(count))
+            } else {
+                None
+            }
+        };
+        shared
+            .playing
+            .store(planner.state() == RenderState::Playing, Ordering::Release);
+        if let Some(samples) = samples {
             output.write(&samples)?;
+            if !started {
+                output.start()?;
+                started = true;
+            }
         }
         if planner.underruns() != logged_underruns {
             logged_underruns = planner.underruns();
+            if let Some(on_underrun) = &shared.on_underrun {
+                on_underrun(logged_underruns);
+            }
             if should_log(logged_underruns) {
                 (shared.log)(&format!("Audio: underrun #{logged_underruns}; rebuffering"));
             }
         }
-        thread::sleep(TICK);
+        if started {
+            output.wait(TICK);
+        } else {
+            thread::sleep(TICK);
+        }
     }
-    output.stop();
+    shared.playing.store(false, Ordering::Release);
+    if started {
+        output.stop();
+    }
     Ok(())
 }
 
@@ -410,12 +581,19 @@ mod device {
     use super::*;
     use anyhow::Context;
     use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE},
         Media::Audio::{
             eConsole, eRender, IAudioClient, IAudioRenderClient, IMMDeviceEnumerator,
             MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX, WAVE_FORMAT_PCM,
+            AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            WAVEFORMATEX, WAVE_FORMAT_PCM,
         },
-        System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
+        System::{
+            Com::{
+                CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+            },
+            Threading::{CreateEventW, WaitForSingleObject},
+        },
     };
 
     /// An open shared-mode render stream on the default output device.
@@ -424,6 +602,17 @@ mod device {
         render: IAudioRenderClient,
         capacity: u32,
         channels: usize,
+        event: Option<HANDLE>,
+    }
+
+    impl Drop for Output {
+        fn drop(&mut self) {
+            if let Some(event) = self.event.take() {
+                unsafe {
+                    let _ = CloseHandle(event);
+                }
+            }
+        }
     }
 
     /// Opens the default device, runs `render_loop`, then releases everything
@@ -458,9 +647,6 @@ mod device {
                 let device = enumerator
                     .GetDefaultAudioEndpoint(eRender, eConsole)
                     .context("there is no default audio output device")?;
-                let client: IAudioClient = device
-                    .Activate(CLSCTX_ALL, None)
-                    .context("could not open the audio output device")?;
                 let block = format.channels * 2;
                 let wave = WAVEFORMATEX {
                     wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -471,16 +657,30 @@ mod device {
                     wBitsPerSample: 16,
                     cbSize: 0,
                 };
-                client
-                    .Initialize(
-                        AUDCLNT_SHAREMODE_SHARED,
-                        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                        DEVICE_BUFFER_MS * 10_000,
-                        0,
-                        &wave,
-                        None,
-                    )
-                    .context("the audio device refused the stream format")?;
+                let base_flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+                // Prefer event-driven shared mode so WASAPI wakes us on the
+                // exact audio engine cadence (~10 ms) rather than the 15.6 ms
+                // default Windows sleep timer; fall back to polling if refused.
+                let (client, event) = match Self::init_event_driven(&device, &wave, base_flags) {
+                    Ok(pair) => pair,
+                    Err(_) => {
+                        let client: IAudioClient = device
+                            .Activate(CLSCTX_ALL, None)
+                            .context("could not open the audio output device")?;
+                        client
+                            .Initialize(
+                                AUDCLNT_SHAREMODE_SHARED,
+                                base_flags,
+                                DEVICE_BUFFER_MS * 10_000,
+                                0,
+                                &wave,
+                                None,
+                            )
+                            .context("the audio device refused the stream format")?;
+                        (client, None)
+                    }
+                };
                 let capacity = client.GetBufferSize().context("no audio buffer size")?;
                 let render: IAudioRenderClient = client
                     .GetService()
@@ -490,12 +690,51 @@ mod device {
                     render,
                     capacity,
                     channels: usize::from(format.channels),
+                    event,
                 })
             }
         }
 
+        unsafe fn init_event_driven(
+            device: &windows::Win32::Media::Audio::IMMDevice,
+            wave: &WAVEFORMATEX,
+            base_flags: u32,
+        ) -> Result<(IAudioClient, Option<HANDLE>)> {
+            let client: IAudioClient = device
+                .Activate(CLSCTX_ALL, None)
+                .context("could not open the audio output device")?;
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                base_flags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                DEVICE_BUFFER_MS * 10_000,
+                0,
+                wave,
+                None,
+            )?;
+            let event = CreateEventW(None, false, false, None)?;
+            if let Err(error) = client.SetEventHandle(event) {
+                let _ = CloseHandle(event);
+                return Err(error.into());
+            }
+            Ok((client, Some(event)))
+        }
+
         pub fn capacity(&self) -> u32 {
             self.capacity
+        }
+
+        pub fn event_driven(&self) -> bool {
+            self.event.is_some()
+        }
+
+        pub fn wait(&self, fallback: Duration) {
+            if let Some(event) = self.event {
+                unsafe {
+                    let _ = WaitForSingleObject(event, 20);
+                }
+            } else {
+                thread::sleep(fallback);
+            }
         }
 
         pub fn start(&self) -> Result<()> {
@@ -549,6 +788,12 @@ mod device {
     impl Output {
         pub fn capacity(&self) -> u32 {
             0
+        }
+        pub fn event_driven(&self) -> bool {
+            false
+        }
+        pub fn wait(&self, fallback: Duration) {
+            thread::sleep(fallback);
         }
         pub fn start(&self) -> Result<()> {
             Ok(())
@@ -735,14 +980,123 @@ mod tests {
             queue: Mutex::new(PcmQueue::default()),
             stop: AtomicBool::new(false),
             failed: AtomicBool::new(false),
+            playing: AtomicBool::new(false),
+            device_padding: AtomicUsize::new(0),
             log: Arc::new(move |_: &str| {
                 counter.fetch_add(1, Ordering::SeqCst);
             }),
+            on_underrun: None,
         };
         shared.fail("first");
         shared.fail("second");
         assert!(shared.failed.load(Ordering::SeqCst));
         assert_eq!(lines.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn slower_source_clock_completes_ten_minutes_without_underruns() {
+        // A phone audio clock 0.05% slower than the PC's (500 ppm, ~5x worse
+        // than typical crystal tolerance) would drain a fixed 40 ms buffer in
+        // 80 seconds; gentle single-frame interpolation keeps it steady.
+        let mut queue = PcmQueue::default();
+        let mut planner = RenderPlanner::new(48_000);
+        let capacity = ms_to_frames(48_000, DEVICE_BUFFER_MS as u64);
+        let mut device = 0usize;
+        let mut owed = 0.0f64;
+        let mut pts = 0u64;
+        for _ in 0..60_000 {
+            owed += 480.0 * 0.9995;
+            let arriving = owed as usize;
+            owed -= arriving as f64;
+            let frame = AudioFrame {
+                samples: ramp(arriving),
+                sample_rate: 48_000,
+                channels: 2,
+                pts: Some(pts),
+                discontinuity: false,
+            };
+            pts = (pts + (arriving as u64 * 90) / 48) & (crate::transport_stream::PTS_MODULUS - 1);
+            let pad = (planner.state() == RenderState::Playing).then_some(device);
+            queue.push_frame(&frame, pad);
+            let write = planner.plan(queue.frames(), device, capacity);
+            device += queue.take(write).len() / 2;
+            if planner.state() == RenderState::Playing {
+                device = device.saturating_sub(480);
+            }
+        }
+        assert_eq!(planner.underruns(), 0, "slow-clock drift must not underrun");
+        assert!(queue.drift_inserted_frames() > 0);
+    }
+
+    #[test]
+    fn audio_resyncs_after_discontinuity_or_pts_gap_and_survives_33_bit_wrap() {
+        let mut queue = PcmQueue::default();
+        let near_wrap = crate::transport_stream::PTS_MODULUS - 900; // 10 ms before wrap
+        let frame1 = AudioFrame {
+            samples: ramp(ms_to_frames(48_000, 120)),
+            sample_rate: 48_000,
+            channels: 2,
+            pts: Some(near_wrap),
+            discontinuity: false,
+        };
+        assert_eq!(queue.push_frame(&frame1, None), Push::Accepted { dropped_frames: 0 });
+        // Normal 120 ms advance wraps across 2^33 cleanly without trimming.
+        let wrapped_pts = (near_wrap + 120 * 90) & (crate::transport_stream::PTS_MODULUS - 1);
+        let frame2 = AudioFrame {
+            samples: ramp(ms_to_frames(48_000, 10)),
+            sample_rate: 48_000,
+            channels: 2,
+            pts: Some(wrapped_pts),
+            discontinuity: false,
+        };
+        assert_eq!(queue.push_frame(&frame2, None), Push::Accepted { dropped_frames: 0 });
+        // A real 1-second PTS gap trims stale queued audio down to PREFILL_MS / 2.
+        let jumped_pts = (wrapped_pts + 1000 * 90) & (crate::transport_stream::PTS_MODULUS - 1);
+        let frame3 = AudioFrame {
+            samples: ramp(ms_to_frames(48_000, 10)),
+            sample_rate: 48_000,
+            channels: 2,
+            pts: Some(jumped_pts),
+            discontinuity: false,
+        };
+        let Push::Accepted { dropped_frames } = queue.push_frame(&frame3, None) else {
+            panic!("expected accepted");
+        };
+        assert!(dropped_frames > 0, "stale audio before a long gap must be trimmed");
+        assert_eq!(queue.frames(), ms_to_frames(48_000, PREFILL_MS / 2 + 10));
+    }
+
+    #[test]
+    fn hostile_and_empty_audio_frames_never_panic_or_insert_samples() {
+        let mut queue = PcmQueue::default();
+        let empty = AudioFrame {
+            samples: Vec::new(),
+            sample_rate: 48_000,
+            channels: 2,
+            pts: Some(0),
+            discontinuity: true,
+        };
+        assert_eq!(queue.push_frame(&empty, Some(0)), Push::Accepted { dropped_frames: 0 });
+        assert_eq!(queue.frames(), 0);
+        assert_eq!(queue.drift_inserted_frames(), 0);
+        let odd = AudioFrame {
+            samples: vec![123],
+            sample_rate: 48_000,
+            channels: 2,
+            pts: Some(900),
+            discontinuity: false,
+        };
+        assert_eq!(queue.push_frame(&odd, Some(0)), Push::Accepted { dropped_frames: 0 });
+        assert_eq!(queue.frames(), 0);
+        assert_eq!(queue.drift_inserted_frames(), 0);
+        let bad = AudioFrame {
+            samples: vec![1, 2],
+            sample_rate: 0,
+            channels: 0,
+            pts: None,
+            discontinuity: false,
+        };
+        assert_eq!(queue.push_frame(&bad, Some(0)), Push::Rejected);
     }
 
     #[test]

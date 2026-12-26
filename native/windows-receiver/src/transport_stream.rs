@@ -102,7 +102,8 @@ impl TransportStream {
                 let broken = self.continuity.is_some_and(|last| cc != ((last + 1) & 15));
                 self.continuity = Some(cc);
                 if broken {
-                    self.discard();
+                    // A video-only continuity error must not abandon an intact audio PES.
+                    self.discard_video();
                 }
                 if start {
                     if self.assembling {
@@ -149,11 +150,15 @@ impl TransportStream {
     }
 
     pub fn discard(&mut self) {
+        self.discard_video();
+        self.audio.lose_data();
+    }
+
+    fn discard_video(&mut self) {
         self.pes.clear();
         self.expected_size = None;
         self.assembling = false;
         self.discontinuity = true;
-        self.audio.lose_data();
     }
 
     /// Turns audio reassembly on or off. Off (the default) ignores audio PIDs.
@@ -204,7 +209,7 @@ impl TransportStream {
                 if self.video_pid.is_some() {
                     // The pictures moved to another PID: nothing assembled or
                     // counted on the old PID may leak into the new one.
-                    self.discard();
+                    self.discard_video();
                     self.continuity = None;
                 }
                 self.video_pid = Some(video);
@@ -248,6 +253,32 @@ impl TransportStream {
             discontinuity: discontinuity || pending_discontinuity,
         }))
     }
+}
+
+/// Returns true when an Annex B H.264 byte stream contains an IDR slice NAL
+/// unit (`nal_unit_type == 5`). Strictly bounds-checked and allocation-free.
+pub fn contains_idr(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == 0 && bytes[i + 1] == 0 {
+            let nal_offset = if bytes[i + 2] == 1 {
+                Some(i + 3)
+            } else if bytes[i + 2] == 0 && i + 4 < bytes.len() && bytes[i + 3] == 1 {
+                Some(i + 4)
+            } else {
+                None
+            };
+            if let Some(pos) = nal_offset {
+                if pos < bytes.len() && (bytes[pos] & 0x1f) == 5 {
+                    return true;
+                }
+                i = pos;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 fn section(payload: &[u8]) -> Option<&[u8]> {
@@ -1151,5 +1182,37 @@ mod tests {
         }
         let _ = ts.flush();
         let _ = ts.take_audio();
+    }
+
+    #[test]
+    fn video_continuity_error_does_not_abandon_intact_audio_pes() {
+        let mut ts = tuned(&BOTH);
+        let audio_pkts = ts_packets(AUDIO, 0, &lpcm_pes(Some(1000), 2, 42));
+        assert!(audio_pkts.len() >= 3);
+        // Start assembling an audio PES.
+        ts.push(&audio_pkts[0]).unwrap();
+        // Inject a video continuity error between audio packets.
+        ts.push(&packet(VIDEO, true, 0, &VIDEO_PES)).unwrap();
+        ts.push(&packet(VIDEO, true, 5, &VIDEO_PES)).unwrap();
+        // Finish the intact audio PES.
+        for p in &audio_pkts[1..] {
+            ts.push(p).unwrap();
+        }
+        let audio = ts.take_audio();
+        assert_eq!(audio.len(), 1, "intact audio PES must survive a video-only CC gap");
+        assert!(!audio[0].discontinuity);
+        assert_eq!(audio[0].samples, samples(42, 320));
+    }
+
+    #[test]
+    fn contains_idr_detects_three_and_four_byte_start_codes_without_panicking() {
+        assert!(!contains_idr(&[]));
+        assert!(!contains_idr(&[0, 0, 1]));
+        assert!(!contains_idr(&[0, 0, 0, 1]));
+        assert!(!contains_idr(&[0, 0, 0, 1, 0x41, 0x9a])); // non-IDR slice (type 1)
+        assert!(!contains_idr(&[0, 0, 1, 0x67, 0x42, 0x00, 0, 0, 1, 0x68, 0xce])); // SPS + PPS only
+        assert!(contains_idr(&[0, 0, 1, 0x65, 0x88])); // 3-byte start code + IDR (type 5)
+        assert!(contains_idr(&[0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x25, 0x88]));
+        assert!(contains_idr(&[0, 0, 0, 0, 1, 0x65])); // leading zero before 4-byte start code
     }
 }

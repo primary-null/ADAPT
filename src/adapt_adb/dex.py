@@ -596,7 +596,7 @@ def parse_logical_displays(text: str) -> dict[str, Any]:
     return {"status": "observed", "items": items, "reason": None}
 
 
-def _display_flag_evidence(displays: dict[str, Any]) -> dict[str, Any]:
+def evaluate_display_flag_evidence(displays: dict[str, Any]) -> dict[str, Any]:
     """Judge DeX from logical-display flags; call only when ``desktopmode`` is absent.
 
     Evidence rule (see ``RECOGNIZED_SHAPE_DISPLAY_FLAGS`` for what was observed):
@@ -712,6 +712,64 @@ def _display_flag_evidence(displays: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_display_flag_evidence = evaluate_display_flag_evidence
+
+
+def build_display_flag_evidence_block(flag_evidence: dict[str, Any]) -> dict[str, Any]:
+    """Build the shared ``display_flag_evidence`` metadata block for reports."""
+    return {
+        "source": EVIDENCE_SOURCE_DISPLAY_FLAGS,
+        "desktopmode_service": "absent",
+        "flags_read_from": "dumpsys display (Logical Displays section)",
+        "outcome": flag_evidence["outcome"],
+        "flagged_displays": flag_evidence["flagged_displays"],
+        "observed_on": DISPLAY_FLAGS_OBSERVED_ON,
+        "not_observed": list(DISPLAY_FLAGS_NOT_OBSERVED),
+    }
+
+
+def probe_display_flag_fallback(
+    adb_path: Path,
+    serial: str,
+    *,
+    runner: ProcessRunner | None = None,
+) -> dict[str, Any]:
+    """Check whether ``desktopmode`` is absent and evaluate ``dumpsys display`` flags.
+
+    Shared by ``dex pc-probe`` and ``dex pc-attach`` so the service-absent gate
+    and display-flag rules exist in one place alongside ``dex inspect``.
+    """
+    run = runner or _run_process
+    desktop_probe = _probe_adb(adb_path, serial, ["shell", "dumpsys", "desktopmode"], runner=run)
+    if not (desktop_probe.status == "unknown_service" and desktop_probe.bare_not_found):
+        return {
+            "desktopmode_absent": False,
+            "desktop_probe_status": desktop_probe.status,
+            "desktop_probe_reason": desktop_probe.reason,
+            "displays": None,
+            "flag_evidence": None,
+            "display_flag_evidence": None,
+        }
+    display_probe = _probe_adb(adb_path, serial, ["shell", "dumpsys", "display"], runner=run)
+    if display_probe.status == "observed":
+        displays = parse_logical_displays(display_probe.stdout)
+    else:
+        displays = {
+            "status": "unknown",
+            "items": [],
+            "reason": display_probe.reason or "display service could not be inspected",
+        }
+    flag_evidence = evaluate_display_flag_evidence(displays)
+    return {
+        "desktopmode_absent": True,
+        "desktop_probe_status": desktop_probe.status,
+        "desktop_probe_reason": desktop_probe.reason,
+        "displays": displays,
+        "flag_evidence": flag_evidence,
+        "display_flag_evidence": build_display_flag_evidence_block(flag_evidence),
+    }
+
+
 def _platform_status(sdk_text: str | None) -> tuple[int | None, str]:
     if sdk_text is None or not re.fullmatch(r"[0-9]{1,3}", sdk_text.strip()):
         return None, "unknown"
@@ -802,7 +860,7 @@ def inspect_device(
     # reaches it, so the service-based results above are final.
     flag_evidence: dict[str, Any] | None = None
     if desktop_probe.status == "unknown_service" and desktop_probe.bare_not_found and is_samsung:
-        flag_evidence = _display_flag_evidence(displays)
+        flag_evidence = evaluate_display_flag_evidence(displays)
         if flag_evidence["outcome"] == "matched":
             desktop = {
                 **desktop,
@@ -819,15 +877,7 @@ def inspect_device(
             }
         else:
             desktop = {**desktop, "issues": [*desktop["issues"], *flag_evidence["issues"]]}
-        desktop["display_flag_evidence"] = {
-            "source": EVIDENCE_SOURCE_DISPLAY_FLAGS,
-            "desktopmode_service": "absent",
-            "flags_read_from": "dumpsys display (Logical Displays section)",
-            "outcome": flag_evidence["outcome"],
-            "flagged_displays": flag_evidence["flagged_displays"],
-            "observed_on": DISPLAY_FLAGS_OBSERVED_ON,
-            "not_observed": list(DISPLAY_FLAGS_NOT_OBSERVED),
-        }
+        desktop["display_flag_evidence"] = build_display_flag_evidence_block(flag_evidence)
 
     classification = desktop["classification"]
     confirmed_display_id: int | None = None
@@ -1145,6 +1195,28 @@ def mirror_dual(
         )
     version = _check_scrcpy_version(scrcpy, run)
 
+    # Re-check the chosen display right before launching scrcpy: display IDs
+    # change across connections and a session can end during scrcpy checks.
+    recheck = inspect_device(
+        serial, adb_path=adb_path, runner=run, preflight=preflight
+    )
+    plan = _build_plan(
+        recheck,
+        dex_display,
+        scrcpy_executable=str(scrcpy),
+        view_only=view_only,
+    )
+    if recheck["workflow"]["status"] != "eligible":
+        raise DexError(
+            "unverified_platform",
+            f"Launch requires reported API {MIN_WORKFLOW_API}-{MAX_RESEARCHED_API}. Inspection and planning remain available.",
+        )
+    if not plan["runtime_dex_confirmed"]:
+        raise DexError(
+            "dex_unconfirmed",
+            "Active Samsung DeX is no longer positively confirmed on the selected display right before launch; run inspect and plan-dual-mirror.",
+        )
+
     env = dict(os.environ)
     env["ADB"] = str(adb)
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -1319,12 +1391,15 @@ __all__ = [
     "DexError",
     "MAX_RESEARCHED_API",
     "MIN_WORKFLOW_API",
+    "build_display_flag_evidence_block",
     "dex_app",
+    "evaluate_display_flag_evidence",
     "inspect_device",
     "list_displays",
     "mirror_dual",
     "parse_desktop_mode",
     "parse_logical_displays",
     "plan_dual_mirror",
+    "probe_display_flag_fallback",
     "resolve_scrcpy",
 ]

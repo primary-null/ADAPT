@@ -23,7 +23,23 @@ import typer
 
 from adapt_adb import dev_options
 from adapt_adb import dex_receiver as _dex_receiver  # noqa: F401  (registers the receiver-* commands on dex_app)
-from adapt_adb.dex import MAX_RESEARCHED_API, MIN_WORKFLOW_API, dex_app, resolve_scrcpy, _check_scrcpy_version, _run_process, _stop_owned_process
+from adapt_adb.dex import (
+    CLASSIFICATION_DISPLAY_FLAGS,
+    DISPLAY_FLAGS_NOT_OBSERVED,
+    DISPLAY_FLAGS_OBSERVED_ON,
+    EVIDENCE_SOURCE_DISPLAY_FLAGS,
+    MAX_RESEARCHED_API,
+    MIN_WORKFLOW_API,
+    RECOGNIZED_SHAPE_DISPLAY_FLAGS,
+    DexError,
+    dex_app,
+    evaluate_display_flag_evidence,
+    probe_display_flag_fallback,
+    resolve_scrcpy,
+    _check_scrcpy_version,
+    _run_process,
+    _stop_owned_process,
+)
 from adapt_adb.device_state import validate_target
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import (FailureContext, attach_failure, current_command, emit_failure, emit_pointer,
@@ -237,9 +253,106 @@ def receiver_plan() -> dict[str, Any]:
             "settings_uri": "ms-settings:project", "changes_performed": False,
             "steps": ["Install Microsoft's Wireless Display optional feature on the PC", "Open its receiver window and configure projection using Windows", "On the phone, select this PC in Samsung DeX's wireless receiver picker", "Run pc-probe to inspect actual Samsung mode and logical IDs", "Use pc-attach with the observed sole external display ID for a controllable scrcpy window"],
             "source": "https://support.microsoft.com/en-us/windows/hardware/display-graphics/screen-mirroring-and-projecting-to-your-pc-or-wireless-display",
-            "alternative_route": {"id": "native_receiver", "maturity": "experimental source that you build yourself", "plan_command": "adapt dex receiver-plan",
+            "alternative_route": {"id": "native_receiver", "maturity": "beta source that you build yourself", "plan_command": "adapt dex receiver-plan",
                                   "summary": "ADAPT's own Windows receiver (native/windows-receiver) is a second route. It is not in the Python wheel; read its plan, security posture and commands with receiver-plan."},
             "note": "A supported receiver alternative when vendor shell activation is denied. This plan installs or starts nothing; actual device/driver pairing and desktop operation still need validation."}
+
+
+def _display_flag_probe(adb: Path, serial: str) -> dict[str, Any]:
+    try:
+        return probe_display_flag_fallback(adb, serial, runner=_run_process)
+    except DexError as exc:
+        raise tagged(PcSessionError(str(exc)), failure_classify(exc, area="dex")) from exc
+
+
+def _display_flag_refusal_message(fallback: dict[str, Any]) -> str:
+    flag_evidence = fallback["flag_evidence"]
+    outcome = flag_evidence["outcome"]
+    displays = fallback["displays"] or {}
+    issue = (flag_evidence.get("issues") or [flag_evidence.get("reason", "display flags did not match")])[0]
+    if outcome == "no_flagged_display":
+        seen_ids = ", ".join(str(item["id"]) for item in displays.get("items", [])) or "none"
+        return (
+            "The desktopmode service is absent on this firmware and no logical display carries "
+            f"FLAG_WIRELESS_DEX_DISPLAY or FLAG_EXTERNAL_DEX_HOSTING (observed logical display IDs: {seen_ids}), "
+            "so DeX state is unknown (this does not show that DeX is off; a generic external or virtual "
+            "display does not count as DeX). Next: start Wireless DeX from the phone to a PC receiver, "
+            "check 'adapt dex inspect -s SERIAL', then run pc-probe again."
+        )
+    if outcome == "multiple_flagged_displays":
+        return (
+            f"The desktopmode service is absent on this firmware and display flags are ambiguous: {issue} "
+            "Next: disconnect extra wireless DeX sessions so only one flagged DeX display is active, "
+            "inspect with 'adapt dex list-displays -s SERIAL', then run pc-probe again."
+        )
+    if outcome == "primary_display_flagged":
+        return (
+            f"The desktopmode service is absent on this firmware and display flags are contradictory: {issue} "
+            "Next: start Wireless DeX on an external PC receiver rather than the built-in screen, "
+            "inspect with 'adapt dex inspect -s SERIAL', then run pc-probe again."
+        )
+    if outcome == "wireless_flag_without_hosting":
+        return (
+            f"The desktopmode service is absent on this firmware and display flags do not confirm a DeX desktop: {issue} "
+            "Next: check 'adapt dex inspect -s SERIAL' and 'adapt dex list-displays -s SERIAL' to inspect the "
+            "active display flags before retrying pc-probe."
+        )
+    if outcome == "other_hosting_display":
+        return (
+            f"The desktopmode service is absent on this firmware and display flags are ambiguous: {issue} "
+            "Next: disconnect extra external DeX displays so only one display hosts DeX, "
+            "inspect with 'adapt dex list-displays -s SERIAL', then run pc-probe again."
+        )
+    if outcome == "external_hosting_only":
+        return (
+            f"The desktopmode service is absent on this firmware and display flags do not confirm wireless DeX: {issue} "
+            "Next: inspect with 'adapt dex inspect -s SERIAL' and 'adapt dex list-displays -s SERIAL'; "
+            "wired DeX display flags have not been observed on this firmware, so pc-probe will not assume this display is attachable."
+        )
+    reason = displays.get("reason") or "display service could not be inspected"
+    return (
+        f"The desktopmode service is absent on this firmware and 'dumpsys display' could not be read ({reason}), "
+        "so DeX state is unknown (this does not show that DeX is off). "
+        "Next: check the device connection with 'adapt devices' and 'adapt dex inspect -s SERIAL', then run pc-probe again."
+    )
+
+
+def _build_display_flag_probe_report(
+    serial: str, api: int, identity_binding: str, fallback: dict[str, Any]
+) -> dict[str, Any]:
+    flag_evidence = fallback["flag_evidence"]
+    if flag_evidence["outcome"] != "matched":
+        raise tagged(PcSessionError(_display_flag_refusal_message(fallback)), "dexpc.helper_state_unrecognized")
+    display_id = flag_evidence["display_id"]
+    observations = {
+        "source": EVIDENCE_SOURCE_DISPLAY_FLAGS,
+        "desktopmode_service": "absent",
+        "dex_classification": CLASSIFICATION_DISPLAY_FLAGS,
+        "recognized_shape": RECOGNIZED_SHAPE_DISPLAY_FLAGS,
+        "confirmed_display_id": display_id,
+        "displays": fallback["displays"]["items"],
+        "display_flag_evidence": fallback["display_flag_evidence"],
+        "confirmation_reason": flag_evidence["reason"],
+    }
+    return {
+        "schema_version": 1,
+        "status": "observed",
+        "serial": serial,
+        "api": api,
+        "identity_binding": identity_binding,
+        "observations": _without_hardware_addresses(observations),
+        "evidence_source": EVIDENCE_SOURCE_DISPLAY_FLAGS,
+        "confirmed_display_id": display_id,
+        "temporary_helper_removed": True,
+        "display_changes": False,
+        "note": (
+            "The desktopmode service is absent on this firmware, so Samsung DeX was confirmed from "
+            "'dumpsys display' flags instead of the Samsung desktopmode API. "
+            f"Observed on {DISPLAY_FLAGS_OBSERVED_ON}; "
+            f"{', '.join(DISPLAY_FLAGS_NOT_OBSERVED[:-1])} and {DISPLAY_FLAGS_NOT_OBSERVED[-1]} "
+            "were not observed. Temporary shell helper execution is not an APK installation."
+        ),
+    }
 
 
 def runtime_probe(serial: str, *, yes: bool = False) -> dict[str, Any]:
@@ -254,38 +367,120 @@ def runtime_probe(serial: str, *, yes: bool = False) -> dict[str, Any]:
         raise tagged(PcSessionError(f"Samsung API inspection is limited to observed Samsung API {MIN_WORKFLOW_API}–{MAX_RESEARCHED_API}."), "dexpc.not_samsung_or_api")
     state = {"serial": serial, "token": uuid.uuid4().hex, "identity": asdict(identity)}
     pushed = False
+    result: dict[str, Any] | None = None
+    helper_error: PcSessionError | None = None
     try:
         _adb(adb, serial, ["push", str(helper_path()), _remote(state)]); pushed = True
-        result = _probe(adb, state)
+        try:
+            result = _probe(adb, state)
+        except PcSessionError as exc:
+            if getattr(exc, "failure_id", None) not in {"dexpc.helper_failed", "dexpc.helper_state_unrecognized"}:
+                raise
+            helper_error = exc
     finally:
         if pushed:
             _identity(state, adb)
             _adb(adb, serial, ["shell", "rm", "-f", _remote(state)])
-    return {"schema_version": 1, "status": "observed", "serial": serial, "api": int(api),
-            "identity_binding": hashlib.sha256(json.dumps(asdict(identity), sort_keys=True).encode("utf-8")).hexdigest(),
-            "observations": _without_hardware_addresses(result), "temporary_helper_removed": True, "display_changes": False,
-            "note": "Framework API observations on this device/build, not an activation or permission guarantee. Temporary shell helper execution is not an APK installation."}
+    identity_binding = hashlib.sha256(json.dumps(asdict(identity), sort_keys=True).encode("utf-8")).hexdigest()
+    if result is not None:
+        return {"schema_version": 1, "status": "observed", "serial": serial, "api": int(api),
+                "identity_binding": identity_binding,
+                "observations": _without_hardware_addresses(result), "evidence_source": "samsung_api_helper",
+                "temporary_helper_removed": True, "display_changes": False,
+                "note": "Framework API observations on this device/build, not an activation or permission guarantee. Temporary shell helper execution is not an APK installation."}
+    # Helper could not read Samsung desktopmode API state. Only when the
+    # desktopmode service is genuinely absent (as on One UI 8 / 9) do we fall
+    # back to the shared dumpsys display-flag rule from dex.py.
+    fallback = _display_flag_probe(adb, serial)
+    if not fallback["desktopmode_absent"]:
+        assert helper_error is not None
+        raise helper_error
+    return _build_display_flag_probe_report(serial, int(api), identity_binding, fallback)
+
+
+def _display_flag_displays_for_eval(state: dict[str, Any]) -> dict[str, Any]:
+    raw_displays = state.get("displays")
+    if state.get("displays_status", "observed") != "observed" or not isinstance(raw_displays, list):
+        return {"status": "unknown", "items": [], "reason": "logical displays were not observed"}
+    ids: list[int] = []
+    for item in raw_displays:
+        if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] < 0:
+            return {"status": "unknown", "items": [], "reason": "logical display entries were malformed"}
+        ids.append(item["id"])
+    if 0 not in ids or len(ids) != len(set(ids)):
+        return {"status": "unknown", "items": [], "reason": "logical display IDs were missing display 0 or duplicated"}
+    return {"status": "observed", "items": raw_displays, "reason": None}
 
 
 def _attach_display_evidence(observed: dict[str, Any], display: int) -> str | None:
     """Recognize only observed active DeX layouts, never a generic virtual screen."""
-    state = observed["observations"]
-    if state["dex_enabled"] != 4 or state["dex_display_type"] != 102:
+    state = observed.get("observations")
+    if not isinstance(state, dict):
         return None
-    external = [d for d in state["displays"] if d["type"] != 1]
-    if len(external) == 1 and external[0]["id"] == display and external[0]["type"] in {2, 3}:
-        return "sole_physical_or_wireless_display"
-    # Live Samsung device, API 33: Samsung's system-owned Desktop compositor is distinct
-    # from its Wi-Fi sink display. IDs are dynamic; an overlay is not equivalent.
-    if observed.get("api") != 33 or state.get("wifi_state") != 2 or len(external) != 2:
+    # If Samsung desktopmode API state is present, it always wins; display flags
+    # are never consulted when the service answered.
+    if "dex_enabled" in state or "dex_display_type" in state:
+        if state.get("dex_enabled") != 4 or state.get("dex_display_type") != 102:
+            return None
+        displays = state.get("displays")
+        if not isinstance(displays, list):
+            return None
+        external = [d for d in displays if isinstance(d, dict) and d.get("type") != 1]
+        if len(external) == 1 and external[0].get("id") == display and external[0].get("type") in {2, 3}:
+            return "sole_physical_or_wireless_display"
+        # Live Samsung device, API 33: Samsung's system-owned Desktop compositor is distinct
+        # from its Wi-Fi sink display. IDs are dynamic; an overlay is not equivalent.
+        if observed.get("api") != 33 or state.get("wifi_state") != 2 or len(external) != 2:
+            return None
+        desktops = [d for d in external if d.get("type") == 5 and
+                    re.fullmatch(r"virtual:android,1000,Desktop,[0-9]+", str(d.get("unique_id", "")))]
+        sinks = [d for d in external if d.get("type") == 3]
+        if (len(desktops) == len(sinks) == 1 and desktops[0].get("id") == display and
+                desktops[0].get("id") != sinks[0].get("id")):
+            return "samsung_api33_desktop_with_active_wifi_sink"
         return None
-    desktops = [d for d in external if d["type"] == 5 and
-                re.fullmatch(r"virtual:android,1000,Desktop,[0-9]+", d.get("unique_id", ""))]
-    sinks = [d for d in external if d["type"] == 3]
-    if (len(desktops) == len(sinks) == 1 and desktops[0]["id"] == display and
-            desktops[0]["id"] != sinks[0]["id"]):
-        return "samsung_api33_desktop_with_active_wifi_sink"
+    # Display-flag fallback (One UI 8 / 9, desktopmode service absent): reuse the
+    # single shared detection function from dex.py without duplicating any rule.
+    if state.get("source") == EVIDENCE_SOURCE_DISPLAY_FLAGS and state.get("desktopmode_service") == "absent":
+        api = observed.get("api")
+        if type(api) is not int or not MIN_WORKFLOW_API <= api <= MAX_RESEARCHED_API:
+            return None
+        flag_evidence = evaluate_display_flag_evidence(_display_flag_displays_for_eval(state))
+        if flag_evidence["outcome"] != "matched" or flag_evidence["display_id"] != display or display <= 0:
+            return None
+        if "confirmed_display_id" in state and state["confirmed_display_id"] != display:
+            return None
+        return "samsung_display_flags_wireless_dex"
     return None
+
+
+def _attach_refusal_message(observed: dict[str, Any], display: int, *, recheck: bool = False) -> str:
+    prefix = (
+        f"Display {display} changed before launch and is no longer a recognized desktop of an observed active Samsung dual DeX session."
+        if recheck else
+        f"The selected display {display} is not a recognized desktop of an observed active Samsung dual DeX session."
+    )
+    state = observed.get("observations") if isinstance(observed, dict) else None
+    if not isinstance(state, dict):
+        return prefix + " Next: run 'adapt dex pc-probe -s SERIAL --yes' to observe the current DeX display ID, then re-run pc-attach."
+    if "dex_enabled" not in state and "dex_display_type" not in state and state.get("source") == EVIDENCE_SOURCE_DISPLAY_FLAGS:
+        flag_evidence = evaluate_display_flag_evidence(_display_flag_displays_for_eval(state))
+        if flag_evidence["outcome"] == "matched" and flag_evidence["display_id"] != display:
+            confirmed = flag_evidence["display_id"]
+            return (
+                f"{prefix} Display-flag evidence identified logical display {confirmed}, not {display}. "
+                f"Next: run 'adapt dex pc-probe -s SERIAL --yes' and re-run pc-attach with --display {confirmed}."
+            )
+        return (
+            f"{prefix} {flag_evidence['reason']} "
+            "Next: verify Wireless DeX is active on one external display, run 'adapt dex pc-probe -s SERIAL --yes', then re-run pc-attach."
+        )
+    if state.get("dex_enabled") != 4 or state.get("dex_display_type") != 102:
+        detail = f" Observed Samsung API state dex_enabled={state.get('dex_enabled')}, dex_display_type={state.get('dex_display_type')}."
+    else:
+        seen_ext = [str(d["id"]) for d in state.get("displays", []) if isinstance(d, dict) and d.get("type") != 1 and "id" in d]
+        detail = f" Observed non-internal display IDs: {', '.join(seen_ext) or 'none'}."
+    return prefix + detail + " Next: run 'adapt dex pc-probe -s SERIAL --yes' to observe the current DeX display ID, then re-run pc-attach."
 
 
 def attach(serial: str, display: int, *, yes: bool = False, view_only: bool = False) -> dict[str, Any]:
@@ -295,12 +490,21 @@ def attach(serial: str, display: int, *, yes: bool = False, view_only: bool = Fa
     observed = runtime_probe(serial, yes=True)
     evidence = _attach_display_evidence(observed, display)
     if evidence is None:
-        raise tagged(PcSessionError("The selected display is not a recognized desktop of an observed active Samsung dual DeX session."), "dexpc.attach_display_unrecognized")
+        raise tagged(PcSessionError(_attach_refusal_message(observed, display)), "dexpc.attach_display_unrecognized")
     adb = dev_options._resolve_adb_path(None)
     identity = dev_options._read_identity(adb, serial)
-    if hashlib.sha256(json.dumps(asdict(identity), sort_keys=True).encode("utf-8")).hexdigest() != observed["identity_binding"]:
+    identity_binding = hashlib.sha256(json.dumps(asdict(identity), sort_keys=True).encode("utf-8")).hexdigest()
+    if identity_binding != observed["identity_binding"]:
         raise tagged(PcSessionError("The device/build/user changed after Samsung API inspection; no mirror launched."), "dexpc.identity_mismatch")
     client = resolve_scrcpy(); _check_scrcpy_version(client, _run_process)
+    # Re-check the chosen display right before launching scrcpy, because display
+    # IDs change across connections and a session can end during scrcpy checks.
+    rechecked = runtime_probe(serial, yes=True)
+    if rechecked.get("identity_binding") != identity_binding:
+        raise tagged(PcSessionError("The device/build/user changed before mirror launch; no mirror launched."), "dexpc.identity_mismatch")
+    rechecked_evidence = _attach_display_evidence(rechecked, display)
+    if rechecked_evidence is None:
+        raise tagged(PcSessionError(_attach_refusal_message(rechecked, display, recheck=True)), "dexpc.attach_display_unrecognized")
     argv = [str(client), "-s", serial, f"--display-id={display}", "--no-audio", "--verbosity=warn", "--window-title", "ADAPT DeX PC"]
     if view_only: argv.append("--no-control")
     env = os.environ.copy(); env["ADB"] = str(adb)
@@ -312,7 +516,7 @@ def attach(serial: str, display: int, *, yes: bool = False, view_only: bool = Fa
     time.sleep(.3)
     report = {"schema_version": 1, "status": "process_started" if process.poll() is None else "failed", "serial": serial,
               "display_id": display, "pid": process.pid, "healthy_streaming": "not_verified", "receipt": str(receipt),
-              "display_ownership": "external_user_session", "display_evidence": evidence, "observations": observed,
+              "display_ownership": "external_user_session", "display_evidence": rechecked_evidence, "observations": rechecked,
               "note": "Close this scrcpy window to stop its mirror. The externally started DeX/receiver connection is left to the user and is never disconnected by this command."}
     try:
         dev_options._create_snapshot(receipt, report)

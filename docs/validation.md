@@ -1,5 +1,36 @@
 # Validation scope
 
+## 0.5.0 wireless Samsung DeX, 2026-12-25
+
+The 0.5.0 receiver as a release build, on one Windows 11 26H2 PC with an Intel
+Wi-Fi adapter. Every session was started from the device's own DeX tile.
+
+| | Foldable phone, Android 13 | Tablet, Android 16 | Phone, Android 17 |
+|---|---|---|---|
+| Request to first picture | About 7 seconds, including the question on the PC | 3 to 5 seconds | 3 seconds; about 7 with the question |
+| Picture | 1920x1080 at 30 FPS | 1920x1080 at 30 FPS | 1920x1080 at 30 FPS |
+| Mouse, by scripted clicks | Closed a notice, opened the app drawer and an app | Worked | Opened the app drawer |
+| Keyboard, by scripted keys | 30 of 30 digits arrived in order | Worked | Not confirmed |
+| `dex pc-probe` and `dex pc-attach` | Found and showed the desktop | Found and showed the desktop; a wrong display was refused | Found and showed the desktop |
+| Ending the session | `receiver-stop`: status `stopped` | `receiver-stop`: status `stopped`, then a new session | DeX turned off on the phone: `peer_teardown`, then ready again |
+
+- **Long session:** the tablet stayed connected for 1 hour 57 minutes until it
+  was stopped, at 30 frames per second throughout. 815 of 1.96 million packets
+  were lost (0.04%). Part of the picture could be wrong for about 0.3 seconds
+  after each loss, about 3% of the time in all; the longest was 2.3 seconds.
+  Sound ran dry 125 times. Memory stayed between 91 and 97 MB.
+- **Asking first:** a device that had not connected before was admitted after
+  Allow was chosen on the PC. A question nobody answered ended as
+  `peer_declined`, and Windows then turned that phone away by itself for
+  several minutes.
+- **Connection fix:** before the change to the Wi-Fi Direct advertisement,
+  requests were accepted and then timed out on this Windows version
+  (`wifi_direct_connect_timeout`).
+
+Not observed: anyone listening to the sound, a real mouse or keyboard on this
+version, a phone going out of range, wired or standalone DeX, another PC or
+Wi-Fi adapter, and DeX started by ADAPT.
+
 ## 0.3.0 release preparation, 2026-12-22
 
 Checks on the 0.3.0 source before it was tagged, on one Windows 11 PC.
@@ -528,8 +559,8 @@ wired or standalone DeX; scrcpy capturing a DeX display confirmed from display
 flags; `dex pc-probe` completing on One UI 9; audible receiver audio or real
 mouse and keyboard input on any device other than the Android 17 phone; a
 receiver reconnect, open admission with a device connecting, a failure reason
-code, a release build or a session longer than about 48 minutes on the current
-receiver source; and any of the working tree's Python changes against a device
+code, a release build or a session longer than about 48 minutes on the receiver
+source of that time (0.5.0 has records of these, at the top of this page); and any of the working tree's Python changes against a device
 other than the DeX inspection and `receiver-*` commands above (failure
 guidance, explicit devices for MCP tools, the MCP transport label, doctor and
 setup fixes, the Android 13 DeX parser, hardware addresses withheld from
@@ -555,11 +586,10 @@ versions other than 13, 16 and 17, fresh host provisioning across
 architectures, external MCP clients, MCP tools that act on the phone, live SSH
 workers, secondary-display MCP input, direct Tailnet validation, successful
 ADAPT-initiated DeX activation, DeX detection beyond one wireless session on
-each of two firmwares (wired and standalone DeX, mirroring the flagged
-display), a device run of the rest of the working tree's Python code, real
-mouse, keyboard and audio on the native receiver beyond one phone, receiver
-reconnects, failure codes and open admission on real hardware, and
-long-duration native receiver behavior remain separate acceptance work.
+each of two firmwares (wired and standalone DeX), a device run of the rest of the working tree's Python code, real
+mouse, keyboard and audio on the native receiver beyond one phone, most
+receiver failure codes on real hardware, and the native receiver on other PCs
+and Wi-Fi adapters remain separate acceptance work.
 
 ## Not recorded
 

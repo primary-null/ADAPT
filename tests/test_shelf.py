@@ -75,15 +75,44 @@ def test_dragged_files_are_copied_only_after_the_drop(tmp_path, works):
     from adapt_adb import windows_drag as drag
 
     drag.start_ole()
-    asked, ended = [], []
+    asked = []
     expected, real = [tmp_path / "a \u00e9.txt", tmp_path / "b"], [tmp_path / "a \u00e9 (1).txt"]
-    data = drag.DragFiles(expected, lambda: asked.append(1) or (real if works else None), lambda: ended.append(1))
+    data = drag.DragFiles([drag.DragFile(path, 1, 0) for path in expected], lambda: asked.append(1) or (real if works else None), lambda: None, lambda: False)
     data._add()
     assert drag.dropped_files(data.pointer) == expected and not asked
-    data.dropped = True
+    data.drop()
     assert drag.dropped_files(data.pointer) == drag.dropped_files(data.pointer) == (real if works else []) and asked == [1]
     data._release()
     assert data not in drag._alive
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows drag and drop")
+def test_explorer_gets_names_at_once_and_contents_later(tmp_path):
+    from ctypes import byref, c_void_p, string_at
+
+    from adapt_adb import windows_drag as drag
+
+    drag.start_ole()
+    asked, copy = [], tmp_path / "copy"
+    copy.write_bytes(b"hello")
+    data = drag.DragFiles([drag.DragFile(tmp_path / "a \u00e9.txt", 5_000_000_000, 0)], lambda: asked.append(1) or [copy], lambda: None, lambda: True)
+    data._add()
+
+    def get(form, index=-1):
+        medium = drag.StgMedium()
+        return drag.call(data.pointer, 3, [c_void_p, c_void_p], byref(drag.FormatEtc(form, None, 1, index, 5)), byref(medium)), medium
+
+    assert drag.dropped_files(data.pointer) == [] and get(drag.CONTENTS, 0)[0] == drag.NOT_OFFERED
+    data.drop()
+    code, names = get(drag.NAMES)
+    text = string_at(drag._kernel.GlobalLock(names.handle), 4 + 592)
+    assert code == 0 and text[:4] == b"\1\0\0\0" and text[76:].decode("utf-16-le").rstrip("\0") == "a \u00e9.txt"
+    assert int.from_bytes(text[68:72], "little") << 32 | int.from_bytes(text[72:76], "little") == 5_000_000_000 and not asked
+    code, contents = get(drag.CONTENTS, 0)
+    assert code == 0 and contents.kind == drag.TYMED_ISTREAM and asked == [1] and get(drag.CONTENTS, 1)[0] == drag.NOT_OFFERED
+    for medium in (names, contents):
+        drag._ole.ReleaseStgMedium(byref(medium))
+    data._release()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="other systems")

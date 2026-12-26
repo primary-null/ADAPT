@@ -1,8 +1,10 @@
 """Drag files out of an ADAPT window into any Windows program, and take files dropped on it.
 
 A dragged phone file is not on the computer yet. Programs under the pointer are shown where it will
-be; the copy is made only after the drop, when the receiving program asks for it. Everything here
-runs on the thread that called `start_ole` and owns the window.
+be; the copy is made only after the drop, when the receiving program asks for it. Most programs wait
+for a list of finished files. File Explorer would stand still meanwhile, so it gets names and sizes
+instead, and reads the contents in the background. Everything here runs on the thread that called
+`start_ole` and owns the window.
 """
 from __future__ import annotations
 
@@ -21,15 +23,19 @@ from ctypes import (
     c_uint32,
     c_uint64,
     c_void_p,
+    c_wchar_p,
+    wintypes,
 )
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 CF_HDROP = 15
-TYMED_HGLOBAL = 1
+TYMED_HGLOBAL, TYMED_ISTREAM = 1, 4
+INTERNET_ZONE = 3
 COPY = 1  # DROPEFFECT_COPY: the only effect offered, so no program can move or delete a phone file
 S_OK, S_FALSE = 0, 1
-E_FAIL, E_NOINTERFACE, E_POINTER = (code - 2**32 for code in (0x80004005, 0x80004002, 0x80004003))
+E_FAIL, E_NOINTERFACE, E_POINTER, NOT_OFFERED, CANCELLED = (code - 2**32 for code in (0x80004005, 0x80004002, 0x80004003, 0x80040064, 0x800704C7))
 DRAGDROP_S_DROP, DRAGDROP_S_CANCEL, DRAGDROP_S_USEDEFAULTCURSORS = 0x40100, 0x40101, 0x40102
 MK_LBUTTON = 1
 
@@ -71,9 +77,15 @@ if os.name == "nt":
                     RegisterDragDrop=(c_long, [c_void_p, c_void_p]), RevokeDragDrop=(c_long, [c_void_p]), ReleaseStgMedium=(None, [c_void_p]),
                     CoCreateInstance=(c_long, [c_void_p, c_void_p, c_uint32, c_void_p, c_void_p]))
     _shell = _library("shell32", SHCreateDataObject=(c_long, [c_void_p, c_uint, c_void_p, c_void_p, c_void_p, c_void_p]),
-                      DragQueryFileW=(c_uint, [c_void_p, c_uint, c_void_p, c_uint]))
+                      DragQueryFileW=(c_uint, [c_void_p, c_uint, c_void_p, c_uint]), SHCreateStdEnumFmtEtc=(c_long, [c_uint, c_void_p, c_void_p]))
+    _shlwapi = _library("shlwapi", SHCreateStreamOnFileEx=(c_long, [c_wchar_p, c_uint32, c_uint32, c_int, c_void_p, c_void_p]))
+    _user = _library("user32", RegisterClipboardFormatW=(c_uint, [c_wchar_p]), GetCursorPos=(c_int, [c_void_p]), WindowFromPoint=(c_void_p, [wintypes.POINT]),
+                     GetWindowThreadProcessId=(c_uint32, [c_void_p, c_void_p]))
+    NAMES, CONTENTS, ZONE = (_user.RegisterClipboardFormatW(name) for name in ("FileGroupDescriptorW", "FileContents", "ZoneIdentifier"))
     _kernel = _library("kernel32", GlobalAlloc=(c_void_p, [c_uint, ctypes.c_size_t]), GlobalLock=(c_void_p, [c_void_p]),
-                       GlobalUnlock=(c_int, [c_void_p]), GlobalFree=(c_void_p, [c_void_p]))
+                       GlobalUnlock=(c_int, [c_void_p]), GlobalFree=(c_void_p, [c_void_p]),
+                       OpenProcess=(c_void_p, [c_uint32, c_int, c_uint32]), CloseHandle=(c_int, [c_void_p]),
+                       QueryFullProcessImageNameW=(c_int, [c_void_p, c_uint32, c_void_p, c_void_p]))
 
 
 def start_ole() -> None:
@@ -149,9 +161,7 @@ class ComObject:
         """Called when Windows let go of the object."""
 
 
-def _file_list(paths: list[Path]) -> int:
-    """The paths in the form Windows programs exchange files in (DROPFILES)."""
-    data = struct.pack("<IiiII", 20, 0, 0, 0, 1) + ("\0".join(map(str, paths)) + "\0\0").encode("utf-16-le")
+def _memory(data: bytes) -> int:
     memory = _kernel.GlobalAlloc(0x42, len(data))  # movable, zeroed
     if not memory:
         raise MemoryError
@@ -160,56 +170,127 @@ def _file_list(paths: list[Path]) -> int:
     return memory
 
 
+def _file_list(paths: list[Path]) -> bytes:
+    """The paths in the form Windows programs exchange files in (DROPFILES)."""
+    return struct.pack("<IiiII", 20, 0, 0, 0, 1) + ("\0".join(map(str, paths)) + "\0\0").encode("utf-16-le")
+
+
+def _descriptions(files: list[DragFile]) -> bytes:
+    """Names, sizes and dates of files whose contents follow later (FILEGROUPDESCRIPTORW)."""
+    data = struct.pack("<I", len(files))
+    for file in files:
+        written = (file.modified + 11644473600) * 10**7  # Windows counts from 1601
+        data += struct.pack("<I32xI16xQII", 0x80004064, 0x80, written, file.size >> 32, file.size & 0xFFFFFFFF)  # attributes, date, size, progress
+        data += file.path.name.encode("utf-16-le")[:518].ljust(520, b"\0")
+    return data
+
+
+def over_explorer() -> bool:
+    """Whether the mouse is over a File Explorer window or the Windows desktop."""
+    point, owner = wintypes.POINT(), wintypes.DWORD()
+    _user.GetCursorPos(byref(point))
+    _user.GetWindowThreadProcessId(_user.WindowFromPoint(point), byref(owner))
+    process = _kernel.OpenProcess(0x1000, 0, owner.value)  # only its name is read
+    if not process:
+        return False
+    text, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    known = _kernel.QueryFullProcessImageNameW(process, 0, text, byref(size))
+    _kernel.CloseHandle(process)
+    return bool(known) and Path(text.value) == Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+
+
+@dataclass(frozen=True)
+class DragFile:
+    path: Path  # where the copy will be
+    size: int
+    modified: int
+
+
 class DragFiles(ComObject):
     """What a drag carries. `fill` runs once, after the drop, and returns the finished files."""
 
-    def __init__(self, expected: list[Path], fill: Callable[[], list[Path] | None], done: Callable[[], None]) -> None:
+    def __init__(self, expected: list[DragFile], fill: Callable[[], list[Path] | None], done: Callable[[], None],
+                 in_background: Callable[[], bool] = over_explorer) -> None:
         inner = c_void_p()
         if _shell.SHCreateDataObject(None, 0, None, None, _guid(IID_DATA_OBJECT), byref(inner)) < 0 or not inner.value:
             raise OSError("Windows could not start a drag")
         self._inner: int = inner.value  # Windows' own object keeps every other format, such as the drag picture
-        self._fill, self._done = fill, done
+        self._expected, self._fill, self._done, self._in_background = expected, fill, done, in_background
         self._working = False
-        self.dropped = False
-        self._filled: bool | None = None
+        self._target: bool | None = None
+        self._filled: list[Path] | None = None
+        self._asked = False
         pointer = c_void_p
         super().__init__(
             (IID_DATA_OBJECT, [
-                (self._get, [pointer, pointer]), (self._pass(4), [pointer, pointer]), (self._pass(5), [pointer]),
-                (self._pass(6), [pointer, pointer]), (self._set, [pointer, pointer, c_int]), (self._pass(8, [c_uint32, pointer]), [c_uint32, pointer]),
+                (self._get, [pointer, pointer]), (lambda _kind, _medium: NOT_OFFERED, [pointer, pointer]), (self._offers, [pointer]),
+                (self._pass(6), [pointer, pointer]), (self._pass(7, [pointer, pointer, c_int]), [pointer, pointer, c_int]), (self._list, [c_uint32, pointer]),
                 (self._pass(9, [pointer, c_uint32, pointer, pointer]), [pointer, c_uint32, pointer, pointer]),
                 (self._pass(10, [c_uint32]), [c_uint32]), (self._pass(11), [pointer])]),
             (IID_ASYNC, [
                 (lambda _on: S_OK, [c_int]), (self._async_mode, [pointer]), (self._start, [pointer]),
                 (self._in_operation, [pointer]), (self._end, [c_long, pointer, c_uint32])]))
-        self._store(expected)
 
     def _pass(self, slot: int, types: list[Any] | None = None) -> Callable[..., int]:
         return lambda *arguments: call(self._inner, slot, types or [c_void_p] * len(arguments), *arguments)
 
-    def _store(self, paths: list[Path]) -> None:
-        kind = FormatEtc(CF_HDROP, None, 1, -1, TYMED_HGLOBAL)
-        medium = StgMedium(TYMED_HGLOBAL, _file_list(paths), None)
-        if call(self._inner, 7, [c_void_p, c_void_p, c_int], byref(kind), byref(medium), 1) < 0:
-            _kernel.GlobalFree(medium.handle)
-            raise OSError("Windows could not start a drag")
+    @property
+    def dropped(self) -> bool:
+        return self._target is not None
+
+    def drop(self) -> None:
+        """The button was let go: from here on the files may be copied, in the way that suits this target."""
+        self._target = self._in_background()
+
+    def _formats(self) -> list[int]:
+        return [NAMES, CONTENTS, ZONE] if (self._in_background() if self._target is None else self._target) else [CF_HDROP]
+
+    def _offers(self, kind: int) -> int:
+        wanted = FormatEtc.from_address(kind).format
+        if wanted in self._formats():
+            return S_OK
+        return NOT_OFFERED if wanted in (CF_HDROP, NAMES, CONTENTS, ZONE) else call(self._inner, 5, [c_void_p], kind)
+
+    def _list(self, direction: int, out: int) -> int:
+        if direction != 1:
+            return NOT_OFFERED
+        # Windows reads this list once, before it is known where the files will go; `_offers` and `_get` then decide.
+        kinds = [FormatEtc(kind, None, 1, -1, TYMED_ISTREAM if kind == CONTENTS else TYMED_HGLOBAL) for kind in (NAMES, CONTENTS, ZONE, CF_HDROP)]
+        return _shell.SHCreateStdEnumFmtEtc(len(kinds), (FormatEtc * len(kinds))(*kinds), out)
 
     def _get(self, kind: int, medium: int) -> int:
-        if self.dropped and FormatEtc.from_address(kind).format == CF_HDROP and not self._complete():
-            return E_FAIL
-        return call(self._inner, 3, [c_void_p, c_void_p], kind, medium)
+        wanted = FormatEtc.from_address(kind)
+        if wanted.format not in (CF_HDROP, NAMES, CONTENTS, ZONE):
+            return call(self._inner, 3, [c_void_p, c_void_p], kind, medium)
+        if wanted.format not in self._formats():
+            return NOT_OFFERED
+        out = StgMedium.from_address(medium)
+        out.kind, out.handle, out.owner = TYMED_HGLOBAL, None, None
+        if wanted.format == NAMES:
+            out.handle = _memory(_descriptions(self._expected))
+        elif wanted.format == ZONE:
+            out.handle = _memory(struct.pack("<I", INTERNET_ZONE) * len(self._expected))
+        elif wanted.format == CONTENTS:
+            if not self.dropped or not 0 <= wanted.index < len(self._expected):
+                return NOT_OFFERED
+            paths, stream = self._complete(), c_void_p()
+            if not paths:
+                return CANCELLED  # the shelf says what went wrong; Windows needs no second message
+            if _shlwapi.SHCreateStreamOnFileEx(str(paths[wanted.index]), 0x20, 0, 0, None, byref(stream)) < 0:  # read only, others may read too
+                return E_FAIL
+            out.kind, out.handle = TYMED_ISTREAM, stream.value
+        else:
+            paths = self._complete() if self.dropped else [file.path for file in self._expected]
+            if not paths:
+                return E_FAIL
+            out.handle = _memory(_file_list(paths))
+        return S_OK
 
-    def _complete(self) -> bool:
-        if self._filled is None:
-            paths = self._fill()
-            if self._filled is None:  # Windows can ask again while the first request waits for the copy
-                self._filled = bool(paths)
-                if paths:
-                    self._store(paths)
+    def _complete(self) -> list[Path] | None:
+        if not self._asked:
+            self._asked = True
+            self._filled = self._fill()
         return self._filled
-
-    def _set(self, kind: int, medium: int, owned: int) -> int:
-        return call(self._inner, 7, [c_void_p, c_void_p, c_int], kind, medium, owned)
 
     # With these, File Explorer copies in the background and stays usable meanwhile.
     def _async_mode(self, out: int) -> int:
@@ -244,7 +325,7 @@ class _Source(ComObject):
             return DRAGDROP_S_CANCEL
         if keys & MK_LBUTTON:
             return S_OK
-        self._data.dropped = True
+        self._data.drop()
         return DRAGDROP_S_DROP
 
 

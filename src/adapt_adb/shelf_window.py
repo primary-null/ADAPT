@@ -492,7 +492,7 @@ class ShelfWindow:
             pump(lambda: copy.finished)
             return copy.saved if not copy.problem else None
 
-        data = windows_drag.DragFiles([folder / name for name in expected_names(files)], fill, lambda: shutil.rmtree(folder, ignore_errors=True))
+        data = windows_drag.DragFiles([windows_drag.DragFile(folder / name, one.size, one.modified) for name, one in zip(expected_names(files), files, strict=True)], fill, lambda: shutil.rmtree(folder, ignore_errors=True))
         picture, size = self._drag_picture(files)
         self.dragging = True
         try:

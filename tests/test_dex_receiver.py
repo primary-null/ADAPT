@@ -969,3 +969,30 @@ def test_start_refusal_messages_include_concrete_next_steps(tmp_path, exe, monke
     monkeypatch.setattr(dr, "_is_windows", lambda: False)
     non_win = dr.start(str(exe), yes=True)
     assert non_win["reason"] == "not_windows" and "Next step:" in non_win["error"] and "receiver-check" in non_win["error"]
+
+
+# ---------------------------------------------------------------------------
+# Times and states a status file can hold after something went wrong
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("field", ["updated_at_epoch_ms", "process_id", "frames"])
+def test_a_number_the_receiver_cannot_write_makes_the_status_invalid(tmp_path, field):
+    report = _status_with(write(tmp_path, doc(**{field: 10**400})), [])
+    assert report["status_file"] == "invalid"
+
+
+def test_a_status_time_far_in_the_future_is_not_fresh(tmp_path):
+    ahead = _status_with(write(tmp_path, doc(updated_at_epoch_ms=NOW_MS + 86_400_000)), [4242])
+    assert ahead["state"] == "stale"
+    small_difference = _status_with(write(tmp_path, doc(updated_at_epoch_ms=NOW_MS + 60_000)), [4242])
+    assert small_difference["state"] == "ready"
+
+
+@pytest.mark.parametrize("failure", [None, end("peer_disconnected", stage="first_frame_decoded")])
+def test_a_receiver_that_stopped_advertising_is_not_working_whatever_failed_last(tmp_path, failure):
+    lost = _status_with(write(tmp_path, doc(advertising=False, phase_code="error", last_failure=failure)), [4242])
+    assert lost["state"] == "not_working" and dr.exit_code(lost) == 2
+    assert [step.get("command", "").split(" --")[0] for step in lost["next_steps"]] == [
+        "adapt dex receiver-stop", "adapt dex receiver-start"]
+    starting = _status_with(write(tmp_path, doc(advertising=False, phase_code="starting", last_failure=failure)), [4242])
+    assert starting["state"] == "starting"

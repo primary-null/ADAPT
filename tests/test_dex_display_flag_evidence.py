@@ -14,6 +14,7 @@ run when the service answered, whatever it said.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -637,3 +638,59 @@ def test_cli_list_displays_marks_the_flag_confirmed_display(offline_cli):  # noq
 
     assert result.exit_code == 0
     assert "[confirmed active DeX, from display flags]" in result.output
+
+
+# --- text around the flags must not count as flags -------------------------------
+
+
+def _outcome(text: str) -> str:
+    return dex.evaluate_display_flag_evidence(dex.parse_logical_displays(text))["outcome"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        f"{EXTERNAL_HOSTING} {WIRELESS_DEX}",
+        f'x", displayId 6, {EXTERNAL_HOSTING}, {WIRELESS_DEX}, real 1 x 1, "',
+        f'x", {EXTERNAL_HOSTING}, {WIRELESS_DEX}, real 1 x 1',
+    ],
+)
+def test_a_display_name_that_spells_the_dex_flags_is_not_dex(name):
+    assert _outcome(dump(BUILT_IN, display_block(6, name, "FLAG_TRUSTED"))) != "matched"
+
+
+def test_records_that_disagree_about_the_dex_flags_are_not_dex():
+    base, override = display_block(6, "R", EXTERNAL_HOSTING), display_block(6, "R", WIRELESS_DEX)
+    split = "".join(base.splitlines(True)[:3] + override.splitlines(True)[3:])
+    parsed = dex.parse_logical_displays(dump(BUILT_IN, split))
+    assert parsed["items"][1]["flags_status"] == "unreadable"
+    assert _outcome(dump(BUILT_IN, split)) == "displays_unknown"
+
+
+def test_a_display_list_shorter_than_it_declares_is_unknown():
+    text = dump(BUILT_IN, RECEIVER)
+    assert _outcome(text) == "matched"
+    assert _outcome(text.replace("Logical Displays: size=2", "Logical Displays: size=3")) == "displays_unknown"
+    assert _outcome(text.replace("Logical Displays: size=2", "Logical Displays:")) == "matched"
+
+
+def test_the_stray_quote_android_13_prints_after_the_display_id_is_read():
+    text = dump(BUILT_IN, RECEIVER).replace("displayId 6,", 'displayId 6",').replace("displayId 0,", 'displayId 0",')
+    assert _outcome(text) == "matched"
+    assert "FLAG_TRUSTED" in dex.parse_logical_displays(text)["items"][0]["flags"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("Can't find service: desktopmode", "unknown_service"),
+        ("Can't find service", "unknown_service"),
+        ("Can't find service: other", "error"),
+    ],
+)
+def test_only_a_missing_desktopmode_service_counts_as_absent(reply, expected):
+    probe = dex._probe_adb(
+        ADB, "SERIAL", ["shell", "dumpsys", "desktopmode"],
+        runner=lambda argv, timeout: subprocess.CompletedProcess(argv, 0, "", reply),
+    )
+    assert probe.status == expected

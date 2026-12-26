@@ -604,6 +604,30 @@ def test_attach_recheck_refuses_if_device_identity_changes_before_launch(pc_env,
     assert getattr(caught.value, "failure_id", None) == "dexpc.identity_mismatch"
 
 
+@pytest.mark.parametrize(("reads_before_switch", "launches"), [(99, True), *((n, False) for n in range(1, 8))])
+def test_attach_never_launches_after_the_android_user_changes(pc_env, monkeypatch, reads_before_switch, launches):
+    identity, _ = pc_env
+    other_user = pc.dev_options.DeviceIdentity(identity.ro_serialno, identity.build_fingerprint, 10)
+    _install_absent_service_device(monkeypatch, api="37", display_dump=DISPLAYS_WIRELESS_DEX)
+    reads: list[int] = []
+
+    def read_identity(*args):
+        reads.append(1)
+        return identity if len(reads) <= reads_before_switch else other_user
+
+    started: list[list[str]] = []
+    monkeypatch.setattr(pc.dev_options, "_read_identity", read_identity)
+    monkeypatch.setattr(pc.subprocess, "Popen", lambda argv, **k: started.append(argv) or SimpleNamespace(pid=1, poll=lambda: None))
+    if launches:
+        pc.attach("SERIAL-S25U", 6, yes=True)
+        assert started and len(reads) == 8
+        return
+    with pytest.raises(pc.PcSessionError) as caught:
+        pc.attach("SERIAL-S25U", 6, yes=True)
+    assert getattr(caught.value, "failure_id", None) == "dexpc.identity_mismatch"
+    assert not started
+
+
 # --- MAC-style hardware address redaction ---------------------------------------
 
 

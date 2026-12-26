@@ -5,17 +5,18 @@ use crate::{
     advertise::Advertisement,
     media::NativeVideo,
     protocol::{self, ReorderItem, RtpReorder, RtpReorderStats, RtspFramer, VideoMode},
-    runtime::{AppState, Phase, STATE_CHANGED, VIDEO_STARTED, VIDEO_STOPPED},
+    runtime::{AppState, Phase, Shared, STATE_CHANGED, VIDEO_STARTED, VIDEO_STOPPED},
     settings::Quality,
     transport_stream::{self, ElementaryFrame, TransportStream},
 };
 use anyhow::{Context, Result};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{
+    collections::VecDeque,
     io::{Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc,
     },
     thread,
@@ -526,12 +527,12 @@ fn session(
     let rtp_port = rtp.local_addr()?.port();
     let mut udp = Some((rtp, rtcp));
     let life = Arc::new(AtomicBool::new(true));
-    let recover = Arc::new(AtomicBool::new(false));
+    let recovery = Arc::new(Shared::new(VideoRecovery::default()));
     let mut video_thread = None;
     let mut input_thread = None;
     let mut input_stream = None;
     let mut mode: Option<VideoMode> = None;
-    let mut sequence = 0u32;
+    let mut requests = SessionRequests::default();
     let mut playback = PlaybackRequests::default();
     let mut session_id = String::new();
     let mut url = format!("rtsp://{remote}/wfd1.0/streamid=0");
@@ -540,7 +541,6 @@ fn session(
     let mut framer = RtspFramer::default();
     let mut bytes = [0u8; 8192];
     let mut last_recover: Option<Instant> = None;
-    let mut idr_cseq: Option<u32> = None;
     let quality = state.settings.lock().unwrap().quality;
     let started = Instant::now();
     let mut first_frame = false;
@@ -569,13 +569,11 @@ fn session(
                 last_message = now;
             }
             check_deadlines(now, started, first_frame, last_message, partial_since)?;
-            if recover.load(Ordering::Acquire)
-                && idr_request_due(last_recover, now)
+            if idr_request_due(last_recover, now)
                 && !session_id.is_empty()
+                && recovery.lock().unwrap().take_refresh()
             {
-                recover.store(false, Ordering::Release);
-                sequence = sequence.wrapping_add(1).max(1);
-                idr_cseq = Some(sequence);
+                let sequence = requests.next_idr();
                 write(
                     &mut stream,
                     protocol::rtsp(
@@ -613,20 +611,9 @@ fn session(
                 partial_since = if framer.has_buffered_bytes() { Some(last_message) } else { None };
                 let received = message.sequence().or_fail(ReasonCode::RtspProtocolError)?;
                 if message.response() {
-                    let answers_sent_request = received != 0 && received <= sequence;
-                    if answers_sent_request && !successful_response(&message.start) {
-                        if idr_cseq == Some(received) && nonfatal_idr_rejection(&message.start) {
-                            state.log(format!(
-                                "Phone declined IDR refresh request ({}); continuing session",
-                                message.start
-                            ));
-                            idr_cseq = None;
-                            continue;
-                        }
-                        return Err(fail(ReasonCode::RtspRequestRejected, format!("The phone rejected a control request: {}", message.start)));
-                    }
-                    if idr_cseq == Some(received) {
-                        idr_cseq = None;
+                    if let Some(warning) = requests.response(received, &message.start)? {
+                        state.log(warning);
+                        continue;
                     }
                     let Some(response) = playback.consume(received) else { continue };
                     if response == PlaybackResponse::Setup {
@@ -646,7 +633,7 @@ fn session(
                                 "Empty Miracast session identifier",
                             ));
                         }
-                        sequence = sequence.wrapping_add(1).max(1);
+                        let sequence = requests.next_control();
                         playback.play = Some(sequence);
                         write(
                             &mut stream,
@@ -667,7 +654,7 @@ fn session(
                         if port == 0 || !pointer || !keyboard {
                             return Err(fail(ReasonCode::InputChannelUnavailable, "This phone did not allow the required mouse/keyboard input channel"));
                         }
-                        sequence = sequence.wrapping_add(1).max(1);
+                        let sequence = requests.next_control();
                         write(
                             &mut stream,
                             protocol::rtsp(
@@ -706,7 +693,7 @@ fn session(
                             outcome
                         }));
                         state.log(format!("Session ready: {}x{} at {} FPS, generic pointer and native HID keyboard",selected.width,selected.height,selected.fps));
-                        recover.store(true, Ordering::Release);
+                        recovery.lock().unwrap().refresh = true;
                     }
                     continue;
                 }
@@ -715,7 +702,7 @@ fn session(
                         write(&mut stream,protocol::rtsp("RTSP/1.0 200 OK",received,"","Public: org.wfa.wfd1.0, OPTIONS, GET_PARAMETER, SET_PARAMETER, SETUP, PLAY, TEARDOWN\r\n"))?;
                         if !options {
                             options = true;
-                            sequence = sequence.wrapping_add(1).max(1);
+                            let sequence = requests.next_control();
                             write(
                                 &mut stream,
                                 protocol::rtsp(
@@ -765,7 +752,7 @@ fn session(
                                     remote,
                                     selected,
                                     life.clone(),
-                                    recover.clone(),
+                                    recovery.clone(),
                                 ));
                             }
                         }
@@ -786,7 +773,7 @@ fn session(
                         )?;
                         match parameters.get("wfd_trigger_method").map(String::as_str) {
                             Some("SETUP") => {
-                                sequence = sequence.wrapping_add(1).max(1);
+                                let sequence = requests.next_control();
                                 playback.begin_setup(sequence).or_fail(ReasonCode::RtspProtocolError)?;
                                 write(&mut stream,protocol::rtsp(&format!("SETUP {url} RTSP/1.0"),sequence,"",
                                     &format!("Transport: RTP/AVP/UDP;unicast;client_port={rtp_port}-{}\r\n",rtp_port+1)))?;
@@ -822,7 +809,7 @@ fn session(
         && !wifi_lost.load(Ordering::Acquire)
     {
         let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
-        sequence = sequence.wrapping_add(1).max(1);
+        let sequence = requests.next_control();
         let teardown = protocol::rtsp(
             &format!("TEARDOWN {url} RTSP/1.0"),
             sequence,
@@ -848,6 +835,48 @@ fn session(
         state.log(format!("Another error ended the session as well: {error}"));
     }
     outcome
+}
+
+fn timed_receive<T>(receive: impl FnOnce() -> T, clock_ms: impl FnOnce() -> u64) -> (T, u64) {
+    let result = receive();
+    (result, clock_ms())
+}
+
+#[derive(Default)]
+struct VideoRecovery {
+    generation: u64,
+    start_ms: Option<u64>,
+    refresh: bool,
+    decoded_before_idr: Option<u64>,
+}
+
+impl VideoRecovery {
+    fn loss(&mut self, now_ms: u64) {
+        self.generation += 1;
+        self.start_ms.get_or_insert(now_ms);
+        self.refresh = true;
+        self.decoded_before_idr = None;
+    }
+
+    fn take_refresh(&mut self) -> bool {
+        std::mem::take(&mut self.refresh)
+    }
+
+    fn decoded(&mut self, generation: u64, has_idr: bool, before: u64, count: u64) -> Option<u64> {
+        if self.generation != generation || self.start_ms.is_none() {
+            return None;
+        }
+        // NEED_MORE_INPUT can defer the first output until a later picture.
+        if has_idr {
+            self.decoded_before_idr.get_or_insert(before);
+        }
+        if count <= self.decoded_before_idr? {
+            return None;
+        }
+        self.decoded_before_idr = None;
+        self.refresh = false;
+        self.start_ms.take()
+    }
 }
 
 struct QueuedPicture {
@@ -886,7 +915,7 @@ fn video_worker(
     remote: IpAddr,
     mode: VideoMode,
     life: Arc<AtomicBool>,
-    recover: Arc<AtomicBool>,
+    recovery: Arc<Shared<VideoRecovery>>,
 ) -> thread::JoinHandle<Result<()>> {
     thread::spawn(move || {
         let result = (|| -> Result<()> {
@@ -904,16 +933,12 @@ fn video_worker(
             // display blocking never skews reorder timestamps or starves audio.
             let (frame_tx, frame_rx) = mpsc::sync_channel::<QueuedPicture>(16);
             let queued_frames = Arc::new(AtomicUsize::new(0));
-            let interruption_start_ms = Arc::new(AtomicU64::new(0));
-            let recovery_gen = Arc::new(AtomicU64::new(0));
             let started = Instant::now();
 
             let rx_state = state.clone();
             let rx_life = life.clone();
-            let rx_recover = recover.clone();
+            let rx_recovery = recovery.clone();
             let rx_queued = queued_frames.clone();
-            let rx_interrupt = interruption_start_ms.clone();
-            let rx_gen = recovery_gen.clone();
             let rx_thread = thread::Builder::new()
                 .name("adapt-media-rx".into())
                 .spawn(move || -> Result<()> {
@@ -924,9 +949,12 @@ fn video_worker(
                     let mut last_rtcp_drain = started;
                     let mut force_discontinuity = false;
                     while rx_life.load(Ordering::Acquire) && !stopping(&rx_state) {
-                        let now_ms = started.elapsed().as_millis() as u64;
+                        let (received, now_ms) = timed_receive(
+                            || rtp.recv_from(&mut packet),
+                            || started.elapsed().as_millis() as u64,
+                        );
                         let mut timed_out = false;
-                        let items = match rtp.recv_from(&mut packet) {
+                        let items = match received {
                             Ok((length, peer)) if peer.ip() == remote => {
                                 let Some((source, sequence, payload)) =
                                     protocol::rtp_payload(&packet[..length])
@@ -963,24 +991,22 @@ fn video_worker(
                         sync_reorder_quality(&rx_state, reorder.stats());
                         for item in items {
                             match item {
-                                ReorderItem::Gap(skipped) => {
+                                ReorderItem::Gap(_) | ReorderItem::Reset => {
                                     let recoveries = rx_state
                                         .quality
                                         .video_recoveries
                                         .fetch_add(1, Ordering::AcqRel)
                                         + 1;
-                                    rx_gen.fetch_add(1, Ordering::AcqRel);
-                                    let _ = rx_interrupt.compare_exchange(
-                                        0,
-                                        now_ms.saturating_add(1),
-                                        Ordering::AcqRel,
-                                        Ordering::Acquire,
-                                    );
-                                    rx_state.log(format!(
-                                        "Video recovery #{recoveries}: {skipped} missing RTP sequence numbers"
-                                    ));
-                                    demux.discard();
-                                    rx_recover.store(true, Ordering::Release);
+                                    rx_recovery.lock().unwrap().loss(now_ms);
+                                    if let ReorderItem::Gap(skipped) = item {
+                                        demux.rtp_gap(skipped);
+                                        rx_state.log(format!(
+                                            "Video recovery #{recoveries}: {skipped} missing RTP sequence numbers"
+                                        ));
+                                    } else {
+                                        demux.discard();
+                                        rx_state.log(format!("Video recovery #{recoveries}: RTP stream reset"));
+                                    }
                                 }
                                 ReorderItem::Payload(payload) => {
                                     for mut picture in demux
@@ -992,20 +1018,17 @@ fn video_worker(
                                             force_discontinuity = false;
                                         }
                                         let has_idr = transport_stream::contains_idr(&picture.bytes);
-                                        if picture.discontinuity && !has_idr {
-                                            rx_gen.fetch_add(1, Ordering::AcqRel);
-                                            let _ = rx_interrupt.compare_exchange(
-                                                0,
-                                                now_ms.saturating_add(1),
-                                                Ordering::AcqRel,
-                                                Ordering::Acquire,
-                                            );
-                                            rx_recover.store(true, Ordering::Release);
-                                        }
+                                        let recovery_gen = {
+                                            let mut recovery = rx_recovery.lock().unwrap();
+                                            if picture.discontinuity && !has_idr {
+                                                recovery.loss(now_ms);
+                                            }
+                                            recovery.generation
+                                        };
                                         let queued = QueuedPicture {
                                             frame: picture,
                                             has_idr,
-                                            recovery_gen: rx_gen.load(Ordering::Acquire),
+                                            recovery_gen,
                                         };
                                         // Counted first: the decoder may take it at once.
                                         rx_queued.fetch_add(1, Ordering::AcqRel);
@@ -1013,15 +1036,8 @@ fn video_worker(
                                             Ok(()) => {}
                                             Err(mpsc::TrySendError::Full(_)) => {
                                                 rx_queued.fetch_sub(1, Ordering::AcqRel);
-                                                rx_gen.fetch_add(1, Ordering::AcqRel);
-                                                let _ = rx_interrupt.compare_exchange(
-                                                    0,
-                                                    now_ms.saturating_add(1),
-                                                    Ordering::AcqRel,
-                                                    Ordering::Acquire,
-                                                );
+                                                rx_recovery.lock().unwrap().loss(now_ms);
                                                 force_discontinuity = true;
-                                                rx_recover.store(true, Ordering::Release);
                                                 rx_state.log("Video decode queue full; dropping frame and requesting IDR");
                                             }
                                             Err(mpsc::TrySendError::Disconnected(_)) => {
@@ -1067,8 +1083,8 @@ fn video_worker(
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     };
                     let vsync = queued_frames.load(Ordering::Acquire) == 0;
-                    let count = video
-                        .push_with_sync(&pic.frame.bytes, pic.frame.discontinuity, vsync)
+                    let (before, count) = video
+                        .push_with_counts(&pic.frame.bytes, pic.frame.discontinuity, vsync)
                         .or_fail(ReasonCode::DecoderFailed)?;
                     state.frames.store(count, Ordering::Release);
                     if count > 0 && !state.live.swap(true, Ordering::AcqRel) {
@@ -1076,29 +1092,16 @@ fn video_worker(
                         state.set_phase(Phase::Connected);
                         state.notify(VIDEO_STARTED);
                     }
-                    if pic.has_idr
-                        && count > 0
-                        && recovery_gen.load(Ordering::Acquire) == pic.recovery_gen
-                    {
-                        let start_plus_one = interruption_start_ms.swap(0, Ordering::AcqRel);
-                        if start_plus_one != 0 {
-                            let now_ms = started.elapsed().as_millis() as u64;
-                            let elapsed = now_ms.saturating_sub(start_plus_one - 1);
-                            state.quality.record_interruption_ms(elapsed);
-                            recover.store(false, Ordering::Release);
-                        }
+                    let recovered = recovery.lock().unwrap().decoded(
+                        pic.recovery_gen, pic.has_idr, before, count,
+                    );
+                    if let Some(start) = recovered {
+                        let elapsed = (started.elapsed().as_millis() as u64).saturating_sub(start);
+                        state.quality.record_interruption_ms(elapsed);
                     }
                 }
                 Ok(())
             })();
-
-            // Close any still-open interruption window before exiting.
-            let open_start = interruption_start_ms.swap(0, Ordering::AcqRel);
-            if open_start != 0 {
-                let elapsed = (started.elapsed().as_millis() as u64)
-                    .saturating_sub(open_start - 1);
-                state.quality.record_interruption_ms(elapsed);
-            }
 
             life.store(false, Ordering::Release);
             drop(frame_rx);
@@ -1108,6 +1111,12 @@ fn video_worker(
                     "Media receive worker stopped unexpectedly",
                 ))
             });
+            // The receive thread can no longer open another interruption.
+            let open_start = recovery.lock().unwrap().start_ms.take();
+            if let Some(start) = open_start {
+                let elapsed = (started.elapsed().as_millis() as u64).saturating_sub(start);
+                state.quality.record_interruption_ms(elapsed);
+            }
             decode_result.and(rx_result)
         })();
         if let Err(error) = &result {
@@ -1303,14 +1312,159 @@ impl PlaybackRequests {
     }
 }
 
-fn successful_response(start: &str) -> bool {
-    start.starts_with("RTSP/1.0 200 ")
+const MAX_PENDING_IDRS: usize = 8;
+
+#[derive(Default)]
+struct SessionRequests {
+    sequence: u32,
+    // OPTIONS, SETUP, PLAY, input enable and TEARDOWN are each sent at most once.
+    // Remember them even after a response so only stale IDR replies are ignored.
+    controls: Vec<u32>,
+    pending_idrs: VecDeque<u32>,
 }
 
-fn nonfatal_idr_rejection(start: &str) -> bool {
-    ["RTSP/1.0 406 ", "RTSP/1.0 451 ", "RTSP/1.0 455 ", "RTSP/1.0 501 "]
-        .iter()
-        .any(|prefix| start.starts_with(prefix))
+impl SessionRequests {
+    fn next_control(&mut self) -> u32 {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        self.controls.push(self.sequence);
+        self.sequence
+    }
+
+    fn next_idr(&mut self) -> u32 {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        if self.pending_idrs.len() == MAX_PENDING_IDRS {
+            self.pending_idrs.pop_front();
+        }
+        self.pending_idrs.push_back(self.sequence);
+        self.sequence
+    }
+
+    fn response(&mut self, received: u32, start: &str) -> Result<Option<String>> {
+        let idr = self.pending_idrs.iter().position(|&seq| seq == received);
+        if let Some(index) = idr {
+            self.pending_idrs.remove(index);
+        } else if !self.controls.contains(&received) {
+            // Unsolicited, already answered or evicted IDR request.
+            return Ok(None);
+        }
+        let status = response_status(start);
+        if status == Some("200") {
+            return Ok(None);
+        }
+        let code = status.unwrap_or("unreadable status");
+        if idr.is_some() && nonfatal_idr_rejection(status) {
+            return Ok(Some(format!(
+                "Phone declined IDR refresh request ({code}); continuing session"
+            )));
+        }
+        Err(fail(
+            ReasonCode::RtspRequestRejected,
+            format!("The phone rejected a control request: {code}"),
+        ))
+    }
+}
+
+// The peer's free-form reason phrase can contain identifying information.
+fn response_status(start: &str) -> Option<&str> {
+    let (code, _) = start.strip_prefix("RTSP/1.0 ")?.split_once(' ')?;
+    (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(code)
+}
+
+fn nonfatal_idr_rejection(status: Option<&str>) -> bool {
+    matches!(status, Some("406" | "451" | "455" | "501"))
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    #[test]
+    fn reorder_window_starts_after_receive_and_expires_on_timeout() {
+        let clock = std::cell::Cell::new(0);
+        let wait = protocol::REORDER_WAIT_MS;
+        let mut reorder = RtpReorder::default();
+        reorder.push_items(1, 10, &[10], 0);
+        let (seq, arrival) = timed_receive(
+            || {
+                clock.set(wait);
+                12
+            },
+            || clock.get(),
+        );
+        assert!(reorder.push_items(1, seq, &[12], arrival).is_empty());
+        assert!(reorder.flush_items(2 * wait - 1).is_empty(), "packet aged while waiting for it");
+        let (_, timeout) = timed_receive(|| clock.set(2 * wait), || clock.get());
+        assert_eq!(reorder.flush_items(timeout), [ReorderItem::Gap(1), ReorderItem::Payload(vec![12])]);
+    }
+
+    #[test]
+    fn stale_idr_cannot_clear_a_newer_loss_or_its_refresh() {
+        let mut recovery = VideoRecovery::default();
+        recovery.loss(10);
+        let earlier = recovery.generation;
+        assert!(recovery.take_refresh());
+        recovery.loss(20);
+        assert_eq!(recovery.decoded(earlier, true, 2, 3), None);
+        assert!(recovery.take_refresh());
+        assert!(!recovery.take_refresh());
+        assert_eq!(recovery.decoded(recovery.generation, true, 3, 4), Some(10));
+    }
+
+    #[test]
+    fn buffered_idr_needs_new_output_and_expires_on_loss() {
+        let mut recovery = VideoRecovery::default();
+        recovery.loss(0);
+        let generation = recovery.generation;
+        assert_eq!(recovery.decoded(generation, true, 8, 8), None);
+        assert!(recovery.take_refresh());
+        assert_eq!(recovery.decoded(generation, false, 8, 8), None);
+        assert_eq!(recovery.decoded(generation, false, 8, 9), Some(0));
+        recovery.loss(50);
+        assert_eq!(recovery.decoded(recovery.generation, true, 9, 9), None);
+        recovery.loss(60);
+        assert_eq!(recovery.decoded(recovery.generation, false, 9, 10), None);
+        assert_eq!(recovery.decoded(recovery.generation, true, 10, 11), Some(50));
+        assert!(!recovery.take_refresh());
+    }
+
+    #[test]
+    fn response_diagnostics_omit_peer_text_even_on_malformed_status() {
+        let mut requests = SessionRequests::default();
+        let idr = requests.next_idr();
+        let warning = requests
+            .response(idr, "RTSP/1.0 501 PrivateName 00:11:22:33:44:55")
+            .unwrap()
+            .unwrap();
+        assert!(warning.contains("501") && !warning.contains("PrivateName") && !warning.contains("00:11"));
+        let setup = requests.next_control();
+        for (token, expected) in [("454", "454"), ("4540", "unreadable status"), ("+42", "unreadable status")] {
+            let line = format!("RTSP/1.0 {token} PrivateName 00:11:22:33:44:55");
+            let error = requests.response(setup, &line).unwrap_err();
+            let text = format!("{error:#}");
+            assert!(text.contains(expected) && !text.contains("PrivateName") && !text.contains("00:11"));
+        }
+    }
+
+    #[test]
+    fn late_idr_rejections_do_not_mask_control_failures() {
+        let mut requests = SessionRequests::default();
+        let first = requests.next_idr();
+        let control = requests.next_control();
+        let second = requests.next_idr();
+        let declined = "RTSP/1.0 455 Declined";
+        assert!(requests.response(first, declined).unwrap().is_some());
+        assert!(requests.response(second, "RTSP/1.0 200 OK").unwrap().is_none());
+        assert!(requests.response(second, declined).unwrap().is_none(), "already answered");
+        let oldest = requests.next_idr();
+        for _ in 0..MAX_PENDING_IDRS {
+            requests.next_idr();
+        }
+        assert!(requests.response(oldest, declined).unwrap().is_none(), "evicted");
+        assert!(requests.response(oldest + 1, declined).unwrap().is_some());
+        assert!(requests.response(control, declined).is_err());
+        let idr = requests.next_idr();
+        assert!(requests.response(idr, "RTSP/1.0 500 Error").is_err());
+    }
 }
 
 #[cfg(test)]
@@ -1496,9 +1650,9 @@ mod adapt_admission_tests {
         pending.play = Some(4);
         assert_eq!(pending.consume(4), Some(PlaybackResponse::Play));
         assert_eq!(pending.consume(4), None);
-        assert!(successful_response("RTSP/1.0 200 OK"));
-        assert!(!successful_response("RTSP/1.0 2000 OK"));
-        assert!(!successful_response("RTSP/1.0 200"));
+        assert_eq!(response_status("RTSP/1.0 200 OK"), Some("200"));
+        assert_eq!(response_status("RTSP/1.0 2000 OK"), None);
+        assert_eq!(response_status("RTSP/1.0 200"), None);
     }
 
     #[test]
@@ -1569,9 +1723,9 @@ mod adapt_admission_tests {
 
     #[test]
     fn only_known_nonfatal_idr_rejections_are_tolerated() {
-        assert!(nonfatal_idr_rejection("RTSP/1.0 501 Not Implemented"));
-        assert!(nonfatal_idr_rejection("RTSP/1.0 455 Method Not Valid in This State"));
-        assert!(!nonfatal_idr_rejection("RTSP/1.0 454 Session Not Found"));
-        assert!(!nonfatal_idr_rejection("RTSP/1.0 500 Internal Server Error"));
+        assert!(nonfatal_idr_rejection(response_status("RTSP/1.0 501 Not Implemented")));
+        assert!(nonfatal_idr_rejection(response_status("RTSP/1.0 455 Method Not Valid in This State")));
+        assert!(!nonfatal_idr_rejection(response_status("RTSP/1.0 454 Session Not Found")));
+        assert!(!nonfatal_idr_rejection(response_status("RTSP/1.0 500 Internal Server Error")));
     }
 }

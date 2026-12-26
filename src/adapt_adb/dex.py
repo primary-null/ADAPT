@@ -47,6 +47,12 @@ _SCRCPY_VERSION_RE = re.compile(
     r"\bscrcpy\s+v?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\b", re.IGNORECASE
 )
 _LOGICAL_SECTION_RE = re.compile(r"(?im)^\s*Logical Displays\s*:[^\r\n]*$")
+_LOGICAL_SIZE_RE = re.compile(r"\bsize\s*=\s*([0-9]{1,9})\b")
+_MISSING_SERVICE_NAME_RE = re.compile(r"(?i)(?:can't|cannot) find service:?[ \t]+([^\s,;]+)")
+# One DisplayInfo record.  Android 13 prints a stray quote after the display ID.
+_DISPLAY_INFO_RE = re.compile(
+    r'DisplayInfo\{".*", displayId ([0-9]+)"?(?:, displayGroupId -?[0-9]+"?)?((?:, FLAG_[A-Z0-9_]+)*), real '
+)
 _LOGICAL_HEADER_RE = re.compile(r"(?m)^\s*Display\s+([0-9]+)\s*:\s*$")
 _TOP_LEVEL_SECTION_RE = re.compile(r"(?m)^[A-Za-z][^:\r\n]*:[^\r\n]*$")
 
@@ -81,6 +87,7 @@ CLASSIFICATION_DISPLAY_FLAGS = "active_wireless_dex_display_flag"
 EVIDENCE_SOURCE_DISPLAY_FLAGS = "dumpsys_display_flags"
 FLAG_WIRELESS_DEX = "FLAG_WIRELESS_DEX_DISPLAY"
 FLAG_EXTERNAL_DEX_HOSTING = "FLAG_EXTERNAL_DEX_HOSTING"
+_DEX_FLAGS = (FLAG_WIRELESS_DEX, FLAG_EXTERNAL_DEX_HOSTING)
 DISPLAY_FLAGS_OBSERVED_ON = (
     "one Samsung phone on Android 17 (One UI 9) and one Samsung tablet on Android 16 (One UI 8), "
     "each during one live wireless DeX session"
@@ -191,6 +198,10 @@ def _probe_adb(
     combined = "\n".join(part for part in (stdout, stderr) if part).strip()
     if _DENIED_RE.search(combined):
         return ProbeResult("denied", reason="The read-only query was denied.")
+    asked = device_args[-1] if device_args[-2:-1] == ["dumpsys"] else None
+    named = _MISSING_SERVICE_NAME_RE.search(combined)
+    if asked and named and named.group(1).strip("'\".").lower() != asked and not stdout.strip().count("\n"):
+        return ProbeResult("error", reason="The reply was about a different Android service.")
     if _UNKNOWN_SERVICE_RE.search(combined):
         lines = [line for line in combined.splitlines() if line.strip()]
         return ProbeResult(
@@ -531,6 +542,27 @@ def parse_desktop_mode(text: str) -> dict[str, Any]:
     return _parse_synthetic_current_state(text)
 
 
+def _display_info_flags(block: str, display_id: int) -> tuple[list[str], bool]:
+    """(flags, readable) from the flag lists of one display's DisplayInfo records.
+
+    A display's name comes from outside and can spell anything, flag names too, so
+    only the list between the display ID and the size counts.  An ambiguous record,
+    or records that disagree about a DeX flag, make the flags unreadable.
+    """
+    lines = [line for line in block.splitlines() if "DisplayInfo{" in line]
+    records: list[set[str]] = []
+    for line in lines:
+        match = _DISPLAY_INFO_RE.search(line)
+        if not match or line.count("displayId") != 1 or int(match.group(1)) != display_id:
+            return [], False
+        records.append(set(re.findall(r"FLAG_[A-Z0-9_]+", match.group(2))))
+    if not records:
+        return [], not any(flag in block for flag in _DEX_FLAGS)
+    if any(len({flag in record for record in records}) > 1 for flag in _DEX_FLAGS):
+        return [], False
+    return sorted(set().union(*records)), True
+
+
 def parse_logical_displays(text: str) -> dict[str, Any]:
     """Parse only IDs in the ``Logical Displays`` section of dumpsys.
 
@@ -558,6 +590,14 @@ def parse_logical_displays(text: str) -> dict[str, Any]:
             "reason": "Unrecognized dumpsys display format: no logical display blocks found.",
         }
 
+    declared = _LOGICAL_SIZE_RE.search(section_match.group(0))
+    if declared and int(declared.group(1)) != len(headers):
+        return {
+            "status": "unknown",
+            "items": [],
+            "reason": f"The display list is incomplete: it declares {declared.group(1)} displays and shows {len(headers)}.",
+        }
+
     items: list[dict[str, Any]] = []
     seen: set[int] = set()
     for index, header in enumerate(headers):
@@ -576,7 +616,7 @@ def parse_logical_displays(text: str) -> dict[str, Any]:
         name_match = re.search(r'DisplayInfo\{"([^"]*)"', block)
         resolution_match = re.search(r"\breal\s+([0-9]+)\s*x\s*([0-9]+)\b", block)
         density_match = re.search(r"\bdensity\s+([0-9]+)\b", block)
-        flags = sorted(set(re.findall(r"\bFLAG_[A-Z0-9_]+\b", block)))
+        flags, flags_readable = _display_info_flags(block, header_id)
         items.append(
             {
                 "id": header_id,
@@ -590,6 +630,7 @@ def parse_logical_displays(text: str) -> dict[str, Any]:
                 "density_dpi": int(density_match.group(1)) if density_match else None,
                 "flags": flags,
                 "metadata_status": "observed" if name_match else "partial",
+                **({} if flags_readable else {"flags_status": "unreadable"}),
             }
         )
 
@@ -611,7 +652,7 @@ def evaluate_display_flag_evidence(displays: dict[str, Any]) -> dict[str, Any]:
       so the desktop cannot be located), another display also hosting DeX, or
       FLAG_EXTERNAL_DEX_HOSTING without FLAG_WIRELESS_DEX_DISPLAY (possibly wired
       DeX, never observed).
-    * no flagged display, or an unreadable display list: ``unknown``.  This never
+    * no flagged display, or an unreadable display list or flag list: ``unknown``.  This never
       says DeX is inactive; it says no active DeX display was observed.
 
     Only flags already extracted by ``parse_logical_displays`` are used.  The
@@ -628,6 +669,20 @@ def evaluate_display_flag_evidence(displays: dict[str, Any]) -> dict[str, Any]:
             "reason": (
                 f"{absent} and 'dumpsys display' could not be read, so no display flags "
                 "were evaluated and no active DeX display was observed."
+            ),
+            "flagged_displays": [],
+        }
+
+    unreadable = [item["id"] for item in displays["items"] if item.get("flags_status") == "unreadable"]
+    if unreadable:
+        ids = ", ".join(map(str, unreadable))
+        return {
+            "outcome": "displays_unknown",
+            "display_id": None,
+            "issues": [f"The flags of logical display {ids} are ambiguous or contradictory."],
+            "reason": (
+                f"{absent} and the flags of logical display {ids} are ambiguous or contradictory, "
+                "so no active DeX display was observed."
             ),
             "flagged_displays": [],
         }

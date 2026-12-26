@@ -4,6 +4,27 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.5.1
+
+### Fixed
+
+- **Wireless DeX sound survives a lost picture packet.** The receiver used to drop the sound it was putting
+  together whenever any packet went missing.
+- **The picture recovers reliably when two losses come close together,** and a phone that turns down a request
+  for a fresh picture no longer ends the session.
+- **`adapt dex receiver-status` says when the receiver has stopped working,** for example after Wi-Fi was turned
+  off, instead of "starting". A damaged status file no longer crashes it.
+- **`adapt dex receiver-check` notices a missing Rust compiler.**
+
+### Security
+
+- **DeX detection reads only the display's real flags.** A display name that spells them, or an incomplete
+  display list, is no longer taken for a DeX desktop.
+- **`adapt dex pc-attach` checks the device and its Android user once more** right before the window opens.
+- **Text a phone sends when it refuses a request stays out of the receiver's log and status file.**
+
+Rebuild the receiver to get its fixes.
+
 ## 0.5.0
 
 ### Added

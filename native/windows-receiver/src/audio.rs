@@ -602,15 +602,17 @@ mod device {
         render: IAudioRenderClient,
         capacity: u32,
         channels: usize,
-        event: Option<HANDLE>,
+        // Last, so the client that signals it is released first.
+        event: Option<OwnedEvent>,
     }
 
-    impl Drop for Output {
+    /// Closes the event however opening the device ends.
+    struct OwnedEvent(HANDLE);
+
+    impl Drop for OwnedEvent {
         fn drop(&mut self) {
-            if let Some(event) = self.event.take() {
-                unsafe {
-                    let _ = CloseHandle(event);
-                }
+            unsafe {
+                let _ = CloseHandle(self.0);
             }
         }
     }
@@ -699,7 +701,7 @@ mod device {
             device: &windows::Win32::Media::Audio::IMMDevice,
             wave: &WAVEFORMATEX,
             base_flags: u32,
-        ) -> Result<(IAudioClient, Option<HANDLE>)> {
+        ) -> Result<(IAudioClient, Option<OwnedEvent>)> {
             let client: IAudioClient = device
                 .Activate(CLSCTX_ALL, None)
                 .context("could not open the audio output device")?;
@@ -711,11 +713,8 @@ mod device {
                 wave,
                 None,
             )?;
-            let event = CreateEventW(None, false, false, None)?;
-            if let Err(error) = client.SetEventHandle(event) {
-                let _ = CloseHandle(event);
-                return Err(error.into());
-            }
+            let event = OwnedEvent(CreateEventW(None, false, false, None)?);
+            client.SetEventHandle(event.0)?;
             Ok((client, Some(event)))
         }
 
@@ -728,9 +727,9 @@ mod device {
         }
 
         pub fn wait(&self, fallback: Duration) {
-            if let Some(event) = self.event {
+            if let Some(event) = &self.event {
                 unsafe {
-                    let _ = WaitForSingleObject(event, 20);
+                    let _ = WaitForSingleObject(event.0, 20);
                 }
             } else {
                 thread::sleep(fallback);

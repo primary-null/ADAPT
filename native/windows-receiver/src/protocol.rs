@@ -290,6 +290,8 @@ const FAR_JUMP_STREAK: u32 = 32;
 pub enum ReorderItem {
     Payload(Vec<u8>),
     Gap(u16),
+    /// Source or sequence reset: the amount of missing data is unknown.
+    Reset,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -365,6 +367,7 @@ impl RtpReorder {
             match item {
                 ReorderItem::Payload(bytes) => ready.push(bytes),
                 ReorderItem::Gap(gap) => skipped = skipped.saturating_add(gap),
+                ReorderItem::Reset => skipped = skipped.saturating_add(1),
             }
         }
         (ready, skipped)
@@ -382,7 +385,7 @@ impl RtpReorder {
         if self.source != Some(source) {
             if self.source.is_some() {
                 self.stats.ssrc_resets = self.stats.ssrc_resets.saturating_add(1);
-                items.push(ReorderItem::Gap(1));
+                items.push(ReorderItem::Reset);
                 self.stats.gaps = self.stats.gaps.saturating_add(1);
             }
             self.source = Some(source);
@@ -448,7 +451,7 @@ impl RtpReorder {
                     self.far_streak = 0;
                     self.stats.gaps = self.stats.gaps.saturating_add(1);
                     self.stats.packets_lost = self.stats.packets_lost.saturating_add(1);
-                    items.push(ReorderItem::Gap(1));
+                    items.push(ReorderItem::Reset);
                     self.next = sequence.wrapping_add(1);
                     self.max_seen = sequence;
                     items.push(ReorderItem::Payload(payload.to_vec()));
@@ -582,6 +585,10 @@ mod tests {
         assert_eq!(reorder.push(2, u16::MAX, &[1], 70), (vec![vec![1]], 1));
         assert_eq!(reorder.push(2, 0, &[2], 71).0, vec![vec![2]]);
         assert_eq!(reorder.stats().ssrc_resets, 1);
+        assert_eq!(
+            reorder.push_items(3, 1, &[3], 72),
+            vec![ReorderItem::Reset, ReorderItem::Payload(vec![3])]
+        );
     }
 
     fn rtp(sequence: u16, ssrc: u32, payload: &[u8]) -> Vec<u8> {
@@ -787,7 +794,7 @@ mod tests {
                 assert_eq!(i, FAR_JUMP_STREAK - 1);
                 assert_eq!(
                     items,
-                    vec![ReorderItem::Gap(1), ReorderItem::Payload(vec![i as u8])]
+                    vec![ReorderItem::Reset, ReorderItem::Payload(vec![i as u8])]
                 );
                 resynced = true;
             }

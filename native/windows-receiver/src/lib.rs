@@ -14,3 +14,5 @@ pub mod transport_stream;
 #[cfg(windows)]
 pub mod ui;
 pub mod adapt_trace;
+#[cfg(any(windows, test))]
+mod sky;

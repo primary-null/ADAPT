@@ -4,6 +4,31 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.5.2
+
+### Added
+
+- **A living sky while the wireless DeX receiver waits.** The planets of our solar system drift by and shooting
+  stars cross the sky, both reflected in the water below.
+- **Sound has its own switch in the receiver's settings.**
+
+### Changed
+
+- **The receiver has a new settings menu.** Everything is in one place: how the connection is doing, picture
+  quality, sound, scrolling, the window and which phones may connect.
+
+### Fixed
+
+- **The last picture no longer stays on the screen after your phone disconnects.** The waiting screen returns.
+- **A mouse button held down when the connection ends no longer stays pressed** in the next session.
+
+### Security
+
+- **Saving a setting can no longer loosen who may connect.** If the saved settings changed or were damaged in the
+  meantime, the stricter choice wins.
+
+Rebuild the receiver to get these changes.
+
 ## 0.5.1
 
 ### Fixed

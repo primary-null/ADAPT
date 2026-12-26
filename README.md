@@ -125,7 +125,7 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-96 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+97 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 
@@ -182,7 +182,9 @@ Test records are in [Validation](docs/validation.md), and every known limit is i
 adapt desktop open
 ```
 
-This opens your phone's own desktop on your computer, with sound, mouse and keyboard, sized for your screen: DeX on Samsung, Android's desktop on Pixel. It needs a Samsung phone or tablet with One UI 8 or newer, or a Pixel with Android 17 or newer, connected for debugging by cable or Wi-Fi, and [scrcpy](https://github.com/Genymobile/scrcpy) (`adapt tools install scrcpy`). With more than one device, add part of its name: `adapt desktop open s25`.
+This opens your phone's own desktop on your computer, with sound, mouse and keyboard, sized for your screen: DeX on Samsung, Android's desktop on Pixel. It needs a Samsung phone or tablet with One UI 8 or newer, or a Pixel with Android 16 or newer (Android 17 for windows with title bars), connected for debugging by cable or Wi-Fi, and [scrcpy](https://github.com/Genymobile/scrcpy) (`adapt tools install scrcpy`). With more than one device, add part of its name: `adapt desktop open s25`.
+
+To put apps side by side, use `adapt desktop app youtube --place left` and `adapt desktop app chrome --place right`.
 
 ## Wireless Samsung DeX on your computer (beta)
 

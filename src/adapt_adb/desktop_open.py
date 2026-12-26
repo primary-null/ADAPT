@@ -1,7 +1,7 @@
 """`adapt desktop open`: a phone's own desktop in a window on this computer, over debugging.
 
 On One UI 8 and newer, Samsung shows its DeX desktop on a new virtual display; Pixels on Android 17
-and newer show Android's own desktop there. scrcpy makes that display, sized for this computer's
+and newer show Android's own desktop there, and on Android 16 a simpler one. scrcpy makes that display, sized for this computer's
 screen, and closes it with the window. No phone setting changes. `adapt dex open` is the same for
 Samsung devices only. The choice of phone is never a guess: exactly one must fit, otherwise the
 command lists them.
@@ -33,7 +33,8 @@ from adapt_adb.progress import operation
 
 MIN_ONE_UI = 80000  # One UI 8.0; ro.build.version.oneui is major * 10000 + minor * 100
 MIN_API = 36
-PIXEL_MIN_API = 37
+PIXEL_MIN_API = 36
+PIXEL_FULL_API = 37  # Android 16 floats windows but gives them no title bar
 PIXEL_MIN_SCRCPY = (5, 1, 0)  # older versions show a launcher whose icons do nothing
 DESKTOP_FLAG_SCRCPY = (5, 2, 0)  # from here on scrcpy gives a display desktop features only when asked
 FREEFORM = "android.software.freeform_window_management"
@@ -158,7 +159,7 @@ def choose(phones: list[dict[str, Any]], wanted: str | None, *, makers: tuple[st
     if phones:
         old = phones[0]
         if old["maker"] == "google":
-            raise tagged(DetectionError(f"{_label(old)} is not ready. It needs Android 17 or newer, with freeform windows turned on "
+            raise tagged(DetectionError(f"{_label(old)} is not ready. It needs Android 16 or newer, with freeform windows turned on "
                                         "in Developer options."), "desktop.open_unsupported")
         raise tagged(DetectionError(f"{_label(old)} has {_one_ui(old['one_ui']) if old['one_ui'] else 'an unknown One UI version'}. "
                                     "This needs One UI 8 or newer. Use wireless DeX with the ADAPT receiver instead."), "desktop.open_unsupported")
@@ -193,11 +194,14 @@ def open_desktop(phone: str | None = None, *, makers: tuple[str, ...] = ("samsun
         argv.append("--fullscreen")
     report = {"schema_version": 1, "serial": target, "device": _label(chosen), "system": _one_ui(chosen["one_ui"]) if chosen["maker"] == "samsung" else f"Android API {chosen['api']}",
               "size": geometry, "dpi": density, "sound": sound, "scrcpy_version": version, "argv": argv}
+    basic = chosen["maker"] == "google" and chosen["api"] < PIXEL_FULL_API
+    report["desktop"] = "basic" if basic else "full"
     if dry_run:
         return {**report, "status": "preview", "note": "Nothing was opened."}
     pid = mirror.launch(argv, adb)
+    windows = "On Android 16, open apps as windows with adapt desktop app, for example: adapt desktop app chrome --place left. " if basic else ""
     return {**report, "status": "open", "pid": pid, "picture": "not_verified",
-            "note": "Close the window to end the desktop. Dropping an APK file on the window installs it on the phone; "
+            "note": windows + "Close the window to end the desktop. Dropping an APK file on the window installs it on the phone; "
                     "other files go to its Download folder."}
 
 

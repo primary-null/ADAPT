@@ -121,12 +121,19 @@ def test_a_pixel_opens_androids_own_desktop_when_the_option_is_on(host):
     assert launched[0][launched[0].index("--window-title") + 1] == "ADAPT Desktop - Pixel"
 
 
-@pytest.mark.parametrize("option, api", [("0", "37"), ("null", "37"), ("1", "36")])
+@pytest.mark.parametrize("option, api", [("0", "37"), ("null", "37"), ("1", "35")])
 def test_a_pixel_that_is_not_ready_says_what_it_needs(host, option, api):
     phones, launched = host
     phones["p"] = {**phone("Pixel", "", api, maker="Google"), "enable_freeform_support": option}
     result = run()
     assert result.exit_code == 2 and launched == [] and "Developer options" in result.stderr
+
+
+def test_android_16_gets_a_basic_desktop_and_says_how_to_open_windows(host):
+    phones, launched = host
+    phones["p"] = {**phone("Pixel", "", "36", maker="Google"), "enable_freeform_support": "1"}
+    report = json.loads(run("--json").stdout)
+    assert launched and report["desktop"] == "basic" and "adapt desktop app" in report["note"]
 
 
 def test_no_samsung_device_and_locked_out_devices(host):

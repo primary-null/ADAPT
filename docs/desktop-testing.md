@@ -15,10 +15,22 @@ computer, with sound, mouse and keyboard. No monitor or adapter is needed.
 |---|---|---|
 | Samsung | DeX | One UI 8 or newer, scrcpy 3.1+ |
 | Pixel | Android's desktop | Android 17 or newer, freeform windows on in Developer options, scrcpy 5.1+ |
+| Pixel | Taskbar, and windows without title bars | Android 16, freeform windows on in Developer options, scrcpy 5.1+ |
 
 The phone must be unlocked and connected for debugging, by cable or Wi-Fi. No phone
 setting changes, and closing the window ends the desktop. If a Pixel shows no taskbar,
 turn on desktop experience features in Developer options and restart it.
+
+### Open and place windows
+
+```text
+adapt desktop app youtube --place left
+adapt desktop app chrome --place right
+```
+
+This opens an app as a window on the desktop, or moves its window: `left`, `right`, `full`
+or `center`. On Android 16, an app that is already running stays full screen. Add
+`--restart` to make it a window; this closes the app first, so save your work in it.
 
 ## Test an app in a separate display
 

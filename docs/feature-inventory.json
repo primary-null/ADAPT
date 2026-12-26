@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 113,
-    "visible_leaf_commands": 96,
+    "visible_cli_entries": 114,
+    "visible_leaf_commands": 97,
     "visible_groups_including_root": 17,
     "hidden_aliases": 2,
     "mcp_tools": 39,
@@ -325,6 +325,7 @@
       "evidence": "Virtual display planning, parameter validation, and scrcpy command construction tested in tests/test_desktop.py. desktop inspect read values with 0.1.1 on three Samsung devices on 2026-11-14.",
       "boundary": "Virtual displays test Android multi-window app behavior; they do not prove Samsung DeX or desktop window manager decorations.",
       "mapped_cli_commands": [
+        "adapt desktop app",
         "adapt desktop enable",
         "adapt desktop inspect",
         "adapt desktop open",

@@ -10,7 +10,9 @@ GitHub release notes.
 
 - **`adapt desktop open` opens your phone's own desktop on your computer,** with sound, mouse and keyboard, sized
   for your screen: DeX on Samsung with One UI 8 or newer, and Android's desktop on Pixel with Android 17 or newer.
+  Pixels with Android 16 get a basic desktop: a taskbar, and windows without title bars.
   It works over a cable or Wi-Fi debugging. `adapt dex open` does the same for Samsung devices only.
+- **`adapt desktop app` opens an app as a window on that desktop** and places it left, right, full or center.
 - **`adapt desktop start --audio` plays the phone's sound on your computer.**
 
 ### Changed

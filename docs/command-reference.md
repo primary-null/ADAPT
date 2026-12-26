@@ -1,6 +1,6 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **96 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **97 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 114 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
 This reference describes 0.5.2. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
@@ -1120,6 +1120,28 @@ Observe desktop settings, advertised features and current displays.
 adapt desktop inspect -s SERIAL --json
 ```
 
+### `adapt desktop app`
+
+Open an app as a window on the open desktop, or move its window: left, right, full or center.
+
+**Effects.** Opens an app on the device. `--restart` closes the app first. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | argument | text | yes |  | Package name, or a part of it that fits one app: `chrome`, `youtube`. |
+| `place` | `--place` | text | no | `center` | `left`, `right`, `full` or `center`. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several desktops are open. |
+| `restart` | `--restart` | flag | no | off | Close the app first. Needed when an open app fills the desktop. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Works on a desktop opened with [`adapt desktop open`](#adapt-desktop-open) or `adapt desktop start`.
+- On Android 16, an app that is already running stays full screen. `--restart` makes it a window; save your work in the app first.
+
+```text
+adapt desktop app youtube --place left
+adapt desktop app chrome --place right
+```
+
 ### `adapt desktop open`
 
 Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and keyboard.
@@ -1137,7 +1159,7 @@ Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and 
 | `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON report. |
 
-- Samsung devices show DeX and need One UI 8 or newer. Pixels show Android's desktop and need Android 17 or newer with freeform windows on in Developer options.
+- Samsung devices show DeX and need One UI 8 or newer. Pixels show Android's desktop and need Android 16 or newer with freeform windows on in Developer options. On Android 16 the desktop is basic: windows have no title bar, so open and place them with [`adapt desktop app`](#adapt-desktop-app).
 - Needs debugging by cable or Wi-Fi, an unlocked device, and scrcpy 3.1+ for Samsung or 5.1+ for Pixel. From scrcpy 5.2 it adds `--vd-desktop-mode`.
 - Opens only when exactly one device fits; otherwise it lists them. A device connected by cable and Wi-Fi counts once, and the cable is used.
 - `auto` keeps the shape of your main screen, up to 2560 pixels wide.

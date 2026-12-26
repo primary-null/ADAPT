@@ -1109,9 +1109,12 @@ Offline preview of a separate app display; no device access or writes.
 | `size` | `--size` | text | no | `1920x1080` | Display size `WIDTHxHEIGHT`; each side 320-4096 pixels. |
 | `dpi` | `--dpi` | integer | no | `160` | Display density, 80-640. |
 | `view_only` | `--view-only` | flag | no | off | Pass `--no-control` to scrcpy so the mirror cannot send input. |
+| `audio` | `--audio` | flag | no | off | Play the phone's sound on your computer instead of the phone. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
 - Plans `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content`.
+- `--audio` leaves out `--no-audio` and needs Android 11 or newer.
+- Right-click, middle-click and the forward button reach the app, and the mouse's back button goes back (`--mouse-bind=++b+`). `--view-only` sends nothing.
 
 ```text
 adapt desktop plan -s SERIAL --app com.example.app --size 1920x1080 --dpi 160 --json
@@ -1130,6 +1133,7 @@ Start one confirmed app/display session; leave existing mirrors open.
 | `size` | `--size` | text | no | `1920x1080` | Display size `WIDTHxHEIGHT`; each side 320-4096 pixels. |
 | `dpi` | `--dpi` | integer | no | `160` | Display density, 80-640. |
 | `view_only` | `--view-only` | flag | no | off | Pass `--no-control` to scrcpy so the mirror cannot send input. |
+| `audio` | `--audio` | flag | no | off | Play the phone's sound on your computer instead of the phone. |
 | `yes` | `--yes` | flag | no | off | Required: launches one scrcpy process creating a virtual display. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 

@@ -4,6 +4,17 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **`adapt desktop start --audio` plays the phone's sound on your computer.**
+
+### Changed
+
+- **The mouse works like a desktop mouse in `adapt desktop start`.** Right-click opens menus, and the back button
+  goes back instead of showing recent apps.
+
 ## 0.5.2
 
 ### Added

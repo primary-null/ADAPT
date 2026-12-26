@@ -21,7 +21,9 @@ transport, restart ADB or invoke root. The required package avoids depending on
 a secondary-display launcher. Some apps refuse or redirect secondary launches.
 
 `--view-only` disables control but still launches the app/display after consent.
-Audio is disabled. On normal close, scrcpy removes its display; the
+`--audio` plays the phone's sound on your computer instead of the phone (Android 11 or
+newer). Right-click opens menus and the mouse's back button goes back.
+Without it, sound stays on the phone. On normal close, scrcpy removes its display; the
 `--no-vd-destroy-content` flag requests moving apps back to the phone. This flag
 is available in 3.1+, though basic virtual displays appeared in 3.0. Process
 creation reports `process_started` and stream health `not_verified`, not proven

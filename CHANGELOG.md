@@ -34,6 +34,8 @@ GitHub release notes.
   stops working, and puts your setting back.
 - **`adapt app network-trial` runs a flow at normal speed and again on a slow connection,** measures that the
   connection really was slow, and removes the limit.
+- **`adapt app resilience` checks whether half-finished work survives** leaving your app, and Android closing it in
+  the background.
 
 ### Changed
 

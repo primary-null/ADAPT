@@ -112,8 +112,8 @@ PROFILES: tuple[ProfileSpec, ...] = (
         "lifecycle-stress", "Don't keep activities, show background ANRs and the first-crash dialog.",
         (_s("dont_keep_activities", "1"), _s("show_background_anrs", "1"), _s("show_first_crash_dialog", "1")),
         needs_effect_check=True,
-        effect_check="Leave the app and come back to it, then look for the activity being recreated in the lifecycle log; "
-                     "whether a shell write of the setting takes effect without a reboot is not verified.",
+        effect_check="Leave the app and come back to it, then look for the activity being recreated in the lifecycle log. On Android 17 "
+                     "Don't keep activities had no effect right after the write; `adapt app resilience` tests an app that Android closed.",
         notes="Settings only: killing the app process and rotating the screen stay separate steps you run yourself.",
         omitted="am kill, send-trim-memory and rotation are one-time actions, not restorable state.",
     ),

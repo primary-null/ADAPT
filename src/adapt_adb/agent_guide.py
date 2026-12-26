@@ -283,6 +283,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "app memory-trend": "acts_on_device", "app native-check": "reads_device",
     "app trace-flow": "acts_on_device",
     "app network-trial": "acts_on_device",
+    "app resilience": "acts_on_device",
     "flow matrix": "acts_on_device",
     "flow check": "reads_host", "flow run": "acts_on_device",
     "logs capture": "reads_device", "logs guide": "reads_host", "logs diagnostic": "reads_device",

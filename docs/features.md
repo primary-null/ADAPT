@@ -153,7 +153,7 @@ adapt everything --yes --device SERIAL --json
 | `stay-awake` | ORs the **USB bit (2)** into `stay_on_while_plugged_in`, **preserving AC/wireless bits** | Needs USB power; does not unlock or override device policy; readback is not proof of wakefulness; refuses unknown values |
 | `desktop-testing` | `enable_freeform_support` = 1, `force_desktop_mode_on_external_displays` = 1 | API 29-37 only; may need a manual reboot; OEM may ignore |
 | `layout-debug` | `debug.layout` = true, `debug_view_attributes` = 1 | API 29-37; app restart and an effect check |
-| `lifecycle-stress` | Don't keep activities, show background ANRs, first-crash dialog | Settings only (`am kill` and rotation are your steps); whether the shell write takes effect without a reboot is not verified |
+| `lifecycle-stress` | Don't keep activities, show background ANRs, first-crash dialog | Settings only (`am kill` and rotation are your steps); on Android 17 Don't keep activities had no effect right after the write; use `adapt app resilience` to test an app that Android closed |
 | `performance-capture` | `cmd package compile -m speed-profile -f PKG`, USB stay-awake | Needs `--package`; **restore is approximate** (`compile --reset`) |
 | `battery-doze` | `cmd battery unplug`, Doze `force-idle`, standby bucket `rare` with `--package` | USB only (refused over wireless adb); **restore is approximate** for Doze |
 | `rtl-large-font` | `debug.force_rtl` (property and setting), `font_scale`, `wm density`, per-app locale `ar` with `--package` (Android 13+) | App restart and an effect check; Samsung may clamp the font scale |
@@ -189,7 +189,7 @@ adapt everything --yes --device SERIAL --json
 
 `app crash` *(since 0.4.0)* reports an app's last crash or freeze with its exception, stack and first app frame. `app perf` *(since 0.4.0)* reports frame times and memory, and `--cold-start` measures how long the app takes to open ([details](app-evidence.md)).
 
-`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)). `adapt flow matrix` runs one at several font sizes, screen widths, animation speeds or themes and puts your setting back ([details](flow-matrix.md)). `adapt app network-trial` runs one again on a slow connection and measures that it really was slow ([details](network-trial.md)).
+`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)). `adapt flow matrix` runs one at several font sizes, screen widths, animation speeds or themes and puts your setting back ([details](flow-matrix.md)). `adapt app network-trial` runs one again on a slow connection and measures that it really was slow ([details](network-trial.md)). `adapt app resilience` checks whether what a flow left half-finished is still there after leaving the app, and after Android closes it in the background ([details](app-resilience.md)).
 
 **`adapt input text` (since 0.3.0)** | MCP `type` | *Offline-tested*
 

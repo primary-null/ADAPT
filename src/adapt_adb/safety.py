@@ -618,6 +618,7 @@ _URI_WORD = f"'{_URI_BODY_PATTERN}{{1,{MAX_URI_LENGTH}}}'"
 _COORD = r"[0-9]{1,5}"
 _INSTRUMENT = ("shell", "am", "instrument", "-w", "-r")
 _START_VIEW = ("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d")
+_START_LAUNCHER = ("shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
 _RESOLVE = (
     "shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER",
@@ -661,7 +662,11 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
     "launcher_resolve": _shape(*_RESOLVE, _PKG),
     "app_start": _shape("shell", "am", "start", "-n", _COMPONENT),
     "app_start_wait": _shape("shell", "am", "start", "-W", "-n", _COMPONENT),
+    "app_return": _shape("shell", "am", "start", "-f", "0x10200000", "-n", _COMPONENT),
+    "app_return_launcher": _shape(*_START_LAUNCHER, "-f", "0x10200000", "-n", _COMPONENT),
+    "app_return_launcher_package": _shape(*_START_LAUNCHER, "-f", "0x10200000", "-n", _COMPONENT, "-p", _PKG),
     "app_force_stop": _shape("shell", "am", "force-stop", _PKG),
+    "app_kill_background": _shape("shell", "am", "kill", "--user", re.compile(r"[0-9]{1,5}"), _PKG),
     "app_pid": _shape("shell", "pidof", _PKG),
     "memory_process_stat": _shape("shell", "cat", re.compile(r"/proc/[1-9][0-9]{0,9}/stat")),
     "memory_services": _shape("shell", "dumpsys", "activity", "services", _PKG),

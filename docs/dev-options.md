@@ -167,7 +167,7 @@ ADAPT cannot read, Auto Blocker can make every write fail).
 What each new profile writes:
 
 - **`layout-debug`**: property `debug.layout=true` (show layout bounds) and global `debug_view_attributes=1`.
-- **`lifecycle-stress`**: global `always_finish_activities=1` (Don't keep activities), secure `anr_show_background=1` and `show_first_crash_dialog_dev_option=1`. Settings only: `am kill`, memory trims and rotation stay separate steps you run yourself.
+- **`lifecycle-stress`**: global `always_finish_activities=1` (Don't keep activities), secure `anr_show_background=1` and `show_first_crash_dialog_dev_option=1`. On Android 17, Don't keep activities had no effect right after the write; [`adapt app resilience`](app-resilience.md) tests an app that Android closed. Settings only: `am kill`, memory trims and rotation stay separate steps you run yourself.
 - **`performance-capture`**: `cmd package compile -m speed-profile -f PKG` and the USB stay-awake bit. Leave animation scales at 1 (`fast-ui` invalidates frame numbers) and reset frame stats yourself (`dumpsys gfxinfo PKG reset`).
 - **`battery-doze`**: `cmd battery unplug`, `dumpsys deviceidle force-idle` and, with `--package`, the `rare` standby bucket. Turn the screen off first. Refused over wireless adb.
 - **`rtl-large-font`**: property and global setting `debug.force_rtl`, `font_scale` (1.3, or 2.0 from Android 14), `wm density` about 1.15 times the physical density and, with `--package` on Android 13 or later, the per-app locale `ar`. The system language cannot be changed from the shell.

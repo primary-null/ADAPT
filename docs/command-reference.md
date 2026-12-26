@@ -1645,6 +1645,28 @@ Run a flow at normal speed and on a slow connection, and measure that it really 
 adapt app network-trial -s SERIAL --package com.example.app --flow load.flow.json --measure-url http://files.example.com/test.bin --snapshot net.json --yes
 ```
 
+### `adapt app resilience`
+
+Check whether half-finished work survives leaving your app, and Android closing it in the background.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow, presses HOME and returns to your app. If the text is still there, it does so again and ends your app's background process before returning. It changes no setting and clears no app data.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file that leaves a half-finished screen, such as a draft. |
+| `expect_text` | `--expect-text` | text | yes |  | The whole text of one element that must still be there. |
+| `expect_id` | `--expect-id` | text | no |  | Resource ID of the element that must show the text. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed or blocked; 2 refused or nothing proven; 130 cancelled. See [Check that half-finished work survives](app-resilience.md).
+
+```text
+adapt app resilience -s SERIAL --package com.example.app --flow draft.flow.json --expect-text "Dear diary" --yes
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.

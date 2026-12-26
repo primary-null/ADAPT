@@ -74,6 +74,8 @@ def parse_package_dump(text: str, package: str) -> dict[str, Any]:
     """Only direct fields in one exact Package block may establish flags."""
     result = {"status": "unknown", "version_code": None, "version_name": None,
               "debuggable": None, "profileable_by_shell": None}
+    # An updated preinstalled app is listed again there, with the factory version it replaced.
+    text = re.split(r"(?m)^Hidden system packages:\s*$", text, maxsplit=1)[0]
     headers = list(re.finditer(r"(?m)^( *)Package \[" + re.escape(package) + r"\] \([^\r\n)]*\):\s*$", text))
     if len(headers) != 1:
         return result

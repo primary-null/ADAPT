@@ -1623,6 +1623,28 @@ See which step of a flow is slow: late frames and what the main thread was doing
 adapt app trace-flow -s SERIAL --package com.example.app --flow scroll.flow.json --seconds 10 --yes
 ```
 
+### `adapt app network-trial`
+
+Run a flow at normal speed and on a slow connection, and measure that it really was slow.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow twice, limits all downloads on the phone during the second run, removes the limit, downloads up to about 5 MB for measuring and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact serial of a phone on a USB cable. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file to run twice, for example one that loads a page. |
+| `measure_url` | `--measure-url` | text | yes |  | An `http://` file of at least 400 kB that the phone can open. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original value for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Test your app on a slow connection](network-trial.md).
+
+```text
+adapt app network-trial -s SERIAL --package com.example.app --flow load.flow.json --measure-url http://files.example.com/test.bin --snapshot net.json --yes
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.
@@ -1667,6 +1689,29 @@ adapt flow check login.flow.json --json
 ```text
 adapt flow run login.flow.json -s SERIAL
 adapt flow run login.flow.json -s SERIAL --var NAME=VALUE --yes --json
+```
+
+### `adapt flow matrix`
+
+Run a flow at several values of one display setting, then put the setting back.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow once for each value, changes one setting and restores it, and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | (argument) | path | yes |  | The `.flow.json` file to run once for each value. |
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `axis` | `--axis` | text | yes |  | The one setting to change: `font-size`, `animator`, `dark-mode` or `width`. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original value for recovery. |
+| `values` | `--values` | text | no |  | Values to try, separated by commas, at most six. Without it, a short fixed list. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Try a flow at several display settings](flow-matrix.md).
+
+```text
+adapt flow matrix form.flow.json -s SERIAL --package com.example.app --axis font-size --values 0.85,1.3 --snapshot run.json --yes
 ```
 
 ## `adapt logs`

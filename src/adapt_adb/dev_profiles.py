@@ -17,6 +17,7 @@ from typing import Any
 
 from adapt_adb.android_support import MAX_VERIFIED_API
 from adapt_adb.dev_entries import COMMAND_BY_NAME, PROPERTY_BY_NAME, SETTING_BY_NAME
+from adapt_adb.dev_entries import ValueRule, enum, pattern
 
 OEM_LAYERS = ("pixel", "samsung", "other")
 MIN_API = 29
@@ -33,6 +34,8 @@ class StepSpec:
     max_api: int | None = None
     option: str | None = None        # None: always; otherwise only when this option is chosen
     package: bool = False            # per-app step: needs the package
+    trial: ValueRule | None = None   # TRIAL_PROFILES only: the values a trial may write
+    originals: ValueRule | None = None  # TRIAL_PROFILES only: refuse any other original
 
 
 @dataclass(frozen=True)
@@ -183,6 +186,22 @@ PROFILES: tuple[ProfileSpec, ...] = (
 PROFILE_BY_NAME = {item.name: item for item in PROFILES}
 PROFILE_NAMES: tuple[str, ...] = tuple(item.name for item in PROFILES)
 LEGACY_PROFILE_NAMES = ("fast-ui", "touches", "stay-awake", "desktop-testing")
+
+# One control each, for a trial that writes several values under one snapshot. They are not in
+# PROFILES because the value comes from the trial, so nobody can apply one by name. Their snapshots
+# are restored like any other.
+TRIAL_PROFILES: tuple[ProfileSpec, ...] = (
+    ProfileSpec("trial-font-size", "Try several font sizes.",
+                (_s("font_scale", trial=ValueRule(minimum="0.85", maximum="2.0")),), api_gate=False, max_api=None),
+    ProfileSpec("trial-animator", "Try several animator duration scales.",
+                (_s("animator_duration_scale", trial=ValueRule(minimum="0", maximum="10")),), api_gate=False, max_api=None),
+    ProfileSpec("trial-dark-mode", "Try the light and the dark theme.",
+                (_c("night_mode", trial=enum("yes", "no"), originals=enum("yes", "no")),), api_gate=False, max_api=None),
+    # "default" is the phone's own density: Android drops an override that equals it.
+    ProfileSpec("trial-width", "Try several display densities.",
+                (_c("wm_density", trial=pattern(r"default|override:(?:1[2-9][0-9]|[2-9][0-9]{2})")),), api_gate=False, max_api=None),
+)
+TRIAL_PROFILE_BY_NAME = {item.name: item for item in TRIAL_PROFILES}
 
 
 def _check_registry() -> None:

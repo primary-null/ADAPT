@@ -656,6 +656,8 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
     "trace_animation": _shape("shell", "-T", "settings", "get", "global",
                               re.compile(r"window_animation_scale|transition_animation_scale|animator_duration_scale")),
     "trace_clock": _shape("shell", "-T", "cat", "/proc/uptime"),
+    "network_open": _shape("shell", "-T", "nc", "-w", "10", re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?"),
+                           re.compile(r"[1-9][0-9]{0,4}")),
     "launcher_resolve": _shape(*_RESOLVE, _PKG),
     "app_start": _shape("shell", "am", "start", "-n", _COMPONENT),
     "app_start_wait": _shape("shell", "am", "start", "-W", "-n", _COMPONENT),

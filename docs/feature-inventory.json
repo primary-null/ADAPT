@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 125,
-    "visible_leaf_commands": 107,
+    "visible_cli_entries": 127,
+    "visible_leaf_commands": 109,
     "visible_groups_including_root": 18,
     "hidden_aliases": 2,
     "mcp_tools": 39,
@@ -280,8 +280,10 @@
         "adapt app memory-trend",
         "adapt app native-check",
         "adapt app trace-flow",
+        "adapt app network-trial",
         "adapt flow check",
-        "adapt flow run"
+        "adapt flow run",
+        "adapt flow matrix"
       ],
       "mapped_mcp_tools": [
         "app_validate",

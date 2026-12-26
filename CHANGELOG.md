@@ -30,6 +30,10 @@ GitHub release notes.
   when the flow fails or you press Ctrl+C.
 - **`adapt app trace-flow` shows which step of a flow is slow:** late frames, whose fault Android says they were, and
   what your app's main thread was doing.
+- **`adapt flow matrix` runs a flow at several font sizes, screen widths, animation speeds or themes,** shows where it
+  stops working, and puts your setting back.
+- **`adapt app network-trial` runs a flow at normal speed and again on a slow connection,** measures that the
+  connection really was slow, and removes the limit.
 
 ### Changed
 
@@ -38,6 +42,7 @@ GitHub release notes.
 
 ### Fixed
 
+- **ADAPT reads the version of preinstalled apps that were updated,** such as Chrome, instead of calling it unknown.
 - **`adapt upgrade` no longer breaks when another program uses ADAPT at the same moment.** It waits for short
   commands to finish and keeps new ones from starting halfway through.
 - **`adapt pair` no longer reports a failure after the phone has paired.**

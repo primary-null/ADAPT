@@ -25,6 +25,7 @@ import time
 import uuid
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, dataclass
+from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -42,6 +43,7 @@ from adapt_adb.safety import match_dev_options_shell
 
 
 SCHEMA_VERSION = 2
+TRIAL_SCHEMA_VERSION = 3  # one control of TRIAL_PROFILES, written with several values in turn
 LEGACY_SCHEMA_VERSION = 1
 ADB_TIMEOUT_SECONDS = 10
 MAX_SNAPSHOT_BYTES = 1_000_000
@@ -103,6 +105,7 @@ _V1_TOP_KEYS = {
 _V2_TOP_KEYS = _V1_TOP_KEYS | {"package", "options", "api_level", "transport"}
 _V1_ENTRY_KEYS = {"name", "table", "key", "user", "original", "applied_value", "changed", "attempted", "applied", "state"}
 _V2_ENTRY_KEYS = _V1_ENTRY_KEYS | {"kind", "scope"}
+_V3_ENTRY_KEYS = _V2_ENTRY_KEYS | {"previous_value"}
 
 
 @dataclass(frozen=True)
@@ -348,6 +351,7 @@ class _Handler:
     verify_restore = True
     conflict_check = True
     restore_note = ""
+    trial: ent.ValueRule | None = None  # the values a several-value trial may write
 
     def __init__(self, adb: Path, serial: str, user: int):
         self.adb, self.serial, self.user = adb, serial, user
@@ -476,6 +480,9 @@ class _CommandHandler(_Handler):
             _run_checked(self.adb, self.serial, ["shell", *argv])
 
     def write(self, value: str) -> None:
+        if self.trial is not None and self.trial.accepts(value):
+            self._run(self.spec.restore(self.ctx, value))  # the restore command takes every state, "default" too
+            return
         if not self.spec.applied_rule.accepts(value):
             raise DevOptionsError("malformed_value", "Command value is not allowlisted.")
         self._run(self.spec.apply(self.ctx, value))
@@ -886,9 +893,12 @@ def _handler_for_entry(
     adb: Path, serial: str, entry: dict[str, Any], document: dict[str, Any]
 ) -> _Handler:
     user = document["device"]["android_user"]
-    return _handler_for(
+    handler = _handler_for(
         adb, serial, user, entry.get("kind", "setting"), entry["name"], document.get("package")
     )
+    if document["schema_version"] == TRIAL_SCHEMA_VERSION:
+        handler.trial = prof.TRIAL_PROFILE_BY_NAME[document["profile"]].steps[0].trial
+    return handler
 
 
 def _rollback_apply(
@@ -1022,7 +1032,8 @@ def _build_entry(handler: _Handler, step: prof.StepSpec, identity: DeviceIdentit
     present, original = handler.original(observation)
     applied = _planned_value(step, original, observation.get("extras", {}), api, package)
     rule = (
-        handler.spec.rule if handler.kind == "setting"
+        step.trial if step.trial is not None
+        else handler.spec.rule if handler.kind == "setting"
         else handler.spec.applied if handler.kind == "property"
         else handler.spec.applied_rule
     )
@@ -1201,7 +1212,102 @@ def apply_profile(
 
 
 # --------------------------------------------------------------------------
-# Snapshot validation (schema 1 and 2)
+# Several values of one control, under one snapshot
+# --------------------------------------------------------------------------
+
+
+def _trial_control(profile: str, adb: Path, serial: str, user: int) -> tuple[prof.StepSpec, _Handler]:
+    step = prof.TRIAL_PROFILE_BY_NAME[profile].steps[0]
+    handler = _handler_for(adb, serial, user, step.kind, step.entry, None)
+    handler.trial = step.trial
+    return step, handler
+
+
+def _trial_original(step: prof.StepSpec, handler: _Handler, observation: dict[str, Any]) -> tuple[bool, str | None]:
+    present, value = handler.original(observation)
+    if step.originals is not None and not step.originals.accepts(value):
+        raise DevOptionsError(
+            "unsupported_state", f"The current state of {step.entry} ({value}) is not one this trial can change, so nothing was changed.")
+    return present, value
+
+
+def read_trial(profile: str, serial: str, identity: DeviceIdentity, *, adb_path: Path) -> dict[str, Any]:
+    """The control's original as a snapshot records it, plus what else the read told. Changes nothing.
+
+    Refuses an original that cannot be put back exactly.
+    """
+    step, handler = _trial_control(profile, adb_path, serial, identity.android_user)
+    observation = handler.read()
+    present, value = _trial_original(step, handler, observation)
+    return {"present": present, "value": value, "extras": observation.get("extras", {})}
+
+
+def trial_value_holds(profile: str, value: str, serial: str, identity: DeviceIdentity, *, adb_path: Path) -> bool | None:
+    """Whether the phone still holds the trial's value; None when it could not be read."""
+    _, handler = _trial_control(profile, adb_path, serial, identity.android_user)
+    observed = handler.read()
+    if observed["status"] not in {"observed", "missing"}:
+        return None
+    return handler.matches_applied(observed, value)
+
+
+def write_trial_value(
+    profile: str, value: str, serial: str, snapshot: Path, *, first: bool, adb_path: Path, locked_for: DeviceIdentity
+) -> None:
+    """Write one value of a trial and read it back.
+
+    The first call saves the original in a new snapshot. Later calls keep that original and record
+    both the new value and the one it replaces, so a cut-off write can still be put back. Nothing
+    is rolled back here: the caller restores once, at the end.
+    """
+    if _read_identity(adb_path, serial) != locked_for:
+        raise DevOptionsError(
+            "identity_mismatch", "The phone, its Android build or its current user is not the one this run started with.")
+    step, handler = _trial_control(profile, adb_path, serial, locked_for.android_user)
+    if step.trial is None or not step.trial.accepts(value):
+        raise DevOptionsError("malformed_value", f"The value planned for {handler.label} is outside the allowed set.")
+    if first:
+        entry = _build_entry(handler, dataclass_replace(step, value=value), locked_for, None, None)
+        _trial_original(step, handler, {"status": "observed" if entry["original"]["present"] else "missing", "value": entry["original"]["value"]})
+        now = _utc_now()
+        document: dict[str, Any] = {
+            "schema_version": TRIAL_SCHEMA_VERSION, "created_at": now, "updated_at": now, "profile": profile,
+            "status": "prepared", "target_serial": serial, "device": asdict(locked_for), "package": None, "options": [],
+            "api_level": None, "transport": _transport(serial), "settings": [{**entry, "previous_value": None}],
+            "errors": [], "conflicts": [],
+        }
+        _create_snapshot(snapshot, document)
+        entry = document["settings"][0]
+    else:
+        document = _load_snapshot(snapshot)
+        entry = document["settings"][0]
+        if document["profile"] != profile or DeviceIdentity(**document["device"]) != locked_for:
+            raise DevOptionsError("identity_mismatch", "The snapshot does not belong to this trial.")
+        if not entry["applied"] or not handler.matches_applied(handler.read(), entry["applied_value"]):
+            raise DevOptionsError("rollback_conflict", f"{handler.label} no longer holds the value ADAPT wrote.",
+                                  failure_id="devopts.restore_conflict")
+        entry.update(previous_value=entry["applied_value"], applied_value=value)
+    document["status"] = "applying"
+    entry.update(attempted=True, applied=False, state="pending")
+    _save_snapshot(snapshot, document)
+    handler.write(value)
+    if not handler.matches_applied(handler.read(), value):
+        raise DevOptionsError("readback_failed", f"Apply readback failed for {handler.label}.")
+    document["status"] = "applied"
+    entry.update(applied=True, state="applied")
+    _save_snapshot(snapshot, document)
+
+
+def _holds_ours(handler: _Handler, observed: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Whether the phone holds the value ADAPT wrote or, after a cut-off write, the one before it."""
+    if handler.matches_applied(observed, entry["applied_value"]):
+        return True
+    previous = entry.get("previous_value")
+    return previous is not None and not entry["applied"] and handler.matches_applied(observed, previous)
+
+
+# --------------------------------------------------------------------------
+# Snapshot validation (schema 1, 2 and 3)
 # --------------------------------------------------------------------------
 
 
@@ -1354,6 +1460,13 @@ def _validate_entry(
         raise DevOptionsError("malformed_snapshot", "Snapshot setting user is invalid.")
     if entry.get("scope") != scope:
         raise DevOptionsError("malformed_snapshot", "Snapshot setting scope is invalid.")
+    if step.trial is not None:
+        rule = step.trial
+        previous = entry["previous_value"]
+        if step.originals is not None and not step.originals.accepts(value):
+            raise DevOptionsError("malformed_snapshot", "Snapshot original value is invalid.")
+        if previous is not None and not rule.accepts(previous):
+            raise DevOptionsError("untrusted_value", "Snapshot earlier value is not allowlisted.")
     applied = entry["applied_value"]
     fixed_ok = step.value is None or applied == step.value
     if not isinstance(applied, str) or not rule.accepts(applied) or not fixed_ok or not derived_ok:
@@ -1372,10 +1485,11 @@ def _validate_snapshot(document: Any) -> dict[str, Any]:
     if not isinstance(document, dict) or set(document) not in (_V1_TOP_KEYS, _V2_TOP_KEYS):
         raise DevOptionsError("malformed_snapshot", "Snapshot fields are invalid.")
     version = document["schema_version"]
-    keys = _V1_TOP_KEYS if version == LEGACY_SCHEMA_VERSION else _V2_TOP_KEYS if version == SCHEMA_VERSION else None
+    keys = _V1_TOP_KEYS if version == LEGACY_SCHEMA_VERSION else _V2_TOP_KEYS if version in (SCHEMA_VERSION, TRIAL_SCHEMA_VERSION) else None
     if keys is None or set(document) != keys or type(version) is not int:
         raise DevOptionsError("malformed_snapshot", "Unsupported snapshot schema.")
-    profile = prof.PROFILE_BY_NAME.get(document["profile"]) if isinstance(document["profile"], str) else None
+    known = prof.TRIAL_PROFILE_BY_NAME if version == TRIAL_SCHEMA_VERSION else prof.PROFILE_BY_NAME
+    profile = known.get(document["profile"]) if isinstance(document["profile"], str) else None
     if profile is None or document["status"] not in _SNAPSHOT_STATUSES:
         raise DevOptionsError("malformed_snapshot", "Snapshot profile or status is invalid.")
     if version == LEGACY_SCHEMA_VERSION and profile.name not in prof.LEGACY_PROFILE_NAMES:
@@ -1390,7 +1504,7 @@ def _validate_snapshot(document: Any) -> dict[str, Any]:
     if not isinstance(entries, list) or len(entries) != len(steps):
         raise DevOptionsError("malformed_snapshot", "Snapshot settings are invalid.")
     by_name = {step.entry: step for step in steps}
-    entry_keys = _V1_ENTRY_KEYS if version == LEGACY_SCHEMA_VERSION else _V2_ENTRY_KEYS
+    entry_keys = {LEGACY_SCHEMA_VERSION: _V1_ENTRY_KEYS, SCHEMA_VERSION: _V2_ENTRY_KEYS, TRIAL_SCHEMA_VERSION: _V3_ENTRY_KEYS}[version]
     seen: set[str] = set()
     for entry in entries:
         name = entry.get("name") if isinstance(entry, dict) else None
@@ -1421,8 +1535,8 @@ def restore_snapshot(
 
     ``accept_uncertain`` lets an entry whose write was attempted but never
     acknowledged (for example after a host crash) be restored when the device
-    currently holds exactly the value ADAPT intended to write.  Schema 1 and
-    schema 2 snapshots are both accepted.  ``locked_for`` names the phone whose
+    currently holds exactly the value ADAPT intended to write, or the trial
+    value it replaces.  Schema 1, 2 and 3 snapshots are accepted.  ``locked_for`` names the phone whose
     lock the caller holds.
     """
     serial = _validate_serial(serial)
@@ -1450,7 +1564,7 @@ def restore_snapshot(
             handler = _handler_for_entry(adb, serial, entry, document)
             observed = handler.read()
             uncertain = entry["attempted"] and not entry["applied"]
-            holds_applied = handler.matches_applied(observed, entry["applied_value"])
+            holds_applied = _holds_ours(handler, observed, entry)
             if handler.matches_original(observed, entry["original"]):
                 entry.update(applied=False, attempted=False, state="already_restored")
             elif holds_applied and (entry["applied"] or accept_uncertain):
@@ -1507,7 +1621,7 @@ def restore_snapshot(
                     entry.update(applied=False, attempted=False, state="already_restored")
                     _save_snapshot(path, document)
                     continue
-                if not handler.matches_applied(observed, entry["applied_value"]):
+                if not _holds_ours(handler, observed, entry):
                     if observed["status"] == "observed":
                         reason = f"{handler.label}: changed during restore; left untouched"
                     else:

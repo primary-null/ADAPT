@@ -1,9 +1,10 @@
-"""Run one journey twice, change one setting in between, and always put it back.
+"""Run one journey, change one setting, run it again, and always put the setting back.
 
-`run_trial` owns the order: run, save the original, change, run again, restore. The save, the
+`run_trial` changes the setting once, `run_values` tries several values of it in turn. Both use one
+order: run, save the original, change and run again for each value, restore once. The save, the
 change, the readback and the restore are the `dev-options` transaction, so its snapshot is also
 the recovery file and `adapt dev-options restore` is the recovery command. What a run does is the
-caller's: `run_trial` only needs a callable that returns an outcome.
+caller's: it is only a callable that returns an outcome.
 
 An outcome is a dict with `status` ("passed" or anything else) and, where known, `steps_run`,
 `steps_total`, `duration_ms`, `failed_step`, `reason` and `crash` (with `kind`).
@@ -19,7 +20,7 @@ import signal
 import subprocess
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from itertools import islice
@@ -97,6 +98,42 @@ class Factor:
             phone.serial, snapshot, adb_path=phone.adb, accept_uncertain=True, locked_for=phone.identity)
 
 
+@dataclass(frozen=True)
+class Axis:
+    """One setting a trial may give several values: a profile of `TRIAL_PROFILES`."""
+
+    name: str
+    profile: str
+    label: str
+
+    def read(self, phone: Phone) -> dict[str, Any]:
+        """The original: `present`, `value` and `extras`. Changes nothing."""
+        return dev_options.read_trial(self.profile, phone.serial, phone.identity, adb_path=phone.adb)
+
+    def write(self, phone: Phone, snapshot: Path, value: str, *, first: bool) -> None:
+        """Write one value and read it back. The first write saves the original to `snapshot`."""
+        dev_options.write_trial_value(self.profile, value, phone.serial, snapshot, first=first,
+                                      adb_path=phone.adb, locked_for=phone.identity)
+
+    def holds(self, phone: Phone, value: str) -> bool | None:
+        """Whether the phone still holds that value; None when it could not be read."""
+        return dev_options.trial_value_holds(self.profile, value, phone.serial, phone.identity, adb_path=phone.adb)
+
+    def restore(self, phone: Phone, snapshot: Path) -> dict[str, Any]:
+        """As `Factor.restore`."""
+        return dev_options.restore_snapshot(
+            phone.serial, snapshot, adb_path=phone.adb, accept_uncertain=True, locked_for=phone.identity)
+
+
+@dataclass(frozen=True)
+class Value:
+    """One value to try: what the person asked for, and what is written for it."""
+
+    text: str
+    written: str
+    is_original: bool = False
+
+
 FACTORS: dict[str, Factor] = {item.name: item for item in (
     Factor("touches", "touches", "Show touches on"),
     Factor("animations-off", "fast-ui", "animations off"),
@@ -141,7 +178,7 @@ class _CtrlC:
 
 
 @contextmanager
-def reserve(identity: DeviceIdentity) -> Iterator[None]:
+def reserve(identity: DeviceIdentity, *, client: str = "adapt rapid run", seconds: int = LEASE_SECONDS) -> Iterator[None]:
     """Keep the phone for one trial: ADAPT's settings lock, and the lease AI sessions check before they act."""
     from adapt_adb.mcp import (
         leases,  # importing the MCP package would slow the start of every command
@@ -150,9 +187,9 @@ def reserve(identity: DeviceIdentity) -> Iterator[None]:
     with dev_options._device_lock(identity):
         manager = leases.LeaseManager() if leases.leases_enabled() else None
         if manager is not None:
-            manager.set_client("adapt rapid run")
+            manager.set_client(client)
             try:
-                holder = manager.acquire(identity.ro_serialno, call_s=LEASE_SECONDS)
+                holder = manager.acquire(identity.ro_serialno, call_s=seconds)
             except (OSError, leases.LeaseLockTimeout):
                 holder = manager = None  # an unusable lease folder does not block acting, as in the MCP server
             if holder is not None:
@@ -210,7 +247,7 @@ def _text(exc: BaseException) -> str:
     return clean_device_text(str(exc), MAX_REASON_CHARS)
 
 
-def _restore(factor: Factor, phone: Phone, snapshot: Path, ctrl_c: _CtrlC) -> dict[str, Any]:
+def _restore(factor: Factor | Axis, phone: Phone, snapshot: Path, ctrl_c: _CtrlC) -> dict[str, Any]:
     if not snapshot.exists():
         return {"status": "not_needed", "reason": "Nothing was written to the phone."}
     failure: BaseException = KeyboardInterrupt()
@@ -281,77 +318,211 @@ def run_trial(
         "baseline": None, "trial": None, "differences": [], "gaps": [],
         "restore": {"status": "not_needed", "reason": "Nothing was written to the phone."},
     }
-
-    def done(status: str, reason: str, failure_id: str | None = None) -> dict[str, Any]:
-        report.update(status=status, reason=reason, failure_id=failure_id, exit_code=EXIT_CODES[status])
-        return report
-
     if not any(entry["changed"] for entry in settings):
-        return done("unchanged", "The phone already has the trial value, so there is nothing to compare. The flow was not run.")
+        return _done(report, "unchanged", "The phone already has the trial value, so there is nothing to compare. The flow was not run.")
 
-    untouched = "No setting was changed."
+    change = _Change(lambda: factor.write(phone, snapshot), run, lambda: factor.verify(phone, settings))
+
+    def judge(moved: str | None) -> None:
+        gaps = report["gaps"]
+        if change.held is None:
+            gaps.append("ADAPT could not check that the setting stayed in place during the second run.")
+        elif not change.held:
+            gaps.append("Something else changed the setting during the second run.")
+        if moved is not None:
+            gaps.append(moved)
+        if any(_crash_unknown(outcome) for outcome in (report["baseline"], change.outcome)):
+            gaps.append("ADAPT could not read whether your app crashed.")
+        if change.outcome["status"] != "passed":
+            _done(report, "failed", "The first run passed and the second one did not.", "app.trial_failed")
+        elif gaps:
+            _done(report, "inconclusive", "Both runs passed, but the check has a gap.", "app.trial_inconclusive")
+        else:
+            _done(report, "passed", "Both runs passed.")
+
+    _run_changes(report, [change], run, still_same, judge, untouched=lambda: factor.read(phone) == settings,
+                 restore=lambda ctrl_c: _restore(factor, phone, snapshot, ctrl_c))
+    report["trial"] = change.outcome
+    if change.outcome is not None:
+        report["differences"] = differences(report["baseline"], change.outcome)
+    return report
+
+
+def run_values(
+    axis: Axis,
+    phone: Phone,
+    snapshot: Path,
+    original: dict[str, Any],
+    values: Sequence[Value],
+    run: Callable[[Value | None], dict[str, Any]],
+    still_same: Callable[[], str | None],
+) -> dict[str, Any]:
+    """Run at the original, then at each other value, and restore once. Call it inside `reserve`.
+
+    `original` is what `axis.read` gave. `run` gets the value in place, or None for the original.
+    An outcome may carry `gap`, a sentence about why it does not count. A value whose run fails does
+    not stop the others; a setting ADAPT could not confirm, a changed phone and Ctrl+C do.
+    """
+    report: dict[str, Any] = {
+        "status": "", "exit_code": 0, "reason": "", "failure_id": None, "axis": axis.name,
+        "original": original["value"], "original_was_set": original["present"], "baseline": None, "values": [], "gaps": [],
+        "restore": {"status": "not_needed", "reason": "Nothing was written to the phone."},
+    }
+    changes: list[_Change] = []
+    rows: list[tuple[Value, _Change | None]] = []
+
+    def change_to(value: Value, first: bool) -> _Change:
+        return _Change(lambda: axis.write(phone, snapshot, value.written, first=first), lambda: run(value),
+                       lambda: axis.holds(phone, value.written))
+
+    for value in values:
+        change = None
+        if not value.is_original:
+            change = change_to(value, first=not changes)
+            changes.append(change)
+        rows.append((value, change))
+
+    def judge(moved: str | None) -> None:
+        gaps = report["gaps"]
+        for value, change in rows:
+            if change is None or change.outcome is None:
+                continue
+            if change.held is None:
+                gaps.append(f"ADAPT could not check that {axis.name} {value.text} stayed in place during its run.")
+            elif not change.held:
+                gaps.append(f"Something else changed the setting during the run at {axis.name} {value.text}.")
+            if change.outcome.get("gap"):
+                gaps.append(change.outcome["gap"])
+        if moved is not None:
+            gaps.append(moved)
+        ran = [change.outcome for change in changes if change.outcome is not None]
+        if any(_crash_unknown(outcome) for outcome in (report["baseline"], *ran)):
+            gaps.append("ADAPT could not read whether your app crashed.")
+        failed = sum(outcome["status"] != "passed" for outcome in ran)
+        if len(ran) < len(changes):
+            gaps.append(f"{len(changes) - len(ran)} of {len(changes)} values were not run.")
+        if failed:
+            _done(report, "failed", f"The flow passed at your own value and did not pass at {failed} of {len(ran)} other "
+                                    f"value{'' if len(ran) == 1 else 's'}.", "app.trial_failed")
+        elif gaps:
+            _done(report, "inconclusive", "Every run passed, but the check has a gap.", "app.trial_inconclusive")
+        else:
+            _done(report, "passed", "The flow passed at every value.")
+
+    if changes:
+        _run_changes(report, changes, lambda: run(None), still_same, judge, untouched=lambda: axis.read(phone) == original,
+                     restore=lambda ctrl_c: _restore(axis, phone, snapshot, ctrl_c))
+    else:
+        _done(report, "unchanged", "The phone already has every value you gave, so there is nothing to compare. The flow was not run.")
+    report["values"] = [_value_row(value, change) for value, change in rows]
+    return report
+
+
+def _value_row(value: Value, change: _Change | None) -> dict[str, Any]:
+    row: dict[str, Any] = {"value": value.text, "written": value.written}
+    if change is None:
+        return {**row, "status": "skipped", "reason": "This is the phone's own value, which the first run used."}
+    if change.outcome is None:
+        return {**row, "status": "not_finished" if change.started else "not_run"}
+    return {**row, **change.outcome}
+
+
+@dataclass
+class _Change:
+    """One change of the setting: write it, run, and check that it is still there."""
+
+    write: Callable[[], None]
+    run: Callable[[], dict[str, Any]]
+    check: Callable[[], bool | None]
+    started: bool = False
+    outcome: dict[str, Any] | None = None
+    held: bool | None = None
+
+
+def _done(report: dict[str, Any], status: str, reason: str, failure_id: str | None = None) -> dict[str, Any]:
+    report.update(status=status, reason=reason, failure_id=failure_id, exit_code=EXIT_CODES[status])
+    return report
+
+
+def _crash_unknown(outcome: dict[str, Any]) -> bool:
+    return (outcome.get("crash") or {}).get("kind") == "unknown"
+
+
+def _run_changes(
+    report: dict[str, Any],
+    changes: Sequence[_Change],
+    run: Callable[[], dict[str, Any]],
+    still_same: Callable[[], str | None],
+    judge: Callable[[str | None], None],
+    *,
+    untouched: Callable[[], bool],
+    restore: Callable[[_CtrlC], dict[str, Any]],
+) -> None:
+    """The one order every trial follows: run, make each change and run again, restore once.
+
+    Fills `baseline`, `restore` and the verdict of `report`. `judge` gives the verdict when the
+    original is back and nothing went wrong on the way; it gets what `still_same` last said.
+    """
+    unwritten = "No setting was changed."
     with _CtrlC() as ctrl_c:
         try:
             first = report["baseline"] = ctrl_c.stoppable(run)
         except KeyboardInterrupt:
-            return done("cancelled", f"You stopped the first run. {untouched}")
+            _done(report, "cancelled", f"You stopped the first run. {unwritten}")
+            return
         if first["status"] != "passed":
-            return done("blocked", f"The first run did not pass, so there was no trial. {untouched}", "app.trial_blocked")
+            _done(report, "blocked", f"The first run did not pass, so there was no trial. {unwritten}", "app.trial_blocked")
+            return
         moved = still_same()
         try:
-            if moved is None and factor.read(phone) != settings:
+            if moved is None and not untouched():
                 moved = "Something else changed the setting during the first run."
         except DevOptionsError as exc:
-            return done("blocked", f"{_text(exc)} {untouched}", classify(exc, area="dev_options"))
+            _done(report, "blocked", f"{_text(exc)} {unwritten}", classify(exc, area="dev_options"))
+            return
         if moved is not None:
-            return done("blocked", f"{moved} {untouched}", "app.trial_blocked")
+            _done(report, "blocked", f"{moved} {unwritten}", "app.trial_blocked")
+            return
         if ctrl_c.count:
-            return done("cancelled", f"You stopped the run. {untouched}")
+            _done(report, "cancelled", f"You stopped the run. {unwritten}")
+            return
 
         problem: Exception | None = None
-        held: bool | None = None
         cancelled = False
         try:
-            factor.write(phone, snapshot)
-            report["trial"] = ctrl_c.stoppable(run)
-            held = factor.verify(phone, settings)
+            for number, change in enumerate(changes):
+                if number:
+                    moved = still_same()
+                    if moved is not None or ctrl_c.count:
+                        break
+                change.started = True
+                change.write()
+                change.outcome = ctrl_c.stoppable(change.run)
+                change.held = change.check()
+                if change.held is not True:
+                    break  # the phone is gone, or the value is no longer ours to replace
         except KeyboardInterrupt:
             cancelled = True
         except Exception as exc:  # noqa: BLE001 - the restore below must run whatever happened
             problem = exc
         if isinstance(problem, DevOptionsError) and problem.kind == "snapshot_exists":
             # Another program created that file after the check at the start. It is not this run's.
-            return done("blocked", f"{_text(problem)} {untouched}", "devopts.snapshot_exists")
-        restore = report["restore"] = _restore(factor, phone, snapshot, ctrl_c)
+            _done(report, "blocked", f"{_text(problem)} {unwritten}", "devopts.snapshot_exists")
+            return
+        restored = report["restore"] = restore(ctrl_c)
 
-        second = report["trial"]
-        if second is not None:
-            report["differences"] = differences(first, second)
-        if restore["status"] == "conflict":
-            return done("restore_conflict", restore["reason"], "devopts.restore_conflict")
-        if restore["status"] == "not_restored":
-            other = restore.pop("other_phone")
-            return done("not_restored", f"The original value was not confirmed on the phone. {restore['reason']}",
-                        "devopts.identity_mismatch" if other else "app.trial_not_restored")
-        back = untouched if restore["status"] == "not_needed" else "The original value is back on the phone."
+        if restored["status"] == "conflict":
+            _done(report, "restore_conflict", restored["reason"], "devopts.restore_conflict")
+            return
+        if restored["status"] == "not_restored":
+            other = restored.pop("other_phone")
+            _done(report, "not_restored", f"The original value was not confirmed on the phone. {restored['reason']}",
+                  "devopts.identity_mismatch" if other else "app.trial_not_restored")
+            return
+        back = unwritten if restored["status"] == "not_needed" else "The original value is back on the phone."
         if cancelled or ctrl_c.count:
-            return done("cancelled", f"You stopped the run. {back}")
-        if problem is not None or second is None:
-            return done("blocked", f"The change could not be made. {_text(problem) if problem else ''} {back}",
-                        classify(problem, area="dev_options") if problem else "app.trial_blocked")
-
-        gaps = report["gaps"]
-        if held is None:
-            gaps.append("ADAPT could not check that the setting stayed in place during the second run.")
-        elif not held:
-            gaps.append("Something else changed the setting during the second run.")
-        moved = still_same()
-        if moved is not None:
-            gaps.append(moved)
-        if "unknown" in {(outcome.get("crash") or {}).get("kind") for outcome in (first, second)}:
-            gaps.append("ADAPT could not read whether your app crashed.")
-        if second["status"] != "passed":
-            return done("failed", "The first run passed and the second one did not.", "app.trial_failed")
-        if gaps:
-            return done("inconclusive", "Both runs passed, but the check has a gap.", "app.trial_inconclusive")
-        return done("passed", "Both runs passed.")
+            _done(report, "cancelled", f"You stopped the run. {back}")
+        elif problem is not None:
+            _done(report, "blocked", f"The change could not be made. {_text(problem)} {back}", classify(problem, area="dev_options"))
+        else:
+            judge(moved if moved is not None else still_same())

@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import subprocess
+from collections.abc import Callable, Mapping
 
 import typer
 
@@ -145,13 +146,14 @@ def _run_once(adb: Path, serial: str, package: str, steps: list[dict[str, Any]])
     return outcome
 
 
-def _checked(serial: str, package: str, flow: Path, trial: str, snapshot: Path) -> tuple[trial_run.Factor, str, list[dict[str, Any]], Path]:
+def _checked(serial: str, package: str, flow: Path, trial: str, snapshot: Path,
+             factors: Mapping[str, trial_run.Factor] = FACTORS) -> tuple[trial_run.Factor, str, list[dict[str, Any]], Path]:
     """Everything that can be checked without the phone."""
     validate_target(serial)
     validate_package(package)
-    factor = FACTORS.get(trial)
+    factor = factors.get(trial)
     if factor is None:
-        raise TrialError("Unknown trial. Choose one of: " + ", ".join(FACTORS) + ".")
+        raise TrialError("Unknown trial. Choose one of: " + ", ".join(factors) + ".")
     name, steps = _load_journey(flow, package, serial)
     snapshot = Path(os.path.abspath(snapshot))
     trial_run.check_snapshot_path(snapshot)
@@ -174,6 +176,15 @@ def rapid_run(serial: str, package: str, flow: Path, trial: str, snapshot: Path)
     Raises before any change when the phone, app, flow or snapshot path is not usable.
     """
     factor, name, steps, snapshot = _checked(serial, package, flow, trial, snapshot)
+    return run_factor(factor, name, snapshot, serial, package, lambda phone: _run_once(phone.adb, serial, package, steps))
+
+
+def run_factor(
+    factor: trial_run.Factor, name: str, snapshot: Path, serial: str, package: str,
+    once: Callable[[trial_run.Phone], dict[str, Any]],
+    afterwards: Callable[[trial_run.Phone, dict[str, Any]], None] = lambda phone, report: None,
+) -> dict[str, Any]:
+    """Bind the phone and app, then run the trial. `afterwards` runs last, while the phone is still reserved."""
     adb = dev_options._resolve_adb_path(None)
     identity = dev_options._read_identity(adb, serial)
     with trial_run.reserve(identity):
@@ -197,8 +208,9 @@ def rapid_run(serial: str, package: str, flow: Path, trial: str, snapshot: Path)
                 return "ADAPT could not check whether the phone restarted."
             return None if now == boots else "The phone restarted during the test."
 
-        report = trial_run.run_trial(factor, trial_run.Phone(adb, serial, identity), snapshot,
-                                     lambda: _run_once(adb, serial, package, steps), still_same)
+        phone = trial_run.Phone(adb, serial, identity)
+        report = trial_run.run_trial(factor, phone, snapshot, lambda: once(phone), still_same)
+        afterwards(phone, report)
     return {"schema_version": 1, **report, "trial_label": factor.label, "serial": serial, "package": package,
             "version_code": app[1], "android_user": identity.android_user, "flow": name,
             "snapshot": str(snapshot) if snapshot.exists() else None, "note": RUN_NOTE}

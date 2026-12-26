@@ -9,6 +9,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -35,6 +36,7 @@ PICTURES = ("jpg", "jpeg", "png")
 MAX_PICTURE = 12 * 1024**2  # larger pictures without a small one inside keep a plain label
 HEAD = 128 * 1024
 MIN_HEIGHT = 320
+JUST_ARRIVED = 24 * 3600
 
 
 class Rect(NamedTuple):
@@ -60,12 +62,19 @@ class Entry:
         return self.photo and self.ending in PICTURES
 
 
+def since(entry: Entry, now: float) -> int:
+    """The date a file is listed under. A copied file keeps its own date, so one that just reached Download counts from then."""
+    file = entry.file
+    return max(file.modified, file.arrived) if not entry.photo and now - file.arrived < JUST_ARRIVED else file.modified
+
+
 def recent(phone: Phone) -> list[Entry]:
     """The newest photos and downloads, newest first."""
-    downloads = [Entry(file, False) for file in list_files(phone, INBOX)[:MAX_FILES]]
+    now = time.time()
+    downloads = sorted((Entry(file, False) for file in list_files(phone, INBOX)), key=lambda entry: -since(entry, now))[:MAX_FILES]
     photos = [Entry(file, True) for folder in SOURCES[1:] for file in list_files(phone, folder)]
     photos.sort(key=lambda entry: -entry.file.modified)
-    return sorted(downloads + photos[:MAX_FILES], key=lambda entry: -entry.file.modified)
+    return sorted(downloads + photos[:MAX_FILES], key=lambda entry: -since(entry, now))
 
 
 def shown(entries: list[Entry], tab: str) -> list[Entry]:

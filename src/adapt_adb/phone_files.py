@@ -17,7 +17,7 @@ import subprocess
 import time
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,7 @@ class PhoneFile:
     path: str
     size: int
     modified: int
+    arrived: int = field(default=0, compare=False)  # when it got its place on the phone, whatever its own date says
 
     @property
     def name(self) -> str:
@@ -158,13 +159,13 @@ def _check_batch(sizes: Iterable[int]) -> int:
 
 def list_files(phone: Phone, folder: str) -> list[PhoneFile]:
     """Plain files directly in a folder, newest first. Hidden names and names with a line break are left out."""
-    _, text = phone.shell("find", folder, "-maxdepth", "1", "-type", "f", "!", "-name", ".*", "-exec", "stat", "-c", "%s|%Y|%n", "{}", "+", timeout=30)
+    _, text = phone.shell("find", folder, "-maxdepth", "1", "-type", "f", "!", "-name", ".*", "-exec", "stat", "-c", "%s|%Y|%Z|%n", "{}", "+", timeout=30)
     found = []
     for line in text.splitlines():
-        match = re.fullmatch(r"(\d+)\|(\d+)\|(.+)", line)
-        if match and match[3].startswith(folder + "/") and "/" not in match[3][len(folder) + 1:] and "�" not in match[3] \
-                and match[3][len(folder) + 1:] not in ("", ".", ".."):
-            found.append(PhoneFile(match[3], int(match[1]), int(match[2])))
+        match = re.fullmatch(r"(\d+)\|(\d+)\|(\d+)\|(.+)", line)
+        if match and match[4].startswith(folder + "/") and "/" not in match[4][len(folder) + 1:] and "�" not in match[4] \
+                and match[4][len(folder) + 1:] not in ("", ".", ".."):
+            found.append(PhoneFile(match[4], int(match[1]), int(match[2]), int(match[3])))
     return sorted(found, key=lambda file: (-file.modified, file.name))
 
 

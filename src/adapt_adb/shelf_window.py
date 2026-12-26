@@ -667,7 +667,7 @@ class ShelfWindow:
         self._picture(dc, Rect(room.left + edge, top + edge, room.left + edge + side, top + edge + side), self.pictures.get(file), entry.ending)
         left = room.left + edge + side + self.s(10)
         self._write(dc, clean_name(file.name), Rect(left, top + self.s(6), room.right - edge, top + self.s(26)), "body", TEXT, 0x4 | 0x20 | 0x8000)
-        self._write(dc, f"{_size(file.size)}, {shelf.ago(now - file.modified)}", Rect(left, top + self.s(26), room.right - edge, top + self.s(44)), "small", NOTE, 0x4 | 0x20 | 0x8000)
+        self._write(dc, f"{_size(file.size)}, {shelf.ago(now - shelf.since(entry, now))}", Rect(left, top + self.s(26), room.right - edge, top + self.s(44)), "small", NOTE, 0x4 | 0x20 | 0x8000)
         _gdi.SelectClipRgn(dc, None)
 
     def _foot(self, dc: int, area: Rect) -> None:

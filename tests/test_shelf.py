@@ -26,6 +26,18 @@ def test_the_newest_come_first_and_tabs_split_them(monkeypatch):
     assert names == {"Newest": ["d.png", "a.pdf", "c.jpg", "b.pdf"], "Photos": ["d.png", "c.jpg"], "Downloads": ["a.pdf", "b.pdf"]}
 
 
+def test_a_file_that_just_arrived_comes_first_whatever_its_own_date(monkeypatch):
+    now, day = 1_000_000_000, 24 * 3600
+    monkeypatch.setattr(shelf.time, "time", lambda: now)
+    there = {files.INBOX: [PhoneFile(f"{files.INBOX}/{name}", 1, modified, arrived) for name, modified, arrived in (
+        ("fresh.txt", now - 60, now - 60), ("sent.pdf", 5, now - 10), ("sent long ago.pdf", 6, now - 2 * day))]}
+    there[files.SOURCES[1]] = [PhoneFile(f"{files.SOURCES[1]}/old.jpg", 1, 7, now)]
+    monkeypatch.setattr(shelf, "list_files", lambda phone, folder: there.get(folder, []))
+    found = shelf.recent(None)
+    assert [one.file.name for one in found] == ["sent.pdf", "fresh.txt", "old.jpg", "sent long ago.pdf"]
+    assert shelf.ago(now - shelf.since(found[0], now)) == "just now"
+
+
 def test_only_the_phones_own_pictures_are_opened_unasked():
     assert entry("a.JPG", 0, True).has_picture and not entry("a.jpg", 0).has_picture and not entry("a.mp4", 0, True).has_picture
     assert [entry(name, 0).ending for name in ("a.PDF", "README", "a.\u202ex", "a.toolong")] == ["pdf", "file", "file", "file"]

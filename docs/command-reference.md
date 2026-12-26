@@ -645,6 +645,7 @@ Open the shelf: the phone's newest files in a small window, ready to drag to you
 
 - It stands beside the phone's open desktop and closes with it. Without a desktop it is a window of its own.
 - It lists the newest 100 downloads and the newest 100 photos and screenshots, and updates by itself.
+- A file that reached the Download folder in the last 24 hours is listed by when it arrived, even if its own date is older.
 - A dragged file is copied when you let go of it, then checked by size and SHA-256. Windows marks it as downloaded.
 - File Explorer copies in the background. Other programs can stand still until a large file has arrived; for those, copy it to your computer first.
 - The shelf only copies. It cannot move, change or delete anything on the phone.

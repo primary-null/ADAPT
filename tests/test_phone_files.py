@@ -74,7 +74,7 @@ class FakePhone(files.Phone):
         return 0, f"Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/fuse 9 9 {self.free} 7% /storage"
 
     def do_find(self, words):
-        rows = [f"{len(data)}|{number}|{path}" for number, (path, data) in enumerate(self.content.items())
+        rows = [f"{len(data)}|{number}|{number}|{path}" for number, (path, data) in enumerate(self.content.items())
                 if path.rsplit("/", 1)[0] == words[0] and not path.rsplit("/", 1)[1].startswith(".")]
         return 0, "\n".join(rows)
 
@@ -172,8 +172,9 @@ def test_a_name_never_becomes_a_command(name, tmp_path):
 def test_the_list_ignores_lines_that_are_not_files_in_the_folder(monkeypatch):
     phone = FakePhone()
     inside = files.INBOX + "/ok.txt"
-    monkeypatch.setattr(phone, "do_find", lambda words: (0, f"1|5|{inside}\n1|5|/data/secret\n1|5|{files.INBOX}/a/b\ngarbage\n9|9|{files.INBOX}/bad\ufffd"))
-    assert files.list_files(phone, files.INBOX) == [files.PhoneFile(inside, 1, 5)]
+    monkeypatch.setattr(phone, "do_find", lambda words: (0, f"1|5|7|{inside}\n1|5|7|/data/secret\n1|5|7|{files.INBOX}/a/b\ngarbage\n9|9|9|{files.INBOX}/bad\ufffd"))
+    found = files.list_files(phone, files.INBOX)
+    assert found == [files.PhoneFile(inside, 1, 5)] and found[0].arrived == 7
 
 
 def test_choosing_by_name_or_newest(monkeypatch):

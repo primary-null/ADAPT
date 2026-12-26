@@ -16,7 +16,7 @@ What it is not:
 Users install the published wheel with [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) (Python 3.11+), adding the `mcp` extra. This is the form from the root [README](../README.md#download-and-install); ADAPT is not published to PyPI, so do not run `pipx install adapt-adb`:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.5.1/adapt_adb-0.5.1-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.5.2/adapt_adb-0.5.2-py3-none-any.whl"
 pipx ensurepath
 adapt mcp --read-only --device SERIAL
 ```

@@ -37,7 +37,7 @@ def decorate(canvas, doc):
     canvas.setFillColor(GRAY)
     canvas.drawString(48, height - 28, 'ADAPT / PUBLIC SOURCE OVERVIEW')
     canvas.setFont('Helvetica', 8)
-    canvas.drawString(48, 29, '0.5.1 alpha  |  MIT  |  No Android screenshots')
+    canvas.drawString(48, 29, '0.5.2 alpha  |  MIT  |  No Android screenshots')
     canvas.drawRightString(width - 48, 29, str(doc.page))
 
 

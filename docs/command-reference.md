@@ -1,6 +1,6 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **97 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 114 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **101 visible leaf commands in 18 groups** (the root plus 17 subcommand groups: 119 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
 This reference describes 0.5.2. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
@@ -576,6 +576,82 @@ Read the page size and show how to test 16 KB pages safely (changes nothing).
 adapt dev-options pixel-16kb-check -s SERIAL --json
 ```
 
+## `adapt files`
+
+Copy files between your computer and a phone, without replacing anything. A taken name becomes `name (1)`. Every copy is compared by size and SHA-256 before it is kept.
+
+### `adapt files get`
+
+Copy files from the phone to your computer: by name, or the newest ones.
+
+**Effects.** Writes the copied files on your computer. Changes nothing on the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `names` | argument | text | no | newest file | Names in the phone's Download folder. |
+| `latest` | `--latest` | integer | no | 0 | Copy this many of the newest downloads, photos and screenshots. |
+| `to` | `--to` | path | no | `Downloads\ADAPT` | Folder on your computer. |
+| `show` | `--show` | flag | no | off | Open the folder with the file selected, ready to drag. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Windows marks the files as downloaded, and ADAPT never opens them.
+
+```text
+adapt files get
+adapt files get report.pdf
+adapt files get --latest 3 --show
+```
+
+### `adapt files list`
+
+List the files in the phone's Download folder, newest first.
+
+**Effects.** Reads the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+### `adapt files send`
+
+Copy files from your computer to the phone's Download folder.
+
+**Effects.** Writes the copied files on the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `paths` | argument | path | yes |  | Files on your computer. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- One copy is limited to 100 files and 4 GB. Put a folder in a ZIP file first.
+
+```text
+adapt files send photo.jpg report.pdf
+```
+
+### `adapt files shelf`
+
+Open the shelf: the phone's newest files in a small window, ready to drag to your computer. Windows only.
+
+**Effects.** Opens a window on your computer that reads the device. Copying from it writes files on your computer; dropping files on it writes them to the phone's Download folder.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- It stands beside the phone's open desktop and closes with it. Without a desktop it is a window of its own.
+- It lists the newest 100 downloads and the newest 100 photos and screenshots, and updates by itself.
+- A dragged file is copied when you let go of it, then checked by size and SHA-256. Windows marks it as downloaded.
+- The shelf only copies. It cannot move, change or delete anything on the phone.
+
+```text
+adapt files shelf
+```
+
 ## `adapt tools`
 
 Curated tool catalog, goal plans and the verified scrcpy installer. 4 commands.
@@ -750,6 +826,7 @@ Open a Samsung phone's or tablet's DeX desktop in a window, with sound, mouse an
 | `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
 | `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
 | `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `files` | `--shelf` `--no-shelf` | flag | no | on | Show the phone's newest files beside the desktop (Windows). |
 | `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON report. |
 
@@ -1156,6 +1233,7 @@ Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and 
 | `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
 | `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
 | `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `files` | `--shelf` `--no-shelf` | flag | no | on | Show the phone's newest files beside the desktop (Windows). |
 | `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON report. |
 
@@ -1164,7 +1242,8 @@ Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and 
 - Opens only when exactly one device fits; otherwise it lists them. A device connected by cable and Wi-Fi counts once, and the cable is used.
 - `auto` keeps the shape of your main screen, up to 2560 pixels wide.
 - The picture is sent as H.265 at 24 Mbit/s, or 40 at `4k`; over Wi-Fi at 16, or 24 at `4k`.
-- Closing the window ends the desktop and removes the virtual display. scrcpy installs an APK file dropped on the window.
+- Closing the window ends the desktop and removes the virtual display. scrcpy installs an APK file dropped on the window. Other dropped files go to the phone's Download folder; a taken name becomes `name (1)`.
+- On Windows the [shelf](#adapt-files-shelf) opens beside the desktop.
 
 ```text
 adapt desktop open

@@ -25,6 +25,9 @@ def host(monkeypatch):
     monkeypatch.setattr(mirror, "_client", lambda explicit: (Path("chosen-scrcpy"), "5.1.0"))
     monkeypatch.setattr(mirror, "launch", lambda argv, adb: launched.append(argv) or 101)
     monkeypatch.setattr(desktop_open, "_screen_pixels", lambda: (3840, 2160))
+    monkeypatch.setattr(desktop_open.desktop_drops, "prepare", lambda phone: "/drops")
+    monkeypatch.setattr(desktop_open.desktop_drops, "start", lambda serial, pid, folder: launched.append(("drops", serial, pid, folder)))
+    monkeypatch.setattr(desktop_open.shelf, "start", lambda serial, pid: launched.append(("shelf", serial, pid)) or True)
     return phones, launched
 
 
@@ -72,6 +75,18 @@ def test_the_only_fitting_device_opens_with_sound_and_a_desktop_mouse(host):
     assert launched[0][1:3] == ["-s", "new"] and "--new-display=2560x1440/160" in launched[0]
     assert "--no-audio" not in launched[0] and desktop.MOUSE_BINDING in launched[0]
     assert not any(arg.startswith("--start-app") for arg in launched[0])
+
+
+def test_dropped_files_get_their_own_folder_and_a_helper(host, monkeypatch):
+    phones, launched = host
+    phones["a"] = phone("Tab")
+    assert run().exit_code == 0 and launched[1:] == [("drops", "a", 101, "/drops"), ("shelf", "a", 101)]
+    assert "--push-target=/drops/" in launched[0]
+    launched.clear()
+    monkeypatch.setattr(desktop_open.desktop_drops, "prepare", lambda phone: None)
+    result = run("--no-shelf")
+    assert result.exit_code == 0 and len(launched) == 1 and "are refused" in result.stdout
+    assert f"--push-target={desktop_open.desktop_drops.NOWHERE}/" in launched[0]
 
 
 def test_several_fitting_devices_are_listed_and_none_is_opened(host):

@@ -32,6 +32,22 @@ This opens an app as a window on the desktop, or moves its window: `left`, `righ
 or `center`. On Android 16, an app that is already running stays full screen. Add
 `--restart` to make it a window; this closes the app first, so save your work in it.
 
+### Move files and text
+
+- **To the phone:** drag files from your computer onto the window. They go to the phone's
+  Download folder, and nothing there is replaced. An APK file is installed instead.
+- **To your computer:** on Windows, a shelf opens beside the desktop with the phone's newest downloads,
+  photos and screenshots. Drag them into any folder or program, or choose files and copy them to
+  `Downloads\ADAPT`. When there is no room beside the desktop, for example in full screen, a small
+  handle on its right edge opens the shelf.
+- **Text:** copy on one side and paste on the other, with Ctrl+C and Ctrl+V.
+
+The shelf only copies: it cannot move, change or delete anything on the phone. You can also drop files
+on it to send them. If you close it, `adapt files shelf` opens it again; `--no-shelf` opens a desktop
+without it.
+
+`adapt files send`, `adapt files get` and `adapt files shelf` also work without the desktop.
+
 ## Test an app in a separate display
 
 ```text

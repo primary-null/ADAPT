@@ -17,7 +17,7 @@ from typing import Any
 
 import typer
 
-from adapt_adb import desktop, mirror
+from adapt_adb import desktop, desktop_drops, mirror, shelf
 from adapt_adb.android_support import MAX_VERIFIED_API
 from adapt_adb.device_state import DetectionError, probe, scan
 from adapt_adb.dex import DexError, dex_app
@@ -29,6 +29,7 @@ from adapt_adb.failure_report import (
     emit_failure,
     tagged,
 )
+from adapt_adb.phone_files import Phone
 from adapt_adb.progress import operation
 
 MIN_ONE_UI = 80000  # One UI 8.0; ro.build.version.oneui is major * 10000 + minor * 100
@@ -169,7 +170,7 @@ def choose(phones: list[dict[str, Any]], wanted: str | None, *, makers: tuple[st
 @operation("Opening the desktop")
 def open_desktop(phone: str | None = None, *, makers: tuple[str, ...] = ("samsung", "google"),
                  command: str = "adapt desktop open", serial: str | None = None, size: str = "auto", dpi: int | None = None,
-                 sound: bool = True, fullscreen: bool = False, dry_run: bool = False) -> dict[str, Any]:
+                 sound: bool = True, fullscreen: bool = False, files: bool = True, dry_run: bool = False) -> dict[str, Any]:
     geometry = resolve_size(size)
     density = default_dpi(geometry) if dpi is None else dpi
     desktop.check_geometry(geometry, density)
@@ -198,11 +199,24 @@ def open_desktop(phone: str | None = None, *, makers: tuple[str, ...] = ("samsun
     report["desktop"] = "basic" if basic else "full"
     if dry_run:
         return {**report, "status": "preview", "note": "Nothing was opened."}
-    pid = mirror.launch(argv, adb)
+    device = Phone(target)
+    drops = desktop_drops.prepare(device)
+    argv.append(f"--push-target={drops or desktop_drops.NOWHERE}/")  # scrcpy's own folder would let a drop replace a file
+    try:
+        pid = mirror.launch(argv, adb)
+    except DetectionError:
+        if drops:
+            device.shell("rmdir", drops)
+        raise
+    if drops:
+        desktop_drops.start(target, pid, drops)
+    beside = files and shelf.start(target, pid)
     windows = "On Android 16, open apps as windows with adapt desktop app, for example: adapt desktop app chrome --place left. " if basic else ""
-    return {**report, "status": "open", "pid": pid, "picture": "not_verified",
-            "note": windows + "Close the window to end the desktop. Dropping an APK file on the window installs it on the phone; "
-                    "other files go to its Download folder."}
+    dropping = "other files go to its Download folder" if drops else "other files are refused, because its Download folder could not be used"
+    shelf_note = "The shelf beside it holds the phone's newest files, ready to drag to your computer. " if beside else ""
+    return {**report, "status": "open", "pid": pid, "shelf": beside, "picture": "not_verified",
+            "note": windows + shelf_note + "Close the window to end the desktop. Dropping an APK file on the window installs it on the phone; "
+                    + dropping + ". Copied text is shared: Ctrl+C and Ctrl+V work both ways."}
 
 
 def _run(command: str, makers: tuple[str, ...], json_output: bool, dry_run: bool, **options: Any) -> None:
@@ -233,23 +247,24 @@ _SIZE = typer.Option("auto", "--size", help="auto (fits your screen), 1080p, 144
 _DPI = typer.Option(None, "--dpi", help="Text and icon size: higher is bigger. Default 160, or 240 at 4k.")
 _SOUND = typer.Option(True, "--sound/--no-sound", help="Play the phone's sound on your computer.")
 _FULLSCREEN = typer.Option(False, "--fullscreen", help="Fill the screen. Alt+F leaves full screen.")
+_FILES = typer.Option(True, "--shelf/--no-shelf", help="Show the phone's newest files beside the desktop (Windows).")
 _DRY_RUN = typer.Option(False, "--dry-run", help="Show what would open; open nothing.")
 _JSON = typer.Option(False, "--json", help="Emit one JSON report.")
 
 
 @desktop.desktop_app.command("open")
 def desktop_open_command(phone: str | None = _PHONE, serial: str | None = _SERIAL, size: str = _SIZE, dpi: int | None = _DPI,
-                         sound: bool = _SOUND, fullscreen: bool = _FULLSCREEN, dry_run: bool = _DRY_RUN,
+                         sound: bool = _SOUND, fullscreen: bool = _FULLSCREEN, files: bool = _FILES, dry_run: bool = _DRY_RUN,
                          json_output: bool = _JSON) -> None:
     """Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and keyboard."""
     _run("adapt desktop open", ("samsung", "google"), json_output, dry_run, phone=phone, serial=serial, size=size, dpi=dpi,
-         sound=sound, fullscreen=fullscreen)
+         sound=sound, fullscreen=fullscreen, files=files)
 
 
 @dex_app.command("open")
 def dex_open_command(phone: str | None = _PHONE, serial: str | None = _SERIAL, size: str = _SIZE, dpi: int | None = _DPI,
-                     sound: bool = _SOUND, fullscreen: bool = _FULLSCREEN, dry_run: bool = _DRY_RUN,
+                     sound: bool = _SOUND, fullscreen: bool = _FULLSCREEN, files: bool = _FILES, dry_run: bool = _DRY_RUN,
                      json_output: bool = _JSON) -> None:
     """Open a Samsung phone's or tablet's DeX desktop in a window, with sound, mouse and keyboard."""
     _run("adapt dex open", ("samsung",), json_output, dry_run, phone=phone, serial=serial, size=size, dpi=dpi,
-         sound=sound, fullscreen=fullscreen)
+         sound=sound, fullscreen=fullscreen, files=files)

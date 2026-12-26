@@ -34,6 +34,7 @@ from adapt_adb.android_support import android_app
 from adapt_adb.dex_pc import dex_app
 from adapt_adb.device_state import detect_app
 from adapt_adb.desktop import desktop_app
+from adapt_adb.phone_files import files_app
 from adapt_adb.mirror import mirror_command
 from adapt_adb.ssh_worker import ssh_app
 from adapt_adb.development import app_app, debug_app
@@ -706,6 +707,7 @@ app.add_typer(android_app, name="android", callback=group_tip)
 app.add_typer(dex_app, name="dex", callback=group_tip)
 app.add_typer(detect_app, name="detect", callback=group_tip)
 app.add_typer(desktop_app, name="desktop", callback=group_tip)
+app.add_typer(files_app, name="files", callback=group_tip)
 app.add_typer(ssh_app, name="ssh", callback=group_tip)
 app_app.command("crash")(crash_command)
 app_app.command("perf")(perf_command)

@@ -13,6 +13,12 @@ GitHub release notes.
   Pixels with Android 16 get a basic desktop: a taskbar, and windows without title bars.
   It works over a cable or Wi-Fi debugging. `adapt dex open` does the same for Samsung devices only.
 - **`adapt desktop app` opens an app as a window on that desktop** and places it left, right, full or center.
+- **Files and text move between your computer and the phone.** Files dropped on the desktop window go to the phone's
+  Download folder, never replace one there, and show up in the gallery. `adapt files send`, `adapt files get` and
+  `adapt files list` do the same without the window, and check every copy.
+- **A shelf beside the desktop holds the phone's newest files** (Windows). Drag photos, screenshots and downloads
+  from it into any folder or program, or drop files on it to send them. It opens with `adapt desktop open` and
+  `adapt dex open`; `adapt files shelf` opens it on its own.
 - **`adapt desktop start --audio` plays the phone's sound on your computer.**
 
 ### Changed

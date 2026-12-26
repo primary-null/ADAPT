@@ -1,9 +1,9 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 114,
-    "visible_leaf_commands": 97,
-    "visible_groups_including_root": 17,
+    "visible_cli_entries": 119,
+    "visible_leaf_commands": 101,
+    "visible_groups_including_root": 18,
     "hidden_aliases": 2,
     "mcp_tools": 39,
     "mcp_read_only_tools": 24,
@@ -331,6 +331,10 @@
         "adapt desktop open",
         "adapt desktop plan",
         "adapt desktop start",
+        "adapt files get",
+        "adapt files list",
+        "adapt files send",
+        "adapt files shelf",
         "adapt mirror",
         "adapt record"
       ],

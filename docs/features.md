@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **97 visible CLI leaf commands in 17 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.5.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **101 visible CLI leaf commands in 18 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.5.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.5.2 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -211,7 +211,7 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 
 `adapt record` *(since 0.4.0)* records one device's screen to a new MP4 file for up to 60 seconds ([details](app-evidence.md#adapt-record)).
 
-`adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+, or a basic one on Android 16). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. `adapt desktop app` opens an app there as a window and places it left, right, full or center. *Observed* on an Android 16 Samsung tablet, a Pixel 8 Pro and a Pixel 7 Pro; windows on the Pixels only.
+`adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+, or a basic one on Android 16). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. Files dropped on it go to the phone's Download folder without replacing anything, and copied text is shared. `adapt files send|get|list` copies files both ways with a checksum. On Windows, a shelf beside the desktop (`adapt files shelf`) holds the phone's newest files, ready to drag into any program. `adapt desktop app` opens an app there as a window and places it left, right, full or center. *Observed* on an Android 16 Samsung tablet, a Pixel 8 Pro and a Pixel 7 Pro; windows on the Pixels only.
 
 **`adapt desktop inspect|plan|enable|start|open|app`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
 

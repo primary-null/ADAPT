@@ -255,15 +255,93 @@ pub fn rtp_payload(packet: &[u8]) -> Option<(u32, u16, &[u8])> {
     ))
 }
 
-#[derive(Default)]
+/// The header fields of a datagram `rtp_payload` refused, without any content.
+pub fn rtp_shape(packet: &[u8]) -> String {
+    if packet.len() < 12 {
+        return format!("{} bytes, shorter than an RTP header", packet.len());
+    }
+    format!(
+        "{} bytes, version {}, padding {}, extension {}, type {}, sequence {}",
+        packet.len(),
+        packet[0] >> 6,
+        packet[0] >> 5 & 1,
+        packet[0] >> 4 & 1,
+        packet[1] & 127,
+        u16::from_be_bytes([packet[2], packet[3]])
+    )
+}
+
+/// Maximum out-of-order packets held while waiting for a missing sequence.
+/// Sized above a typical 1080p IDR frame (~100-220 RTP packets) so one delayed
+/// packet in a keyframe burst does not trigger a false recovery cascade.
+pub const REORDER_MAX_PACKETS: usize = 256;
+/// Maximum milliseconds to wait for a missing RTP packet before skipping the
+/// gap. Wi-Fi Direct delivers in order, so a missing packet is nearly always
+/// lost for good; waiting longer only lengthens the freeze and drains the audio.
+pub const REORDER_WAIT_MS: u64 = 25;
+/// Consecutive sequential packets far behind `next` required to treat a
+/// sudden jump as a sender sequence reset rather than late/replayed traffic.
+const FAR_JUMP_DISTANCE: u16 = 1000;
+const FAR_JUMP_STREAK: u32 = 32;
+
+/// Output of `RtpReorder::push_items` / `flush_items`, keeping payloads before
+/// and after a skipped gap separated so the demuxer discards at the exact gap.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReorderItem {
+    Payload(Vec<u8>),
+    Gap(u16),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RtpReorderStats {
+    pub packets_received: u64,
+    pub packets_lost: u64,
+    pub packets_reordered: u64,
+    pub packets_duplicate: u64,
+    pub packets_late: u64,
+    pub gaps: u64,
+    pub ssrc_resets: u64,
+}
+
 pub struct RtpReorder {
     source: Option<u32>,
     next: u16,
+    max_seen: u16,
     pending: BTreeMap<u16, Vec<u8>>,
     gap_since: Option<u64>,
+    max_pending: usize,
+    max_wait_ms: u64,
+    far_last: Option<u16>,
+    far_streak: u32,
+    stats: RtpReorderStats,
+}
+
+impl Default for RtpReorder {
+    fn default() -> Self {
+        Self::with_limits(REORDER_MAX_PACKETS, REORDER_WAIT_MS)
+    }
 }
 
 impl RtpReorder {
+    pub fn with_limits(max_pending: usize, max_wait_ms: u64) -> Self {
+        Self {
+            source: None,
+            next: 0,
+            max_seen: 0,
+            pending: BTreeMap::new(),
+            gap_since: None,
+            max_pending: max_pending.max(1),
+            max_wait_ms,
+            far_last: None,
+            far_streak: 0,
+            stats: RtpReorderStats::default(),
+        }
+    }
+
+    pub fn stats(&self) -> RtpReorderStats {
+        self.stats
+    }
+
     pub fn push(
         &mut self,
         source: u32,
@@ -271,49 +349,163 @@ impl RtpReorder {
         payload: &[u8],
         now: u64,
     ) -> (Vec<Vec<u8>>, u16) {
-        if self.source != Some(source) {
-            self.source = Some(source);
-            self.next = sequence;
-            self.pending.clear();
-            self.gap_since = None;
-        }
-        if sequence.wrapping_sub(self.next) as i16 >= 0 {
-            self.pending
-                .entry(sequence)
-                .or_insert_with(|| payload.to_vec());
-        }
-        self.flush(now)
+        let items = self.push_items(source, sequence, payload, now);
+        Self::flatten(items)
     }
+
     pub fn flush(&mut self, now: u64) -> (Vec<Vec<u8>>, u16) {
+        let items = self.flush_items(now);
+        Self::flatten(items)
+    }
+
+    fn flatten(items: Vec<ReorderItem>) -> (Vec<Vec<u8>>, u16) {
         let mut ready = Vec::new();
-        self.drain(&mut ready);
-        let mut skipped = 0;
-        if self.pending.is_empty() {
-            self.gap_since = None;
-        } else {
-            let since = *self.gap_since.get_or_insert(now);
-            if self.pending.len() >= 64 || now.saturating_sub(since) >= 20 {
-                if let Some(nearest) = self
-                    .pending
-                    .keys()
-                    .copied()
-                    .min_by_key(|s| s.wrapping_sub(self.next))
-                {
-                    skipped = nearest.wrapping_sub(self.next);
-                    self.next = nearest;
-                    self.gap_since = None;
-                    self.drain(&mut ready);
-                    if !self.pending.is_empty() {
-                        self.gap_since = Some(now);
-                    }
-                }
+        let mut skipped = 0u16;
+        for item in items {
+            match item {
+                ReorderItem::Payload(bytes) => ready.push(bytes),
+                ReorderItem::Gap(gap) => skipped = skipped.saturating_add(gap),
             }
         }
         (ready, skipped)
     }
-    fn drain(&mut self, ready: &mut Vec<Vec<u8>>) {
+
+    pub fn push_items(
+        &mut self,
+        source: u32,
+        sequence: u16,
+        payload: &[u8],
+        now: u64,
+    ) -> Vec<ReorderItem> {
+        self.stats.packets_received = self.stats.packets_received.saturating_add(1);
+        let mut items = Vec::new();
+        if self.source != Some(source) {
+            if self.source.is_some() {
+                self.stats.ssrc_resets = self.stats.ssrc_resets.saturating_add(1);
+                items.push(ReorderItem::Gap(1));
+                self.stats.gaps = self.stats.gaps.saturating_add(1);
+            }
+            self.source = Some(source);
+            self.next = sequence;
+            self.max_seen = sequence;
+            self.pending.clear();
+            self.gap_since = None;
+            self.far_last = None;
+            self.far_streak = 0;
+        }
+        let delta = sequence.wrapping_sub(self.next) as i16;
+        if delta >= 0 {
+            self.far_last = None;
+            self.far_streak = 0;
+            let cmp_max = sequence.wrapping_sub(self.max_seen) as i16;
+            let arrived_behind_max = cmp_max < 0;
+            if cmp_max > 0 {
+                self.max_seen = sequence;
+            }
+            if sequence == self.next {
+                if arrived_behind_max {
+                    self.stats.packets_reordered = self.stats.packets_reordered.saturating_add(1);
+                }
+                items.push(ReorderItem::Payload(payload.to_vec()));
+                self.next = self.next.wrapping_add(1);
+                self.gap_since = None;
+            } else {
+                match self.pending.entry(sequence) {
+                    std::collections::btree_map::Entry::Occupied(_) => {
+                        self.stats.packets_duplicate =
+                            self.stats.packets_duplicate.saturating_add(1);
+                    }
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert(payload.to_vec());
+                        if arrived_behind_max {
+                            self.stats.packets_reordered =
+                                self.stats.packets_reordered.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        } else {
+            self.stats.packets_late = self.stats.packets_late.saturating_add(1);
+            // If the sender jumped its sequence space without changing SSRC
+            // (e.g. after a long pause or encoder restart), detect a clean
+            // sequential run far behind `next` and resync instead of dropping
+            // packets until 16-bit wraparound.
+            let behind = self.next.wrapping_sub(sequence);
+            if behind > FAR_JUMP_DISTANCE {
+                if self
+                    .far_last
+                    .is_some_and(|last| sequence == last.wrapping_add(1))
+                {
+                    self.far_streak += 1;
+                } else {
+                    self.far_streak = 1;
+                }
+                self.far_last = Some(sequence);
+                if self.far_streak >= FAR_JUMP_STREAK {
+                    self.pending.clear();
+                    self.gap_since = None;
+                    self.far_last = None;
+                    self.far_streak = 0;
+                    self.stats.gaps = self.stats.gaps.saturating_add(1);
+                    self.stats.packets_lost = self.stats.packets_lost.saturating_add(1);
+                    items.push(ReorderItem::Gap(1));
+                    self.next = sequence.wrapping_add(1);
+                    self.max_seen = sequence;
+                    items.push(ReorderItem::Payload(payload.to_vec()));
+                }
+            } else {
+                self.far_last = None;
+                self.far_streak = 0;
+            }
+        }
+        items.extend(self.flush_items(now));
+        items
+    }
+
+    pub fn flush_items(&mut self, now: u64) -> Vec<ReorderItem> {
+        let mut items = Vec::new();
+        self.drain_items(&mut items);
+        loop {
+            if self.pending.is_empty() {
+                self.gap_since = None;
+                break;
+            }
+            let since = *self.gap_since.get_or_insert(now);
+            let over_cap = self.pending.len() >= self.max_pending;
+            let timed_out = now.saturating_sub(since) >= self.max_wait_ms;
+            if !over_cap && !timed_out {
+                break;
+            }
+            let Some(nearest) = self
+                .pending
+                .keys()
+                .copied()
+                .min_by_key(|s| s.wrapping_sub(self.next))
+            else {
+                break;
+            };
+            let skipped = nearest.wrapping_sub(self.next);
+            self.stats.gaps = self.stats.gaps.saturating_add(1);
+            self.stats.packets_lost = self.stats.packets_lost.saturating_add(u64::from(skipped));
+            items.push(ReorderItem::Gap(skipped));
+            self.next = nearest;
+            self.gap_since = None;
+            self.drain_items(&mut items);
+            if !self.pending.is_empty() {
+                self.gap_since = Some(now);
+            }
+            // Only keep looping if we are still at/above the packet cap; a
+            // newly exposed gap gets its own fresh wait window otherwise.
+            if self.pending.len() < self.max_pending {
+                break;
+            }
+        }
+        items
+    }
+
+    fn drain_items(&mut self, items: &mut Vec<ReorderItem>) {
         while let Some(value) = self.pending.remove(&self.next) {
-            ready.push(value);
+            items.push(ReorderItem::Payload(value));
             self.next = self.next.wrapping_add(1);
             self.gap_since = None;
         }
@@ -385,9 +577,11 @@ mod tests {
         assert_eq!(reorder.push(1, 11, &[11], 2).0, vec![vec![11], vec![12]]);
         assert!(reorder.push(1, 11, &[11], 3).0.is_empty());
         reorder.push(1, 14, &[14], 4);
-        assert_eq!(reorder.flush(24), (vec![vec![14]], 1));
-        reorder.push(2, u16::MAX, &[1], 30);
-        assert_eq!(reorder.push(2, 0, &[2], 31).0, vec![vec![2]]);
+        assert!(reorder.flush(24).0.is_empty(), "20ms is still within the Wi-Fi reorder window");
+        assert_eq!(reorder.flush(64), (vec![vec![14]], 1));
+        assert_eq!(reorder.push(2, u16::MAX, &[1], 70), (vec![vec![1]], 1));
+        assert_eq!(reorder.push(2, 0, &[2], 71).0, vec![vec![2]]);
+        assert_eq!(reorder.stats().ssrc_resets, 1);
     }
 
     fn rtp(sequence: u16, ssrc: u32, payload: &[u8]) -> Vec<u8> {
@@ -491,10 +685,12 @@ mod tests {
         let mut reorder = RtpReorder::default();
         reorder.push(1, 65530, &[0], 0);
         assert!(reorder.push(1, 3, &[3], 1).0.is_empty());
-        assert_eq!(reorder.flush(30), (vec![vec![3]], 8));
-        assert_eq!(reorder.push(1, 4, &[4], 31).0, vec![vec![4]]);
+        assert_eq!(reorder.flush(70), (vec![vec![3]], 8));
+        assert_eq!(reorder.push(1, 4, &[4], 71).0, vec![vec![4]]);
         // A late packet from inside the skipped gap stays dropped.
-        assert!(reorder.push(1, 65535, &[9], 32).0.is_empty());
+        assert!(reorder.push(1, 65535, &[9], 72).0.is_empty());
+        assert_eq!(reorder.stats().packets_lost, 8);
+        assert_eq!(reorder.stats().packets_late, 1);
     }
 
     #[test]
@@ -503,8 +699,130 @@ mod tests {
         reorder.push(1, 0, &[0], 0);
         for i in 0..2000u16 {
             reorder.push(1, 2 + i * 2, &[0; 1400], u64::from(i));
-            assert!(reorder.pending.len() <= 64);
+            assert!(reorder.pending.len() < REORDER_MAX_PACKETS);
         }
+    }
+
+    #[test]
+    fn reorder_separates_pre_gap_and_post_gap_payloads() {
+        let mut reorder = RtpReorder::with_limits(4, 50);
+        assert_eq!(reorder.push_items(1, 10, &[10], 0), vec![ReorderItem::Payload(vec![10])]);
+        // 11 is missing, 12..14 arrive out of order (not yet at cap 4).
+        assert!(reorder.push_items(1, 12, &[12], 1).is_empty());
+        assert!(reorder.push_items(1, 14, &[14], 2).is_empty());
+        assert!(reorder.push_items(1, 15, &[15], 3).is_empty());
+        // 16 arrives -> pending has {12, 14, 15, 16} (len == 4 == cap).
+        // Gap 11 is skipped, delivering 12; pending still has {14, 15, 16} (len 3 < 4).
+        let items = reorder.push_items(1, 16, &[16], 4);
+        assert_eq!(items, vec![ReorderItem::Gap(1), ReorderItem::Payload(vec![12])]);
+        // Now 17 arrives -> pending has {14, 15, 16, 17} -> Gap 13 is skipped and 14..17 drain.
+        let items = reorder.push_items(1, 17, &[17], 5);
+        assert_eq!(
+            items,
+            vec![
+                ReorderItem::Gap(1),
+                ReorderItem::Payload(vec![14]),
+                ReorderItem::Payload(vec![15]),
+                ReorderItem::Payload(vec![16]),
+                ReorderItem::Payload(vec![17]),
+            ]
+        );
+        // When a packet fills a first gap right as a second gap sits in pending,
+        // pre-gap payloads come BEFORE the Gap marker and post-gap payloads AFTER.
+        let mut reorder = RtpReorder::with_limits(2, 50);
+        reorder.push_items(1, 0, &[0], 0);
+        reorder.push_items(1, 3, &[3], 1);
+        assert_eq!(
+            reorder.push_items(1, 4, &[4], 2),
+            vec![ReorderItem::Gap(2), ReorderItem::Payload(vec![3]), ReorderItem::Payload(vec![4])]
+        );
+        // Now test explicit pre-gap + gap + post-gap in one push:
+        let mut reorder = RtpReorder::with_limits(2, 50);
+        reorder.push_items(1, 100, &[100], 0);
+        // Hold 103 (pending=1), then push 101 at t=60 (101 drains immediately,
+        // 102 is still missing, and 103 is now timed out -> Wait: draining 101 resets gap_since!).
+        reorder.push_items(1, 103, &[103], 1);
+        assert_eq!(
+            reorder.push_items(1, 101, &[101], 60),
+            vec![ReorderItem::Payload(vec![101])],
+            "making progress gives the newly exposed gap a fresh timeout"
+        );
+        assert_eq!(
+            reorder.flush_items(120),
+            vec![ReorderItem::Gap(1), ReorderItem::Payload(vec![103])]
+        );
+    }
+
+    #[test]
+    fn reorder_handles_large_idr_burst_with_one_delayed_packet() {
+        let mut reorder = RtpReorder::default();
+        reorder.push_items(7, 1000, &[0], 0);
+        // Simulate a 180-packet 1080p IDR frame where packet 1001 is delayed by 35ms.
+        for offset in 2..=180u16 {
+            let items = reorder.push_items(7, 1000 + offset, &[offset as u8], 10);
+            assert!(items.is_empty(), "must hold entire IDR burst without false recovery");
+        }
+        // Packet 1001 finally arrives at 35ms: all 180 packets drain with ZERO gaps!
+        let items = reorder.push_items(7, 1001, &[1], 35);
+        assert_eq!(items.len(), 180);
+        assert!(items.iter().all(|i| matches!(i, ReorderItem::Payload(_))));
+        assert_eq!(reorder.stats().gaps, 0);
+        assert_eq!(reorder.stats().packets_lost, 0);
+        assert_eq!(reorder.stats().packets_reordered, 1);
+    }
+
+    #[test]
+    fn reorder_resyncs_after_large_sequence_jump_without_replaying_normal_late_packets() {
+        let mut reorder = RtpReorder::default();
+        reorder.push_items(1, 5000, &[0], 0);
+        // Scattered late packets never trigger a resync.
+        for seq in [4999u16, 4998, 4990, 100, 101, 102, 200, 300] {
+            assert!(reorder.push_items(1, seq, &[1], 1).is_empty());
+        }
+        // A clean sequential run far behind `next` (e.g. sender reset) resyncs after 32 packets.
+        let mut resynced = false;
+        for i in 0..FAR_JUMP_STREAK {
+            let items = reorder.push_items(1, 1000u16.wrapping_add(i as u16), &[i as u8], 2);
+            if !items.is_empty() {
+                assert_eq!(i, FAR_JUMP_STREAK - 1);
+                assert_eq!(
+                    items,
+                    vec![ReorderItem::Gap(1), ReorderItem::Payload(vec![i as u8])]
+                );
+                resynced = true;
+            }
+        }
+        assert!(resynced);
+        assert_eq!(
+            reorder.push_items(1, 1000 + FAR_JUMP_STREAK as u16, &[99], 3),
+            vec![ReorderItem::Payload(vec![99])]
+        );
+    }
+
+    #[test]
+    fn reorder_stats_count_duplicates_and_reorders_accurately() {
+        let mut reorder = RtpReorder::default();
+        reorder.push_items(1, 10, &[10], 0);
+        reorder.push_items(1, 12, &[12], 1);
+        reorder.push_items(1, 12, &[12], 2); // duplicate while pending
+        reorder.push_items(1, 11, &[11], 3); // fills gap behind max_seen (12) -> 1 reordered
+        reorder.push_items(1, 11, &[11], 4); // late duplicate after drain
+        let s = reorder.stats();
+        assert_eq!(s.packets_received, 5);
+        assert_eq!(s.packets_reordered, 1);
+        assert_eq!(s.packets_duplicate, 1);
+        assert_eq!(s.packets_late, 1);
+        assert_eq!(s.packets_lost, 0);
+        assert_eq!(s.gaps, 0);
+        // Pure packet loss (13 missing, 14..18 in order) reports loss without false reorders.
+        for seq in 14..=18u16 {
+            reorder.push_items(1, seq, &[seq as u8], 10);
+        }
+        reorder.flush_items(80);
+        let s = reorder.stats();
+        assert_eq!(s.packets_lost, 1);
+        assert_eq!(s.packets_reordered, 1, "in-order packets after a loss are not reordered");
+        assert_eq!(s.gaps, 1);
     }
 
     #[test]

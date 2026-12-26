@@ -32,7 +32,7 @@ ADAPT wraps Google's official Platform-Tools (`adb`) in a command-line toolkit a
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then:
 
 ```text
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.4.1/adapt_adb-0.4.1-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.5.0/adapt_adb-0.5.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -40,10 +40,10 @@ adapt --help
 For the MCP server, install with the `mcp` extra instead:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.4.1/adapt_adb-0.4.1-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.5.0/adapt_adb-0.5.0-py3-none-any.whl"
 ```
 
-ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.4.1) and [Release process](docs/releasing.md).
+ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.5.0) and [Release process](docs/releasing.md).
 
 What changed in each version is in the [changelog](CHANGELOG.md). To upgrade, close any AI client that is running `adapt mcp`, then run the same command with `pipx install --force`.
 
@@ -59,7 +59,7 @@ python -m pip install -e ".[mcp]"
 
 ### Upgrading
 
-`adapt --version` prints `adapt 0.4.1` for a release; a build from a checkout adds its commit, for example `adapt 0.4.1 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
+`adapt --version` prints `adapt 0.5.0` for a release; a build from a checkout adds its commit, for example `adapt 0.5.0 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
 
 If you installed ADAPT with [uv](https://docs.astral.sh/uv/) (`uv tool install "adapt-adb[mcp] @ PATH_OR_RELEASE_URL"`), upgrade with `adapt upgrade` rather than running `uv tool install --force` again. While an AI client has ADAPT's MCP server running, `uv tool install --force` can fail half-way on Windows and leave no working `adapt`. `adapt upgrade` names the running servers and the apps that started them, and refuses unless you close them or add `--stop-servers`. If the new build fails its checks, it puts the old install back. *(since 0.3.0)*
 
@@ -125,7 +125,7 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-93 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+94 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 
@@ -176,11 +176,11 @@ ADAPT is **alpha**: commands and output can change between releases, and no devi
 
 Test records are in [Validation](docs/validation.md), and every known limit is in [Known limitations](docs/known-limitations.md).
 
-## Native Windows receiver (experimental)
+## Wireless Samsung DeX on your computer (beta)
 
-`native/windows-receiver` is Rust source for a PC-side wireless DeX receiver, derived from the MIT-licensed [DeXDesk](https://github.com/adirh3/DeXDesk). You build it yourself; it is not part of the Python package. It has been run with three Samsung devices on Windows 11.
+`native/windows-receiver` is Rust source for a PC-side wireless DeX receiver, derived from the MIT-licensed [DeXDesk](https://github.com/adirh3/DeXDesk). You build it yourself; it is not part of the Python package. It shows your phone's DeX desktop in a window on your computer, with mouse and keyboard. Sound is experimental and off by default.
 
-By default it accepts any phone in Wi-Fi Direct range; you can restrict it to one device. `adapt dex receiver-plan` explains how to build and start it, and its [README](native/windows-receiver/README.md) has the details.
+It asks on your computer before a new phone connects. `adapt dex receiver-check` tells you whether your computer is ready, `adapt dex receiver-plan` explains how to build and start it, and its [README](native/windows-receiver/README.md) has the details.
 
 ## Documentation
 

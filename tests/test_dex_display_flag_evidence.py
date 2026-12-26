@@ -350,6 +350,22 @@ def test_mirror_keeps_the_researched_api_gate_for_flag_confirmed_displays():
     assert error.kind == "unverified_platform"
 
 
+def test_mirror_rechecks_the_flagged_display_right_before_launch():
+    # First inspection confirms display 6; right before Popen, a reconnect moved
+    # wireless DeX to display 8, so mirror_dual refuses before launching scrcpy.
+    moved_receiver = display_block(8, "TEST-RECEIVER", EXTERNAL_DEX_FLAGS, group=2)
+    display_dumps = iter([DISPLAYS_WIRELESS_DEX, dump(BUILT_IN, moved_receiver)])
+    base = absent_fake()
+
+    def shifting_runner(argv, timeout):
+        if argv[-2:] == ["dumpsys", "display"]:
+            return FakeRunner(display=next(display_dumps))(argv, timeout)
+        return base(argv, timeout)
+
+    error = refused_mirror(shifting_runner, 6)
+    assert error.kind == "missing_display"
+
+
 # --- service absent, nothing confirmed ------------------------------------------
 
 
@@ -589,7 +605,7 @@ def test_an_unreachable_device_is_still_device_unreachable_with_the_flagged_dump
 # --- the CLI surfaces ---------------------------------------------------------------
 
 
-def test_cli_inspect_prints_the_state_and_the_evidence_limits(offline_cli):
+def test_cli_inspect_prints_the_state_and_the_evidence_limits(offline_cli):  # noqa: F811
     cli = offline_cli(absent_fake())
 
     result = cli.invoke(dex.dex_app, ["inspect", "-s", "phone"])
@@ -602,7 +618,7 @@ def test_cli_inspect_prints_the_state_and_the_evidence_limits(offline_cli):
     assert "were not observed" in result.output
 
 
-def test_cli_inspect_json_carries_the_evidence_block(offline_cli):
+def test_cli_inspect_json_carries_the_evidence_block(offline_cli):  # noqa: F811
     cli = offline_cli(absent_fake())
 
     result = cli.invoke(dex.dex_app, ["inspect", "-s", "phone", "--json"])
@@ -614,7 +630,7 @@ def test_cli_inspect_json_carries_the_evidence_block(offline_cli):
     assert payload["dex"]["display_flag_evidence"]["not_observed"]
 
 
-def test_cli_list_displays_marks_the_flag_confirmed_display(offline_cli):
+def test_cli_list_displays_marks_the_flag_confirmed_display(offline_cli):  # noqa: F811
     cli = offline_cli(absent_fake())
 
     result = cli.invoke(dex.dex_app, ["list-displays", "-s", "phone"])

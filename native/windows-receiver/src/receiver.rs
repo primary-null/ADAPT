@@ -4,10 +4,10 @@ use crate::adapt_trace::{
 use crate::{
     advertise::Advertisement,
     media::NativeVideo,
-    protocol::{self, RtpReorder, RtspFramer, VideoMode},
-    runtime::{AppState, Phase, VIDEO_STARTED, VIDEO_STOPPED},
+    protocol::{self, ReorderItem, RtpReorder, RtpReorderStats, RtspFramer, VideoMode},
+    runtime::{AppState, Phase, STATE_CHANGED, VIDEO_STARTED, VIDEO_STOPPED},
     settings::Quality,
-    transport_stream::TransportStream,
+    transport_stream::{self, ElementaryFrame, TransportStream},
 };
 use anyhow::{Context, Result};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -15,7 +15,7 @@ use std::{
     io::{Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc, Arc,
     },
     thread,
@@ -23,7 +23,7 @@ use std::{
 };
 use windows::{
     Devices::WiFiDirect::*,
-    Foundation::{AsyncStatus, TypedEventHandler},
+    Foundation::{AsyncStatus, EventRegistrationToken, TypedEventHandler},
     Win32::{
         Foundation::HWND,
         System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
@@ -47,6 +47,40 @@ impl Drop for Apartment {
     }
 }
 
+struct ListenerRegistration {
+    listener: WiFiDirectConnectionListener,
+    token: EventRegistrationToken,
+}
+impl Drop for ListenerRegistration {
+    fn drop(&mut self) {
+        let _ = self.listener.RemoveConnectionRequested(self.token);
+    }
+}
+
+struct RequestGuard(WiFiDirectConnectionRequest);
+impl Drop for RequestGuard {
+    fn drop(&mut self) {
+        let _ = self.0.Close();
+    }
+}
+
+struct DeviceGuard {
+    device: WiFiDirectDevice,
+    token: Option<EventRegistrationToken>,
+    state: Arc<AppState>,
+}
+impl Drop for DeviceGuard {
+    fn drop(&mut self) {
+        if let Some(token) = self.token.take() {
+            let _ = self.device.RemoveConnectionStatusChanged(token);
+        }
+        if let Err(error) = self.device.Close() {
+            self.state
+                .log(format!("Could not close the Wi-Fi Direct device: {error}"));
+        }
+    }
+}
+
 pub fn start(state: Arc<AppState>) -> thread::JoinHandle<()> {
     // The window checks for stop.request once a second; a file left by an
     // earlier run would close this one at once. This runs before the first check.
@@ -55,12 +89,22 @@ pub fn start(state: Arc<AppState>) -> thread::JoinHandle<()> {
     }
     thread::spawn(move || {
         let result = run(&state);
-        state.advertising.store(false, Ordering::Release);
-        if let Err(error) = result {
-            state.log(format!("Receiver stopped: {error:#}"));
-            if state.running.load(Ordering::Acquire) {
-                state.record_error(Scope::Receiver, &error);
-                state.set_phase(Phase::Error(error.to_string()));
+        let was_advertising = state.advertising.swap(false, Ordering::AcqRel);
+        match result {
+            Ok(()) => {
+                // On an orderly stop while still advertising (even if an earlier
+                // session ended in an error), clear any stale session error so
+                // status.json reports phase_code "stopped".
+                if !state.running.load(Ordering::Acquire) && was_advertising {
+                    *state.phase.lock().unwrap() = Phase::Ready;
+                }
+            }
+            Err(error) => {
+                state.log(format!("Receiver stopped: {error:#}"));
+                if state.running.load(Ordering::Acquire) {
+                    state.record_error(Scope::Receiver, &error);
+                    state.set_phase(Phase::Error(error.to_string()));
+                }
             }
         }
         state.write_status();
@@ -101,7 +145,14 @@ fn run(state: &Arc<AppState>) -> Result<()> {
                     Ok(request) => {
                         callback_state.begin_attempt();
                         callback_state.disconnect.store(false, Ordering::Release);
-                        if sender.try_send(request).is_err() {
+                        if let Err(error) = sender.try_send(request) {
+                            match error {
+                                mpsc::TrySendError::Full(req)
+                                | mpsc::TrySendError::Disconnected(req) => {
+                                    let _ = req.Close();
+                                }
+                            }
+                            callback_state.adapt_trace.lock().unwrap().end_attempt();
                             callback_state
                                 .session_active
                                 .store(false, Ordering::Release);
@@ -119,6 +170,10 @@ fn run(state: &Arc<AppState>) -> Result<()> {
                 Ok(())
             },
         )).or_fail(ReasonCode::WifiDirectInitFailed)?;
+    let _registration = ListenerRegistration {
+        listener: advertisement.listener.clone(),
+        token,
+    };
     advertisement.start()?;
     state.advertising.store(true, Ordering::Release);
     state.stage(Stage::Advertising);
@@ -130,29 +185,50 @@ fn run(state: &Arc<AppState>) -> Result<()> {
             Err(error) => return Err(error.into()),
         };
         let result = connect_phone(state, &guard, &policy, request);
-        record_outcome(state, &result);
-        state.adapt_trace.lock().unwrap().end_attempt();
-        state.session_active.store(false, Ordering::Release);
-        state.live.store(false, Ordering::Release);
-        *state.input.lock().unwrap() = None;
-        *state.mode.lock().unwrap() = None;
-        state.frames.store(0, Ordering::Release);
-        state.notify(VIDEO_STOPPED);
-        if !state.running.load(Ordering::Acquire) {
+        if !finish_session_cleanup(state, &result) {
             break;
         }
-        match result {
-            Ok(_) => state.set_phase(Phase::Ready),
-            Err(error) => {
-                state.log(format!("Connection ended: {error:#}"));
-                state.set_phase(Phase::Error(format!(
-                    "Connection ended: {error}. You can reconnect from DeX."
-                )));
-            }
+        if !advertisement.is_started() {
+            state.advertisement_lost(
+                ReasonCode::AdvertisementAborted,
+                "The Wi-Fi Direct advertisement is no longer active after the session ended",
+            );
         }
     }
-    advertisement.listener.RemoveConnectionRequested(token)?;
     Ok(())
+}
+
+/// Records the outcome of one attempt, resets all per-session state BEFORE
+/// releasing `session_active` (preventing races with a fast reconnect), and
+/// returns whether the receiver loop should continue advertising.
+fn finish_session_cleanup(state: &AppState, result: &Result<SessionEnd>) -> bool {
+    record_outcome(state, result);
+    state.adapt_trace.lock().unwrap().end_attempt();
+    state.live.store(false, Ordering::Release);
+    *state.input.lock().unwrap() = None;
+    *state.mode.lock().unwrap() = None;
+    state.frames.store(0, Ordering::Release);
+    state.disconnect.store(false, Ordering::Release);
+    if !state.running.load(Ordering::Acquire) {
+        state.session_active.store(false, Ordering::Release);
+        state.write_status();
+        state.notify(VIDEO_STOPPED);
+        return false;
+    }
+    match result {
+        Ok(_) => *state.phase.lock().unwrap() = Phase::Ready,
+        Err(error) => {
+            state.log(format!("Connection ended: {error:#}"));
+            *state.phase.lock().unwrap() = Phase::Error(format!(
+                "Connection ended: {error}. You can reconnect from DeX."
+            ));
+        }
+    }
+    state.session_active.store(false, Ordering::Release);
+    state.write_status();
+    state.notify(VIDEO_STOPPED);
+    state.notify(STATE_CHANGED);
+    true
 }
 
 fn connect_phone(
@@ -161,9 +237,10 @@ fn connect_phone(
     policy: &AdmissionPolicy,
     request: WiFiDirectConnectionRequest,
 ) -> Result<SessionEnd> {
+    let request = RequestGuard(request);
     drain_stale_connections(state, guard);
     let connect_failed = ReasonCode::WifiDirectConnectFailed;
-    let information = request.DeviceInformation().or_fail(connect_failed)?;
+    let information = request.0.DeviceInformation().or_fail(connect_failed)?;
     let name = information.Name().or_fail(connect_failed)?.to_string();
     let id = information.Id().or_fail(connect_failed)?.to_string();
     let decision = policy.decide(&name, &id);
@@ -190,11 +267,12 @@ fn connect_phone(
     let parameters = WiFiDirectConnectionParameters::new().or_fail(connect_failed)?;
     parameters.SetGroupOwnerIntent(15).or_fail(connect_failed)?;
     let operation = WiFiDirectDevice::FromIdAsync2(&information.Id().or_fail(connect_failed)?, &parameters).or_fail(connect_failed)?;
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + CONNECT_WAIT;
     while operation.Status().or_fail(connect_failed)? == AsyncStatus::Started {
         let cancelled = stopping(state);
         if cancelled || Instant::now() > deadline {
-            operation.Cancel().or_fail(connect_failed)?;
+            let _ = operation.Cancel();
+            let _ = operation.Close();
             return Err(interrupted_or(
                 cancelled,
                 ReasonCode::WifiDirectConnectTimeout,
@@ -207,9 +285,39 @@ fn connect_phone(
     let device = operation
         .GetResults()
         .context("Windows could not connect to the phone")
-        .or_fail(connect_failed)?;
-    let result = (|| -> Result<SessionEnd> {
-        let endpoints = device.GetConnectionEndpointPairs()?;
+        .or_fail(connect_failed);
+    let _ = operation.Close();
+    let device = device?;
+    // The connection request handle is no longer needed once the device exists.
+    drop(request);
+    let wifi_lost = Arc::new(AtomicBool::new(false));
+    let lost_flag = wifi_lost.clone();
+    let lost_state = state.clone();
+    let status_token = device
+        .ConnectionStatusChanged(&TypedEventHandler::new(
+            move |sender: &Option<WiFiDirectDevice>, _| {
+                if let Some(sender) = sender {
+                    if sender.ConnectionStatus().ok()
+                        == Some(WiFiDirectConnectionStatus::Disconnected)
+                        && !lost_flag.swap(true, Ordering::AcqRel)
+                    {
+                        lost_state.log("Wi-Fi Direct link disconnected");
+                    }
+                }
+                Ok(())
+            },
+        ))
+        .ok();
+    if device.ConnectionStatus().ok() == Some(WiFiDirectConnectionStatus::Disconnected) {
+        wifi_lost.store(true, Ordering::Release);
+    }
+    let device = DeviceGuard {
+        device,
+        token: status_token,
+        state: state.clone(),
+    };
+    (|| -> Result<SessionEnd> {
+        let endpoints = device.device.GetConnectionEndpointPairs()?;
         let mut peer = None;
         for endpoint in endpoints {
             let local = endpoint
@@ -241,6 +349,9 @@ fn connect_phone(
                 let mut rejected = RejectLog::default();
                 loop {
                     let cancelled = stopping(state);
+                    if wifi_lost.load(Ordering::Acquire) {
+                        return Ok(SessionEnd::PeerDisconnected);
+                    }
                     if cancelled || Instant::now() > deadline {
                         return Err(interrupted_or(
                             cancelled,
@@ -265,13 +376,17 @@ fn connect_phone(
         state.stage(Stage::RtspConnected);
         // An error inside the session that nothing classified is internal, not a
         // Wi-Fi Direct connection failure.
-        session(state, stream, local, remote).map_err(|error| tag(error, ReasonCode::InternalError))
-    })().or_fail(connect_failed);
-    if let Err(error) = device.Close() {
-        state.log(format!("Could not close the Wi-Fi Direct device: {error}"));
-    }
-    result
+        session(state, stream, local, remote, &wifi_lost)
+            .map_err(|error| tag(error, ReasonCode::InternalError))
+    })().or_fail(connect_failed)
 }
+
+/// Samsung phones give up 30 seconds after the person taps Start; forming the
+/// group has been seen to take 18 of them.
+const CONNECT_WAIT: Duration = Duration::from_secs(30);
+
+/// Unreadable media packets described in the log before only counting them.
+const UNREADABLE_LOGGED: u64 = 8;
 
 /// Longer than the 30 seconds after which the window's question answers itself,
 /// so this only runs out if the window cannot show the question at all.
@@ -321,15 +436,20 @@ fn tcp(local: IpAddr, remote: IpAddr, port: u16) -> Result<TcpStream> {
 fn configure_tcp(stream: &TcpStream) -> Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(Duration::from_millis(120)))?;
+    stream.set_read_timeout(Some(Duration::from_millis(25)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     Ok(())
 }
 
 fn udp_pair(local: IpAddr, state: &AppState) -> Result<(UdpSocket, UdpSocket)> {
-    for _ in 0..24 {
+    for _ in 0..64 {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
-        socket.set_recv_buffer_size(4 * 1024 * 1024)?;
+        for size in [8 * 1024 * 1024, 4 * 1024 * 1024, 2 * 1024 * 1024] {
+            if socket.set_recv_buffer_size(size).is_ok() {
+                break;
+            }
+        }
+        let actual_buf = socket.recv_buffer_size().unwrap_or(0);
         socket.bind(&SocketAddr::new(local, 0).into())?;
         let first: UdpSocket = socket.into();
         let port = first.local_addr()?.port();
@@ -338,8 +458,9 @@ fn udp_pair(local: IpAddr, state: &AppState) -> Result<(UdpSocket, UdpSocket)> {
         }
         match UdpSocket::bind(SocketAddr::new(local, port + 1)) {
             Ok(second) => {
-                first.set_read_timeout(Some(Duration::from_millis(20)))?;
+                first.set_read_timeout(Some(Duration::from_millis(10)))?;
                 second.set_nonblocking(true)?;
+                state.log(format!("Reserved RTP/RTCP UDP port pair (SO_RCVBUF={actual_buf} bytes)"));
                 return Ok((first, second));
             }
             Err(error)
@@ -398,6 +519,7 @@ fn session(
     mut stream: TcpStream,
     local: IpAddr,
     remote: IpAddr,
+    wifi_lost: &AtomicBool,
 ) -> Result<SessionEnd> {
     configure_tcp(&stream).or_fail(ReasonCode::ControlConnectionFailed)?;
     let (rtp, rtcp) = udp_pair(local, state).or_fail(ReasonCode::RtpPortUnavailable)?;
@@ -409,7 +531,7 @@ fn session(
     let mut input_thread = None;
     let mut input_stream = None;
     let mut mode: Option<VideoMode> = None;
-    let mut sequence = 0;
+    let mut sequence = 0u32;
     let mut playback = PlaybackRequests::default();
     let mut session_id = String::new();
     let mut url = format!("rtsp://{remote}/wfd1.0/streamid=0");
@@ -418,6 +540,7 @@ fn session(
     let mut framer = RtspFramer::default();
     let mut bytes = [0u8; 8192];
     let mut last_recover: Option<Instant> = None;
+    let mut idr_cseq: Option<u32> = None;
     let quality = state.settings.lock().unwrap().quality;
     let started = Instant::now();
     let mut first_frame = false;
@@ -431,9 +554,16 @@ fn session(
 
     let result = (|| -> Result<SessionEnd> {
         while !stopping(state) && life.load(Ordering::Acquire) {
+            if wifi_lost.load(Ordering::Acquire) {
+                return Ok(SessionEnd::PeerDisconnected);
+            }
             let frames = state.frames.load(Ordering::Acquire);
             first_frame |= frames > 0;
             let now = Instant::now();
+            state
+                .quality
+                .session_seconds
+                .store(now.duration_since(started).as_secs(), Ordering::Release);
             if frames != last_frames {
                 last_frames = frames;
                 last_message = now;
@@ -444,7 +574,8 @@ fn session(
                 && !session_id.is_empty()
             {
                 recover.store(false, Ordering::Release);
-                sequence += 1;
+                sequence = sequence.wrapping_add(1).max(1);
+                idr_cseq = Some(sequence);
                 write(
                     &mut stream,
                     protocol::rtsp(
@@ -454,13 +585,18 @@ fn session(
                         &format!("Session: {session_id}\r\n"),
                     ),
                 )?;
+                state.quality.idr_requests_sent.fetch_add(1, Ordering::AcqRel);
                 last_recover = Some(Instant::now());
             }
             match stream.read(&mut bytes) {
                 Ok(0) => return Ok(SessionEnd::PeerDisconnected),
                 Ok(count) => {
                     framer.push(&bytes[..count]).or_fail(ReasonCode::RtspProtocolError)?;
-                    partial_since.get_or_insert_with(Instant::now);
+                    if framer.has_buffered_bytes() {
+                        partial_since.get_or_insert_with(Instant::now);
+                    } else {
+                        partial_since = None;
+                    }
                 }
                 Err(error)
                     if matches!(
@@ -479,7 +615,18 @@ fn session(
                 if message.response() {
                     let answers_sent_request = received != 0 && received <= sequence;
                     if answers_sent_request && !successful_response(&message.start) {
+                        if idr_cseq == Some(received) && nonfatal_idr_rejection(&message.start) {
+                            state.log(format!(
+                                "Phone declined IDR refresh request ({}); continuing session",
+                                message.start
+                            ));
+                            idr_cseq = None;
+                            continue;
+                        }
                         return Err(fail(ReasonCode::RtspRequestRejected, format!("The phone rejected a control request: {}", message.start)));
+                    }
+                    if idr_cseq == Some(received) {
+                        idr_cseq = None;
                     }
                     let Some(response) = playback.consume(received) else { continue };
                     if response == PlaybackResponse::Setup {
@@ -491,8 +638,15 @@ fn session(
                             .split(';')
                             .next()
                             .unwrap_or("")
+                            .trim()
                             .to_owned();
-                        sequence += 1;
+                        if session_id.is_empty() {
+                            return Err(fail(
+                                ReasonCode::RtspProtocolError,
+                                "Empty Miracast session identifier",
+                            ));
+                        }
+                        sequence = sequence.wrapping_add(1).max(1);
                         playback.play = Some(sequence);
                         write(
                             &mut stream,
@@ -513,7 +667,7 @@ fn session(
                         if port == 0 || !pointer || !keyboard {
                             return Err(fail(ReasonCode::InputChannelUnavailable, "This phone did not allow the required mouse/keyboard input channel"));
                         }
-                        sequence += 1;
+                        sequence = sequence.wrapping_add(1).max(1);
                         write(
                             &mut stream,
                             protocol::rtsp(
@@ -561,7 +715,7 @@ fn session(
                         write(&mut stream,protocol::rtsp("RTSP/1.0 200 OK",received,"","Public: org.wfa.wfd1.0, OPTIONS, GET_PARAMETER, SET_PARAMETER, SETUP, PLAY, TEARDOWN\r\n"))?;
                         if !options {
                             options = true;
-                            sequence += 1;
+                            sequence = sequence.wrapping_add(1).max(1);
                             write(
                                 &mut stream,
                                 protocol::rtsp(
@@ -632,7 +786,7 @@ fn session(
                         )?;
                         match parameters.get("wfd_trigger_method").map(String::as_str) {
                             Some("SETUP") => {
-                                sequence += 1;
+                                sequence = sequence.wrapping_add(1).max(1);
                                 playback.begin_setup(sequence).or_fail(ReasonCode::RtspProtocolError)?;
                                 write(&mut stream,protocol::rtsp(&format!("SETUP {url} RTSP/1.0"),sequence,"",
                                     &format!("Transport: RTP/AVP/UDP;unicast;client_port={rtp_port}-{}\r\n",rtp_port+1)))?;
@@ -657,6 +811,26 @@ fn session(
         }
         Ok(SessionEnd::Stopped)
     })();
+    state
+        .quality
+        .session_seconds
+        .store(started.elapsed().as_secs(), Ordering::Release);
+    // Notify the phone cleanly on a local stop so its DeX session closes
+    // promptly and is immediately ready for a reconnect.
+    if matches!(result, Ok(SessionEnd::Stopped))
+        && !session_id.is_empty()
+        && !wifi_lost.load(Ordering::Acquire)
+    {
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+        sequence = sequence.wrapping_add(1).max(1);
+        let teardown = protocol::rtsp(
+            &format!("TEARDOWN {url} RTSP/1.0"),
+            sequence,
+            "",
+            &format!("Session: {session_id}\r\n"),
+        );
+        let _ = stream.write_all(teardown.as_bytes());
+    }
     life.store(false, Ordering::Release);
     *state.input.lock().unwrap() = None;
     if let Some(input) = input_stream {
@@ -674,6 +848,35 @@ fn session(
         state.log(format!("Another error ended the session as well: {error}"));
     }
     outcome
+}
+
+struct QueuedPicture {
+    frame: ElementaryFrame,
+    has_idr: bool,
+    recovery_gen: u64,
+}
+
+fn sync_reorder_quality(state: &AppState, stats: RtpReorderStats) {
+    state
+        .quality
+        .rtp_packets_received
+        .store(stats.packets_received, Ordering::Release);
+    state
+        .quality
+        .rtp_packets_lost
+        .store(stats.packets_lost, Ordering::Release);
+    state
+        .quality
+        .rtp_packets_reordered
+        .store(stats.packets_reordered, Ordering::Release);
+    state
+        .quality
+        .rtp_packets_duplicate
+        .store(stats.packets_duplicate, Ordering::Release);
+    state
+        .quality
+        .rtp_packets_late
+        .store(stats.packets_late, Ordering::Release);
 }
 
 fn video_worker(
@@ -696,71 +899,216 @@ fn video_worker(
                 "Windows H.264 / CPU upload / Direct3D 11"
             }
             .into();
-            let mut demux = TransportStream::default();
-            let mut audio = crate::audio::for_session(&state, &mut demux); // AUDIO HOOK 1/2 (None unless enabled)
-            let mut reorder = RtpReorder::default();
-            let mut packet = [0u8; 65536];
+            // Decouple UDP reception, RTP reordering, MPEG-TS demuxing and audio
+            // pumping from Media Foundation decode + D3D11 VSync presentation so
+            // display blocking never skews reorder timestamps or starves audio.
+            let (frame_tx, frame_rx) = mpsc::sync_channel::<QueuedPicture>(16);
+            let queued_frames = Arc::new(AtomicUsize::new(0));
+            let interruption_start_ms = Arc::new(AtomicU64::new(0));
+            let recovery_gen = Arc::new(AtomicU64::new(0));
             let started = Instant::now();
-            while life.load(Ordering::Acquire) && !stopping(&state) {
-                let batch = match rtp.recv_from(&mut packet) {
-                    Ok((length, peer)) if peer.ip() == remote => {
-                        let Some((source, sequence, payload)) =
-                            protocol::rtp_payload(&packet[..length])
-                        else {
-                            continue;
+
+            let rx_state = state.clone();
+            let rx_life = life.clone();
+            let rx_recover = recover.clone();
+            let rx_queued = queued_frames.clone();
+            let rx_interrupt = interruption_start_ms.clone();
+            let rx_gen = recovery_gen.clone();
+            let rx_thread = thread::Builder::new()
+                .name("adapt-media-rx".into())
+                .spawn(move || -> Result<()> {
+                    let mut demux = TransportStream::default();
+                    let mut audio = crate::audio::for_session(&rx_state, &mut demux);
+                    let mut reorder = RtpReorder::default();
+                    let mut packet = [0u8; 65536];
+                    let mut last_rtcp_drain = started;
+                    let mut force_discontinuity = false;
+                    while rx_life.load(Ordering::Acquire) && !stopping(&rx_state) {
+                        let now_ms = started.elapsed().as_millis() as u64;
+                        let mut timed_out = false;
+                        let items = match rtp.recv_from(&mut packet) {
+                            Ok((length, peer)) if peer.ip() == remote => {
+                                let Some((source, sequence, payload)) =
+                                    protocol::rtp_payload(&packet[..length])
+                                else {
+                                    let count = rx_state
+                                        .quality
+                                        .rtp_packets_unreadable
+                                        .fetch_add(1, Ordering::AcqRel)
+                                        + 1;
+                                    if count <= UNREADABLE_LOGGED {
+                                        rx_state.log(format!(
+                                            "Unreadable media packet #{count}: {}",
+                                            protocol::rtp_shape(&packet[..length])
+                                        ));
+                                    }
+                                    continue;
+                                };
+                                reorder.push_items(source, sequence, payload, now_ms)
+                            }
+                            Ok(_) => continue,
+                            Err(error)
+                                if matches!(
+                                    error.kind(),
+                                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                                ) =>
+                            {
+                                timed_out = true;
+                                reorder.flush_items(now_ms)
+                            }
+                            Err(error) => {
+                                return Err(tag(error.into(), ReasonCode::MediaStreamError))
+                            }
                         };
-                        reorder.push(
-                            source,
-                            sequence,
-                            payload,
-                            started.elapsed().as_millis() as u64,
-                        )
+                        sync_reorder_quality(&rx_state, reorder.stats());
+                        for item in items {
+                            match item {
+                                ReorderItem::Gap(skipped) => {
+                                    let recoveries = rx_state
+                                        .quality
+                                        .video_recoveries
+                                        .fetch_add(1, Ordering::AcqRel)
+                                        + 1;
+                                    rx_gen.fetch_add(1, Ordering::AcqRel);
+                                    let _ = rx_interrupt.compare_exchange(
+                                        0,
+                                        now_ms.saturating_add(1),
+                                        Ordering::AcqRel,
+                                        Ordering::Acquire,
+                                    );
+                                    rx_state.log(format!(
+                                        "Video recovery #{recoveries}: {skipped} missing RTP sequence numbers"
+                                    ));
+                                    demux.discard();
+                                    rx_recover.store(true, Ordering::Release);
+                                }
+                                ReorderItem::Payload(payload) => {
+                                    for mut picture in demux
+                                        .push(&payload)
+                                        .or_fail(ReasonCode::MediaStreamError)?
+                                    {
+                                        if force_discontinuity {
+                                            picture.discontinuity = true;
+                                            force_discontinuity = false;
+                                        }
+                                        let has_idr = transport_stream::contains_idr(&picture.bytes);
+                                        if picture.discontinuity && !has_idr {
+                                            rx_gen.fetch_add(1, Ordering::AcqRel);
+                                            let _ = rx_interrupt.compare_exchange(
+                                                0,
+                                                now_ms.saturating_add(1),
+                                                Ordering::AcqRel,
+                                                Ordering::Acquire,
+                                            );
+                                            rx_recover.store(true, Ordering::Release);
+                                        }
+                                        let queued = QueuedPicture {
+                                            frame: picture,
+                                            has_idr,
+                                            recovery_gen: rx_gen.load(Ordering::Acquire),
+                                        };
+                                        // Counted first: the decoder may take it at once.
+                                        rx_queued.fetch_add(1, Ordering::AcqRel);
+                                        match frame_tx.try_send(queued) {
+                                            Ok(()) => {}
+                                            Err(mpsc::TrySendError::Full(_)) => {
+                                                rx_queued.fetch_sub(1, Ordering::AcqRel);
+                                                rx_gen.fetch_add(1, Ordering::AcqRel);
+                                                let _ = rx_interrupt.compare_exchange(
+                                                    0,
+                                                    now_ms.saturating_add(1),
+                                                    Ordering::AcqRel,
+                                                    Ordering::Acquire,
+                                                );
+                                                force_discontinuity = true;
+                                                rx_recover.store(true, Ordering::Release);
+                                                rx_state.log("Video decode queue full; dropping frame and requesting IDR");
+                                            }
+                                            Err(mpsc::TrySendError::Disconnected(_)) => {
+                                                return Ok(());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(audio) = audio.as_mut() {
+                            audio.pump(&mut demux);
+                        }
+                        if timed_out || last_rtcp_drain.elapsed() >= Duration::from_millis(100) {
+                            last_rtcp_drain = Instant::now();
+                            let mut control = [0u8; 1500];
+                            // Count every datagram, including foreign traffic, against the budget.
+                            for _ in 0..32 {
+                                if !rx_life.load(Ordering::Acquire) || stopping(&rx_state) {
+                                    break;
+                                }
+                                match rtcp.recv_from(&mut control) {
+                                    Ok((_, peer)) if peer.ip() == remote => {}
+                                    Ok(_) => continue,
+                                    Err(_) => break,
+                                }
+                            }
+                        }
                     }
-                    Ok(_) => continue,
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                        ) =>
+                    sync_reorder_quality(&rx_state, reorder.stats());
+                    Ok(())
+                })
+                .or_fail(ReasonCode::InternalError)?;
+
+            let decode_result = (|| -> Result<()> {
+                while life.load(Ordering::Acquire) && !stopping(&state) {
+                    let pic = match frame_rx.recv_timeout(Duration::from_millis(25)) {
+                        Ok(pic) => {
+                            queued_frames.fetch_sub(1, Ordering::AcqRel);
+                            pic
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
+                    let vsync = queued_frames.load(Ordering::Acquire) == 0;
+                    let count = video
+                        .push_with_sync(&pic.frame.bytes, pic.frame.discontinuity, vsync)
+                        .or_fail(ReasonCode::DecoderFailed)?;
+                    state.frames.store(count, Ordering::Release);
+                    if count > 0 && !state.live.swap(true, Ordering::AcqRel) {
+                        state.stage(Stage::FirstFrameDecoded);
+                        state.set_phase(Phase::Connected);
+                        state.notify(VIDEO_STARTED);
+                    }
+                    if pic.has_idr
+                        && count > 0
+                        && recovery_gen.load(Ordering::Acquire) == pic.recovery_gen
                     {
-                        reorder.flush(started.elapsed().as_millis() as u64)
-                    }
-                    Err(error) => return Err(tag(error.into(), ReasonCode::MediaStreamError)),
-                };
-                if batch.1 > 0 {
-                    state.log(format!(
-                        "Video recovery: {} missing RTP sequence numbers",
-                        batch.1
-                    ));
-                    demux.discard();
-                    recover.store(true, Ordering::Release);
-                }
-                for payload in batch.0 {
-                    for picture in demux.push(&payload).or_fail(ReasonCode::MediaStreamError)? {
-                        let count = video.push(&picture.bytes, picture.discontinuity).or_fail(ReasonCode::DecoderFailed)?;
-                        state.frames.store(count, Ordering::Release);
-                        if count > 0 && !state.live.swap(true, Ordering::AcqRel) {
-                            state.stage(Stage::FirstFrameDecoded);
-                            state.set_phase(Phase::Connected);
-                            state.notify(VIDEO_STARTED);
+                        let start_plus_one = interruption_start_ms.swap(0, Ordering::AcqRel);
+                        if start_plus_one != 0 {
+                            let now_ms = started.elapsed().as_millis() as u64;
+                            let elapsed = now_ms.saturating_sub(start_plus_one - 1);
+                            state.quality.record_interruption_ms(elapsed);
+                            recover.store(false, Ordering::Release);
                         }
                     }
                 }
-                if let Some(audio) = audio.as_mut() { audio.pump(&mut demux); } // AUDIO HOOK 2/2
-                let mut control = [0u8; 1500];
-                // Count every datagram, including foreign traffic, against the budget.
-                for _ in 0..32 {
-                    if !life.load(Ordering::Acquire) || stopping(&state) {
-                        break;
-                    }
-                    match rtcp.recv_from(&mut control) {
-                        Ok((_, peer)) if peer.ip() == remote => {}
-                        Ok(_) => continue,
-                        Err(_) => break,
-                    }
-                }
+                Ok(())
+            })();
+
+            // Close any still-open interruption window before exiting.
+            let open_start = interruption_start_ms.swap(0, Ordering::AcqRel);
+            if open_start != 0 {
+                let elapsed = (started.elapsed().as_millis() as u64)
+                    .saturating_sub(open_start - 1);
+                state.quality.record_interruption_ms(elapsed);
             }
-            Ok(())
+
+            life.store(false, Ordering::Release);
+            drop(frame_rx);
+            let rx_result = rx_thread.join().unwrap_or_else(|_| {
+                Err(fail(
+                    ReasonCode::InternalError,
+                    "Media receive worker stopped unexpectedly",
+                ))
+            });
+            decode_result.and(rx_result)
         })();
         if let Err(error) = &result {
             state.log(format!("Native video failed: {error:#}"));
@@ -959,6 +1307,12 @@ fn successful_response(start: &str) -> bool {
     start.starts_with("RTSP/1.0 200 ")
 }
 
+fn nonfatal_idr_rejection(start: &str) -> bool {
+    ["RTSP/1.0 406 ", "RTSP/1.0 451 ", "RTSP/1.0 455 ", "RTSP/1.0 501 "]
+        .iter()
+        .any(|prefix| start.starts_with(prefix))
+}
+
 #[cfg(test)]
 mod adapt_failure_tests {
     use super::*;
@@ -1155,5 +1509,69 @@ mod adapt_admission_tests {
         assert!(check_deadlines(start + CONTROL_IDLE_LIMIT, start, true, start, None).is_err());
         assert!(check_deadlines(start + Duration::from_secs(70), start, true, start, None).is_ok());
         assert!(check_deadlines(start + Duration::from_secs(9), start, false, start, Some(start)).is_ok());
+    }
+
+    #[test]
+    fn repeated_connect_and_disconnect_cycles_return_cleanly_to_ready() {
+        let directory = std::env::temp_dir().join(format!("dexdesk-test-{}-reconnect", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let state = AppState::in_directory(crate::settings::Settings::default(), directory.clone(), false).unwrap();
+        state.advertising.store(true, Ordering::Release);
+        state.set_phase(Phase::Ready);
+
+        // Cycle 1: connected session ends via peer teardown.
+        assert!(state.claim_session());
+        state.begin_attempt();
+        state.live.store(true, Ordering::Release);
+        state.frames.store(120, Ordering::Release);
+        *state.mode.lock().unwrap() = Some(VideoMode { width: 1920, height: 1080, fps: 30 });
+        state.set_phase(Phase::Connected);
+        assert!(finish_session_cleanup(&state, &Ok(SessionEnd::PeerTeardown)));
+        assert!(!state.session_active.load(Ordering::Acquire));
+        assert!(!state.live.load(Ordering::Acquire));
+        assert_eq!(state.frames.load(Ordering::Acquire), 0);
+        assert!(state.mode.lock().unwrap().is_none());
+        assert!(!state.adapt_trace.lock().unwrap().attempt_active);
+        assert!(matches!(*state.phase.lock().unwrap(), Phase::Ready));
+
+        // Cycle 2: session fails with decoder error -> stays advertising and slot is free.
+        assert!(state.claim_session());
+        state.begin_attempt();
+        state.disconnect.store(true, Ordering::Release);
+        assert!(finish_session_cleanup(&state, &Err(fail(ReasonCode::DecoderFailed, "gpu reset"))));
+        assert!(!state.session_active.load(Ordering::Acquire));
+        assert!(!state.disconnect.load(Ordering::Acquire));
+        assert!(matches!(*state.phase.lock().unwrap(), Phase::Error(_)));
+
+        // Cycle 3: declined phone returns to Ready.
+        assert!(state.claim_session());
+        state.begin_attempt();
+        assert!(finish_session_cleanup(&state, &Ok(SessionEnd::Rejected(ReasonCode::PeerDeclined))));
+        assert!(!state.session_active.load(Ordering::Acquire));
+        assert!(matches!(*state.phase.lock().unwrap(), Phase::Ready));
+
+        // Cycle 4: orderly stop while connected ends the loop and writes phase_code "stopped".
+        assert!(state.claim_session());
+        state.begin_attempt();
+        state.set_phase(Phase::Connected);
+        state.running.store(false, Ordering::Release);
+        assert!(!finish_session_cleanup(&state, &Ok(SessionEnd::Stopped)));
+        assert!(!state.session_active.load(Ordering::Acquire));
+        let status: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(directory.join("status.json")).unwrap()).unwrap();
+        assert_eq!(status["running"], false);
+        assert_eq!(status["phase_code"], "stopped");
+        assert_eq!(status["session_active"], false);
+
+        drop(state);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn only_known_nonfatal_idr_rejections_are_tolerated() {
+        assert!(nonfatal_idr_rejection("RTSP/1.0 501 Not Implemented"));
+        assert!(nonfatal_idr_rejection("RTSP/1.0 455 Method Not Valid in This State"));
+        assert!(!nonfatal_idr_rejection("RTSP/1.0 454 Session Not Found"));
+        assert!(!nonfatal_idr_rejection("RTSP/1.0 500 Internal Server Error"));
     }
 }

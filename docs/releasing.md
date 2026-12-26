@@ -2,7 +2,7 @@
 
 ADAPT is a Python CLI, not an Android APK or desktop GUI installer. GitHub Releases carry a universal
 wheel and a source distribution so users do not need Git or a compiler. Python 3.11+ and pipx are required.
-The optional MCP extra adds its Python dependencies. Native receiver source is experimental and is not
+The optional MCP extra adds its Python dependencies. Native receiver source is beta and is not
 included as a runnable desktop program in the Python package.
 
 ## Release procedure

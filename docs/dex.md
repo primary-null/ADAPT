@@ -10,7 +10,7 @@ Separate experimental `dex pc-*` commands now provide activation trials,
 supervised cleanup and API-based attachment to a real receiver session. See
 [DeX for PC](dex-pc.md). Shell loopback activation was denied on the tested
 Android 13 firmware and overlays did not activate DeX. A separate native Windows
-wireless receiver subsequently established a real DeX session; its experimental
+wireless receiver (beta) establishes real DeX sessions; its
 source is included under `native/windows-receiver`. These findings do not change
 the conservative behavior of the existing-display commands below.
 
@@ -229,9 +229,9 @@ on the same PC:
 With DeX idle, 0.1.1's `list-displays` listed only display 0 on both devices.
 The report's `observed_on` and `not_observed` fields name both devices; during
 the recorded sessions they still named only the phone. **Not observed:** wired DeX,
-standalone DeX, `dex mirror`, and whether scrcpy can capture a flag-confirmed
-display on this firmware; a launch would still not be a health claim. Two
-devices are not model-wide certification.
+standalone DeX and `dex mirror` on this firmware. scrcpy does capture a
+flag-confirmed display: `dex pc-attach` showed the desktop of both devices on
+2026-12-25. Two devices are not model-wide certification.
 
 ## Planning and launch boundary
 

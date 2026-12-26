@@ -33,7 +33,7 @@ ADAPT/
 |   |-- diagnostics.py              fixed-tag system logs and vendor-logging guidance
 |   |-- device_state.py             detect scan/inspect (adb + fastboot, no transitions)
 |   |-- desktop.py                  generic virtual-display app testing (scrcpy --new-display)
-|   |-- dex.py, dex_pc.py           Samsung DeX inspection, dual mirror, experimental pc-*
+|   |-- dex.py, dex_pc.py           Samsung DeX inspection, dual mirror, pc-* and the receiver
 |   |-- dex_receiver.py             dex receiver-*: start/read/stop a user-built native receiver
 |   |-- ssh_worker.py               strict OpenSSH worker plans, runs, MCP config
 |   |-- tailscale_mode.py           tailnet peer selection, pair/connect/check, workers
@@ -86,7 +86,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 93 commands  |                      | 39 tools, policy:     |
+ | 94 commands  |                      | 39 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

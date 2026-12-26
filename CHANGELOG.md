@@ -4,6 +4,33 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.5.0
+
+### Added
+
+- **`adapt dex receiver-check` tells you whether your computer is ready for wireless Samsung DeX.** It checks
+  Windows, Wi-Fi support for wireless displays, the port the receiver needs, a receiver that is already
+  running, and Rust or the program you built. It changes nothing.
+- **The receiver reports how well a session is going.** `status.json` counts lost packets, picture repairs and
+  sound dropouts.
+
+### Changed
+
+- **Wireless Samsung DeX on your computer is now beta.** That covers finding a running DeX desktop, mirroring
+  it, and the Windows receiver's picture, mouse and keyboard. Sound, and starting DeX from the computer, are
+  still experimental. Rebuild the receiver to get these changes.
+- **`adapt dex pc-probe` and `pc-attach` work on One UI 8 and One UI 9** for wireless DeX, and check the display
+  again right before the window opens.
+- **Fewer picture and sound dropouts.** A lost packet costs one packet instead of a run of them, and sound has
+  more room to ride out a weak moment.
+- **Errors from the receiver commands say what to do next.**
+
+### Fixed
+
+- **The receiver connects on Windows 11 26H2.** Phones used to time out while connecting.
+- **A phone that drops off Wi-Fi ends the session at once** instead of leaving it open until a timeout.
+- **A stopped receiver reports `stopped`** in its status, not `connected`.
+
 ## 0.4.1
 
 ### Changed

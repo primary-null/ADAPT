@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, Result};
 use std::{
     sync::{
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
         Arc,
     },
     thread,
@@ -60,6 +60,7 @@ pub struct Advertisement {
     enabled: bool,
     sink: bool,
     abort_error: Arc<AtomicI32>,
+    stopping_self: Arc<AtomicBool>,
     status_token: Option<EventRegistrationToken>,
     state: Arc<AppState>,
 }
@@ -70,10 +71,14 @@ impl Advertisement {
             let init = ReasonCode::WifiDirectInitFailed;
             let publisher = WiFiDirectAdvertisementPublisher::new().or_fail(init)?;
             let listener = WiFiDirectConnectionListener::new().or_fail(init)?;
+            // Do not start a group before a phone asks. On Windows 11 26H2 a PC
+            // that already owns one accepts the phone's request and then never
+            // answers its group negotiation, so every connection times out.
+            // The PC still becomes the group owner (intent 15 in connect_phone).
             publisher
                 .Advertisement()
                 .or_fail(init)?
-                .SetIsAutonomousGroupOwnerEnabled(true)
+                .SetIsAutonomousGroupOwnerEnabled(false)
                 .or_fail(init)?;
             publisher
                 .Advertisement()
@@ -122,6 +127,7 @@ impl Advertisement {
                 enabled: false,
                 sink: false,
                 abort_error: Arc::new(AtomicI32::new(NO_ABORT_ERROR)),
+                stopping_self: Arc::new(AtomicBool::new(false)),
                 status_token: None,
                 state,
             })
@@ -143,6 +149,7 @@ impl Advertisement {
         // Diagnostics only: if the handler cannot be registered, an abort is
         // still detected by polling, just without its reason.
         let abort = self.abort_error.clone();
+        let stopping_self = self.stopping_self.clone();
         let lost = self.state.clone();
         self.status_token = self
             .publisher
@@ -150,13 +157,25 @@ impl Advertisement {
                 move |_: &Option<WiFiDirectAdvertisementPublisher>,
                       args: &Option<WiFiDirectAdvertisementPublisherStatusChangedEventArgs>| {
                     if let Some(args) = args {
-                        if args.Status().ok() == Some(WiFiDirectAdvertisementPublisherStatus::Aborted) {
-                            let error = args.Error().map_or(ABORT_ERROR_UNREADABLE, |error| error.0);
-                            abort.store(error, Ordering::Release);
-                            let (code, message) = abort_failure(Some(error));
-                            // Only acts once advertising has started; an abort while
-                            // starting is reported by the polling loop below.
-                            lost.advertisement_lost(code, &format!("The advertisement stopped while running: {message}"));
+                        match args.Status().ok() {
+                            Some(WiFiDirectAdvertisementPublisherStatus::Aborted) => {
+                                let error = args.Error().map_or(ABORT_ERROR_UNREADABLE, |error| error.0);
+                                abort.store(error, Ordering::Release);
+                                let (code, message) = abort_failure(Some(error));
+                                // Only acts once advertising has started; an abort while
+                                // starting is reported by the polling loop below.
+                                lost.advertisement_lost(code, &format!("The advertisement stopped while running: {message}"));
+                            }
+                            Some(WiFiDirectAdvertisementPublisherStatus::Stopped)
+                                if !stopping_self.load(Ordering::Acquire)
+                                    && lost.running.load(Ordering::Acquire) =>
+                            {
+                                lost.advertisement_lost(
+                                    ReasonCode::AdvertisementAborted,
+                                    "The Wi-Fi Direct advertisement stopped unexpectedly",
+                                );
+                            }
+                            _ => {}
                         }
                     }
                     Ok(())
@@ -187,6 +206,10 @@ impl Advertisement {
             .log("Windows-native Miracast advertisement is active");
         Ok(())
     }
+    pub fn is_started(&self) -> bool {
+        self.publisher.Status().ok() == Some(WiFiDirectAdvertisementPublisherStatus::Started)
+    }
+
     fn command(&self, command: u32, role: u32, port: u32) -> Result<()> {
         let mut message = [0u8; 20];
         message[..4].copy_from_slice(&command.to_le_bytes());
@@ -211,6 +234,7 @@ impl Advertisement {
 
 impl Drop for Advertisement {
     fn drop(&mut self) {
+        self.stopping_self.store(true, Ordering::Release);
         if let Some(token) = self.status_token.take() {
             let _ = self.publisher.RemoveStatusChanged(token);
         }

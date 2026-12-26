@@ -1,4 +1,13 @@
-# Experimental DeX for PC
+# DeX for PC
+
+| Part | Status |
+|---|---|
+| [Native Windows wireless receiver](#native-windows-wireless-receiver): picture, mouse and keyboard | Beta |
+| `pc-probe` and `pc-attach`: find a running wireless DeX desktop and mirror it | Beta |
+| Sound through the native receiver | Experimental, off by default |
+| `pc-start`: starting DeX from your computer | Experimental; never observed succeeding |
+
+For wireless DeX, start with the native receiver. The rest of this section describes `pc-start`.
 
 ADAPT can try to activate a Samsung desktop and mirror it in a controllable
 scrcpy window. This is separate from generic Android app displays and from the
@@ -14,7 +23,7 @@ adapt dex pc-stop --snapshot SESSION.json
 adapt dex pc-restore -s SERIAL --snapshot SESSION.json --yes
 ```
 
-The supported planning range is Samsung Android 13â€“17/API 33â€“37. This is an
+The supported planning range is Samsung Android 13–17/API 33–37. This is an
 eligibility boundary, not certification. `pc-plan` is offline. `pc-start` requires
 `--yes`, host shared-ADB preflight and an exclusive new recovery snapshot bound
 to physical serial/build/current user before activation. Existing simulated,
@@ -106,13 +115,15 @@ It requires `--yes` even though it changes no display settings. Its output
 includes each display's unique ID; with 0.1.1, on one Android 13 phone, the
 Wi-Fi display's ID contained a hardware (MAC) address, so review it before
 sharing. 0.2.0 replaces MAC-style addresses in the
-report with `<hardware-address>`; that has offline tests only. On one Android 17
-phone (One UI 9) it refused with "unrecognized state" during an active wireless
-DeX session, with 0.1.1 and with pre-0.2.0 development code. `pc-attach`
+report with `<hardware-address>`. One UI 8 and 9 have no `desktopmode` service;
+there `pc-probe` confirms DeX from the display flags that
+[`dex inspect`](dex.md#display-flag-evidence-service-absent) uses, and refuses
+when no display, or more than one, carries them. `pc-attach`
 requires the caller-selected nonzero ID to match an observed active Samsung
-dual DeX session. It accepts either a sole external physical/Wi-Fi display, or
+dual DeX session, and checks it again right before the window opens. It accepts the
+display confirmed by those flags, a sole external physical/Wi-Fi display, or
 the live-verified API 33 layout: one system-owned `virtual:android,1000,Desktop,N`
-compositor plus exactly one Wi-Fi sink, with Wi-Fi display connected. The latter
+compositor plus exactly one Wi-Fi sink, with Wi-Fi display connected. The last
 selects the compositor, not the sink. Generic overlays, extra displays and
 unverified API versions remain refused. It rechecks device/build/
 user binding before launching its controlled scrcpy window. This external
@@ -128,7 +139,7 @@ monitors, docks and dummy plugs are outside this feature's current scope.
 
 ## Native Windows wireless receiver
 
-The experimental native receiver source is included in
+The native receiver (beta) is included as source in
 [`native/windows-receiver`](../native/windows-receiver/README.md). It derives
 from the MIT-licensed [DeXDesk revision
 5070ccda5c363f5ed0b46d1fe7cf2c15c47fc125](https://github.com/adirh3/DeXDesk/tree/5070ccda5c363f5ed0b46d1fe7cf2c15c47fc125),
@@ -162,6 +173,7 @@ in the Python wheel. Build it yourself from a source checkout
 
 ```text
 adapt dex receiver-plan --json
+adapt dex receiver-check
 adapt dex receiver-start --exe PATH_TO_DEXDESK_EXE --yes
 adapt dex receiver-start --exe PATH_TO_DEXDESK_EXE --expect-name PHONE_NAME --audio --yes
 adapt dex receiver-status --json
@@ -172,6 +184,12 @@ adapt dex receiver-stop --yes
   prerequisites, the build command, the security posture, the data directory and
   the follow-up commands. It checks nothing on this PC: Wi-Fi Direct support,
   an installed Rust toolchain and a free TCP 7236 are not observed.
+- `receiver-check` looks at your computer without changing it: the Windows version,
+  whether the Wi-Fi and graphics drivers report Wireless Display support, whether TCP
+  7236 is free, whether a receiver is already running, and either your Rust
+  installation or, with `--exe`, the program you built. It exits 0 when everything
+  passes, 1 for a problem and 2 when something could not be checked. Passing does not
+  prove that Wi-Fi Direct will work with your adapter.
 - `receiver-start` runs the one file you name, which must exist and be called
   `dexdesk.exe`, as a detached process, and returns once the receiver's own
   `status.json` shows it advertising (a bounded wait of 30 seconds). It refuses
@@ -283,24 +301,28 @@ keyboard input in the receiver window worked and that the phone's sound was
 heard from the PC, and judged the audio quality great; that is one listener on
 one session, whose log recorded 9 audio underruns and 653 video recovery events
 over about 48 minutes. Nobody used a real mouse or listened with the Android 13
-phone or the tablet; with the Android 13 phone scripted clicks reached the phone
-as touches, but a click on a desktop icon did not open the app, and why is not
-known. No reconnect, session longer than about 48 minutes, open admission with
-a device connecting, failure reason code or release build was observed on the
-current source. The `receiver-*` commands were run against the real receiver
+phone or the tablet.
+
+Version 0.5.0, as a release build on Windows 11 26H2, connected a foldable
+Android 13 phone, an Android 16 tablet and an Android 17 phone. Clicks opened
+apps, typing arrived on the foldable phone and the tablet, devices reconnected
+after a stop, and one session ran for 1 hour 57 minutes at 30 FPS. The numbers
+are in [validation](validation.md).
+
+In the earlier 2026-11-14 records, The `receiver-*` commands were run against the real receiver
 with no phone (start refused without `--yes` and refused a second start, and
 status and stop worked), and later `receiver-status` reported the Android 17
 phone and the tablet streaming, `receiver-stop --yes` ended both sessions, and
 `receiver-start --expect-name … --audio --yes` started the tablet session.
 During those sessions `dex inspect` from pre-0.2.0 development code confirmed DeX from
 display flags on both newer devices ([DeX](dex.md#display-flag-evidence-service-absent)),
-while `pc-probe` was still refused on the Android 17 phone.
+while `pc-probe` was still refused on the Android 17 phone; it works there since
+0.5.0.
 
 The receiver's offline tests and what they cover are listed in the
 [receiver README](../native/windows-receiver/README.md); the publication checks
 are recorded in [validation](validation.md). Broader Android/One UI, radio, Windows, audio,
-long-duration and Debian acceptance remains open. This is experimental source,
-not universal DeX compatibility or a production release certification.
+and Debian acceptance remains open. This is beta source, not universal DeX compatibility or a production release certification.
 
 See [known limitations](known-limitations.md) and the
 [architecture](architecture.md) for the current product boundary.

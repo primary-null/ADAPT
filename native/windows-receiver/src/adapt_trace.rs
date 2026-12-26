@@ -395,6 +395,26 @@ impl EndLedger {
     }
 }
 
+/// Streaming quality counters for the current (or most recently ended) session.
+/// Reset at the start of each new attempt and preserved after session end so a
+/// supervisor can evaluate session reliability afterwards.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct SessionQuality {
+    pub rtp_packets_received: u64,
+    pub rtp_packets_lost: u64,
+    pub rtp_packets_reordered: u64,
+    pub rtp_packets_duplicate: u64,
+    pub rtp_packets_late: u64,
+    pub rtp_packets_unreadable: u64,
+    pub video_recoveries: u64,
+    pub idr_requests_sent: u64,
+    pub video_interruption_total_ms: u64,
+    pub video_interruption_max_ms: u64,
+    pub audio_underruns: u64,
+    pub audio_trimmed_frames: u64,
+    pub session_seconds: u64,
+}
+
 /// Everything `status.json` reports, gathered by the caller.
 pub struct StatusView<'a> {
     pub process_id: u32,
@@ -412,6 +432,7 @@ pub struct StatusView<'a> {
     pub ignored_connection_requests: u64,
     pub last_failure: Option<&'a EndRecord>,
     pub last_session_end: Option<&'a EndRecord>,
+    pub quality: &'a SessionQuality,
 }
 
 /// The `status.json` document. `process_id`, `updated_at_epoch_ms`, `trace`,
@@ -435,7 +456,8 @@ pub fn build_status(view: &StatusView) -> serde_json::Value {
         "peer": view.peer,
         "ignored_connection_requests": view.ignored_connection_requests,
         "last_failure": view.last_failure,
-        "last_session_end": view.last_session_end
+        "last_session_end": view.last_session_end,
+        "quality": view.quality
     })
 }
 
@@ -672,7 +694,12 @@ mod contract_tests {
         assert_eq!(ledger.last_failure.as_ref().unwrap().code, ReasonCode::PortInUse);
     }
 
-    fn view<'a>(trace: &'a Trace, peer: &'a PeerSummary, failure: Option<&'a EndRecord>) -> StatusView<'a> {
+    fn view<'a>(
+        trace: &'a Trace,
+        peer: &'a PeerSummary,
+        failure: Option<&'a EndRecord>,
+        quality: &'a SessionQuality,
+    ) -> StatusView<'a> {
         StatusView {
             process_id: 4242,
             started_at_epoch_ms: 1000,
@@ -689,6 +716,7 @@ mod contract_tests {
             ignored_connection_requests: 2,
             last_failure: failure,
             last_session_end: failure,
+            quality,
         }
     }
 
@@ -696,7 +724,22 @@ mod contract_tests {
     fn status_keeps_the_original_fields_and_adds_the_contract() {
         let trace = trace_at(Stage::PeerAdmitted);
         let peer = PeerSummary::default();
-        let status = build_status(&view(&trace, &peer, None));
+        let quality = SessionQuality {
+            rtp_packets_received: 500,
+            rtp_packets_lost: 2,
+            rtp_packets_reordered: 11,
+            rtp_packets_duplicate: 1,
+            rtp_packets_late: 3,
+            rtp_packets_unreadable: 4,
+            video_recoveries: 1,
+            idr_requests_sent: 1,
+            video_interruption_total_ms: 85,
+            video_interruption_max_ms: 85,
+            audio_underruns: 0,
+            audio_trimmed_frames: 48,
+            session_seconds: 120,
+        };
+        let status = build_status(&view(&trace, &peer, None, &quality));
         // Original fields: names, types and meaning.
         assert_eq!(status["process_id"], 4242);
         assert_eq!(status["updated_at_epoch_ms"], 2000);
@@ -718,6 +761,24 @@ mod contract_tests {
         assert_eq!(status["peer"], json!({"present": false, "admitted": null, "tag": null}));
         assert_eq!(status["ignored_connection_requests"], 2);
         assert!(status["last_failure"].is_null() && status["last_session_end"].is_null());
+        assert_eq!(
+            status["quality"],
+            json!({
+                "rtp_packets_received": 500,
+                "rtp_packets_lost": 2,
+                "rtp_packets_reordered": 11,
+                "rtp_packets_duplicate": 1,
+                "rtp_packets_late": 3,
+                "rtp_packets_unreadable": 4,
+                "video_recoveries": 1,
+                "idr_requests_sent": 1,
+                "video_interruption_total_ms": 85,
+                "video_interruption_max_ms": 85,
+                "audio_underruns": 0,
+                "audio_trimmed_frames": 48,
+                "session_seconds": 120
+            })
+        );
     }
 
     #[test]
@@ -727,7 +788,8 @@ mod contract_tests {
         let (name, id) = ("Alice Galaxy S24", "WiFiDirect#aa:bb:cc:dd:ee:ff");
         let peer = PeerSummary { present: true, admitted: Some(true), tag: Some(privacy.tag(name, id)) };
         let failure = EndRecord::new(ReasonCode::DecoderInitFailed, Scope::Session, &trace, 5, "decoder is unavailable");
-        let text = serde_json::to_string(&build_status(&view(&trace, &peer, Some(&failure)))).unwrap();
+        let quality = SessionQuality::default();
+        let text = serde_json::to_string(&build_status(&view(&trace, &peer, Some(&failure), &quality))).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["last_failure"]["code"], "decoder_init_failed");
         assert_eq!(value["last_failure"]["stage"], "video_negotiated");

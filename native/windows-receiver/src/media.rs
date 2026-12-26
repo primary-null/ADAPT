@@ -142,6 +142,13 @@ impl NativeVideo {
     }
 
     pub fn push(&mut self, bytes: &[u8], discontinuity: bool) -> Result<u64> {
+        self.push_with_sync(bytes, discontinuity, true)
+    }
+
+    pub fn push_with_sync(&mut self, bytes: &[u8], discontinuity: bool, vsync: bool) -> Result<u64> {
+        if bytes.is_empty() {
+            return Ok(self.decoded);
+        }
         unsafe {
             let buffer = MFCreateMemoryBuffer(bytes.len().try_into()?)?;
             let mut pointer = ptr::null_mut();
@@ -152,7 +159,7 @@ impl NativeVideo {
             let sample = MFCreateSample()?;
             sample.AddBuffer(&buffer)?;
             let duration = 10_000_000 / i64::from(self.mode.fps.max(1));
-            sample.SetSampleTime(self.sample_index * duration)?;
+            sample.SetSampleTime(self.sample_index.wrapping_mul(duration))?;
             sample.SetSampleDuration(duration)?;
             if discontinuity {
                 sample.SetUINT32(&MFSampleExtension_Discontinuity, 1)?;
@@ -160,15 +167,15 @@ impl NativeVideo {
             match self.transform.ProcessInput(0, &sample, 0) {
                 Ok(()) => {}
                 Err(error) if error.code() == MF_E_NOTACCEPTING => {
-                    self.drain()?;
+                    self.drain(vsync)?;
                     self.transform.ProcessInput(0, &sample, 0)?;
                 }
                 Err(error) => {
                     return Err(error).context("Windows could not accept an H.264 picture")
                 }
             }
-            self.sample_index += 1;
-            self.drain()?;
+            self.sample_index = self.sample_index.wrapping_add(1);
+            self.drain(vsync)?;
             Ok(self.decoded)
         }
     }
@@ -180,11 +187,11 @@ impl NativeVideo {
             self.transform
                 .ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
         }
-        self.drain()?;
+        self.drain(true)?;
         Ok(self.decoded)
     }
 
-    fn drain(&mut self) -> Result<()> {
+    fn drain(&mut self, vsync: bool) -> Result<()> {
         unsafe {
             loop {
                 let info = self.transform.GetOutputStreamInfo(0)?;
@@ -213,7 +220,7 @@ impl NativeVideo {
                 match result {
                     Ok(()) => {
                         if let Some(sample) = sample {
-                            self.present(&sample)?;
+                            self.present(&sample, vsync)?;
                             self.decoded += 1;
                         } else {
                             bail!("Windows decoded no sample without asking for more input");
@@ -232,7 +239,7 @@ impl NativeVideo {
         Ok(())
     }
 
-    fn present(&mut self, sample: &IMFSample) -> Result<()> {
+    fn present(&mut self, sample: &IMFSample, vsync: bool) -> Result<()> {
         unsafe {
             let size = client_size(self.window)?;
             if size != self.output_size {
@@ -371,7 +378,7 @@ impl NativeVideo {
             );
             drop(ManuallyDrop::take(&mut stream.pInputSurface));
             result?;
-            self.swap.Present(1, DXGI_PRESENT(0)).ok()?;
+            self.swap.Present(u32::from(vsync), DXGI_PRESENT(0)).ok()?;
         }
         Ok(())
     }

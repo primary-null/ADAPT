@@ -19,6 +19,7 @@ from adapt_adb import app_uninstall  # noqa: F401  (registers `app uninstall`)
 from adapt_adb import dev_explain  # noqa: F401  (registers `dev-options explain-device`)
 from adapt_adb import memory_trend  # noqa: F401  (registers `app memory-trend`)
 from adapt_adb import native_check  # noqa: F401  (registers `app native-check`)
+from adapt_adb import trace_flow  # noqa: F401  (registers `app trace-flow`)
 from adapt_adb.adb import (
     AdbProbeError,
     download_and_extract_platform_tools,

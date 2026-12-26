@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 123,
-    "visible_leaf_commands": 105,
+    "visible_cli_entries": 125,
+    "visible_leaf_commands": 107,
     "visible_groups_including_root": 18,
     "hidden_aliases": 2,
     "mcp_tools": 39,
@@ -279,6 +279,7 @@
         "adapt app perf",
         "adapt app memory-trend",
         "adapt app native-check",
+        "adapt app trace-flow",
         "adapt flow check",
         "adapt flow run"
       ],
@@ -450,13 +451,14 @@
     {
       "id": "18",
       "area": "Rapid ADAPT",
-      "entry": "adapt rapid plan",
-      "capability": "Structured plan generation for the focused testing cycle: check -> prepare -> reproduce -> capture -> restore.",
-      "maturity": "Guidance / planning",
-      "evidence": "Plan validation and JSON schema structure tested in tests/test_development.py.",
-      "boundary": "Explain-only plan. Generates commands but executes none; not an automated journey runner or session rollback supervisor.",
+      "entry": "adapt rapid plan; adapt rapid run",
+      "capability": "A plan for the focused testing cycle: check -> prepare -> reproduce -> capture -> restore. rapid run runs one flow with and without a setting, reports what differed and puts the original value back.",
+      "maturity": "Guidance / planning; rapid run observed on Android 16 and 17",
+      "evidence": "Plan validation and JSON schema structure tested in tests/test_development.py; rapid run in tests/test_trial_run.py.",
+      "boundary": "rapid plan executes nothing. rapid run changes one of two settings (touches or animations-off); restoring it does not undo what the flow did in the app, and one run of each does not prove a cause.",
       "mapped_cli_commands": [
-        "adapt rapid plan"
+        "adapt rapid plan",
+        "adapt rapid run"
       ],
       "mapped_mcp_tools": [],
       "generic_examples": [

@@ -86,7 +86,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 105 commands |                      | 39 tools, policy:     |
+ | 107 commands |                      | 39 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

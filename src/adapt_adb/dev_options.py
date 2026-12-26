@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -862,6 +862,21 @@ def _device_lock(identity: DeviceIdentity) -> Iterator[None]:
         handle.close()
 
 
+def _transaction_lock(identity: DeviceIdentity, locked_for: DeviceIdentity | None) -> AbstractContextManager[None]:
+    """The phone's lock, or nothing when the caller already holds it for exactly this phone.
+
+    The lock is not re-entrant. A caller that keeps it over several transactions says so with
+    ``locked_for``; a phone, build or user other than that one is refused.
+    """
+    if locked_for is None:
+        return _device_lock(identity)
+    if identity != locked_for:
+        raise DevOptionsError(
+            "identity_mismatch", "The phone, its Android build or its current user is not the one this run started with."
+        )
+    return nullcontext()
+
+
 # --------------------------------------------------------------------------
 # Apply
 # --------------------------------------------------------------------------
@@ -1039,6 +1054,16 @@ def _build_entry(handler: _Handler, step: prof.StepSpec, identity: DeviceIdentit
     }
 
 
+def _plan_entries(
+    steps: list[prof.StepSpec], adb: Path, serial: str, identity: DeviceIdentity, package: str | None, api: int | None
+) -> list[dict[str, Any]]:
+    """Read each step's original value and the value a profile would write; changes nothing."""
+    return [
+        _build_entry(_handler_for(adb, serial, identity.android_user, step.kind, step.entry, package), step, identity, package, api)
+        for step in steps
+    ]
+
+
 @operation("Applying test profile")
 def apply_profile(
     profile: str,
@@ -1048,12 +1073,13 @@ def apply_profile(
     adb_path: Path | str | None = None,
     package: str | None = None,
     options: list[str] | tuple[str, ...] | None = None,
+    locked_for: DeviceIdentity | None = None,
 ) -> dict[str, Any]:
     """Apply one bounded profile after exclusively creating its recovery snapshot.
 
     ``package`` scopes the per-app steps of profiles that take one; ``options``
     selects the optional steps a profile lists.  Both are validated and recorded
-    in the snapshot.
+    in the snapshot.  ``locked_for`` names the phone whose lock the caller holds.
     """
     spec = prof.PROFILE_BY_NAME.get(profile) if isinstance(profile, str) else None
     if spec is None:
@@ -1080,11 +1106,8 @@ def apply_profile(
             f"No step of {spec.name} applies at API {api} with the chosen options, so nothing was changed.",
         )
     identity = _read_identity(adb, serial)
-    with _device_lock(identity):
-        entries: list[dict[str, Any]] = []
-        for step in steps:
-            handler = _handler_for(adb, serial, identity.android_user, step.kind, step.entry, pkg)
-            entries.append(_build_entry(handler, step, identity, pkg, api))
+    with _transaction_lock(identity, locked_for):
+        entries = _plan_entries(steps, adb, serial, identity, pkg, api)
         now = _utc_now()
         document: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -1392,13 +1415,15 @@ def restore_snapshot(
     *,
     adb_path: Path | str | None = None,
     accept_uncertain: bool = False,
+    locked_for: DeviceIdentity | None = None,
 ) -> dict[str, Any]:
     """Restore a snapshot only when identity and expected applied values still match.
 
     ``accept_uncertain`` lets an entry whose write was attempted but never
     acknowledged (for example after a host crash) be restored when the device
     currently holds exactly the value ADAPT intended to write.  Schema 1 and
-    schema 2 snapshots are both accepted.
+    schema 2 snapshots are both accepted.  ``locked_for`` names the phone whose
+    lock the caller holds.
     """
     serial = _validate_serial(serial)
     path = Path(snapshot)
@@ -1411,7 +1436,7 @@ def restore_snapshot(
             "identity_mismatch", "Snapshot device/build/user identity does not match the target."
         )
 
-    with _device_lock(current_identity):
+    with _transaction_lock(current_identity, locked_for):
         # Another restore can complete while this invocation waits for identity
         # probes. Revalidate the durable transaction after acquiring its lock.
         document = _load_snapshot(path)

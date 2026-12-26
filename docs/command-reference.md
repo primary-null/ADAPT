@@ -1600,6 +1600,29 @@ Check whether your app's native code is aligned for phones with 16 KB memory pag
 adapt app native-check base.apk split_config.arm64_v8a.apk
 ```
 
+### `adapt app trace-flow`
+
+See which step of a flow is slow: late frames and what the main thread was doing.
+
+**Effects.** Without `--yes` it only checks. With `--yes` it records a short trace on the phone while it runs the flow, then removes the trace from the phone.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact phone serial. |
+| `package` | `--package` | text | yes |  | Exact Android application ID. |
+| `flow` | `--flow` | path | yes |  | Disposable flow file for your app. |
+| `seconds` | `--seconds` | integer | no | 10 | Capture duration in seconds, from 3 to 30. |
+| `output` | `--output` | path | no |  | Keep the raw trace at a new local path. |
+| `yes` | `--yes` | flag | no | off | Approve capturing and running the flow on your phone. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Exit code 0 means measured or checked, 1 means a result is unknown, 2 means refused and 130 means cancelled.
+- Needs `trace_processor_shell` on your computer. A kept trace can contain other apps' process names. See [Trace one app journey](trace-flow.md).
+
+```text
+adapt app trace-flow -s SERIAL --package com.example.app --flow scroll.flow.json --seconds 10 --yes
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.
@@ -1780,7 +1803,7 @@ adapt debug plan -s SERIAL --package com.example.app --wait --json
 
 ## `adapt rapid`
 
-The Rapid ADAPT planning option. 1 command.
+The Rapid ADAPT option: a test plan, and a test run that undoes itself. 2 commands.
 
 ### `adapt rapid plan`
 
@@ -1801,6 +1824,28 @@ Preview the rapid test loop, with exact target and explicit recovery commands.
 ```text
 adapt rapid plan -s SERIAL --package com.example.app --session-dir test-session --json
 adapt rapid plan -s SERIAL --package com.example.app --fast-ui
+```
+
+### `adapt rapid run`
+
+Run a flow, change one setting, run the flow again and put the setting back.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow twice on the phone, changes one setting and restores it, and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file to run twice. It must not need variables. |
+| `trial` | `--trial` | text | yes |  | The one thing to change: `touches` or `animations-off`. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original values for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Rapid ADAPT](rapid-adapt.md).
+
+```text
+adapt rapid run -s SERIAL --package com.example.app --flow draft.flow.json --trial touches --snapshot run.json --yes
 ```
 
 ## `adapt tailscale`

@@ -635,9 +635,27 @@ def _shape(*tokens: str | re.Pattern[str]) -> tuple[re.Pattern[str], ...]:
 _PKG = re.compile(_PACKAGE_PATTERN)
 _COMPONENT = re.compile(f"{_PACKAGE_PATTERN}/{_CLASS_PATTERN}")
 _PERMISSION_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
+TRACE_FLOW_PATH = re.compile(r"/data/misc/perfetto-traces/adapt-flow-[a-f0-9]{32}\.pftrace")
 
 # name -> the exact tokens after `adb [-s SERIAL]`. A token that is a compiled pattern must match in full.
 AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
+    "trace_query": _shape("shell", "-T", "perfetto", "--query"),
+    "trace_start": _shape("shell", "-T", "perfetto", "--txt", "-c", "-", "-o", TRACE_FLOW_PATH),
+    "trace_dir": _shape("shell", "-T", "test", "-x", "/data/misc/perfetto-traces"),
+    "trace_absent": _shape("shell", "-T", "test", "!", "-e", TRACE_FLOW_PATH),
+    "trace_no_symlink": _shape("shell", "-T", "test", "!", "-L", TRACE_FLOW_PATH),
+    "trace_size": _shape("shell", "-T", "stat", "-c", "%s", TRACE_FLOW_PATH),
+    "trace_remove": _shape("shell", "-T", "rm", "-f", TRACE_FLOW_PATH),
+    "trace_serial": _shape("shell", "-T", "getprop", "ro.serialno"),
+    "trace_build": _shape("shell", "-T", "getprop", "ro.build.fingerprint"),
+    "trace_user": _shape("shell", "-T", "am", "get-current-user"),
+    "trace_uid": _shape("shell", "-T", "pm", "list", "packages", "-U", "--user", re.compile(r"[0-9]{1,5}"), _PKG),
+    "trace_package": _shape("shell", "-T", "dumpsys", "package", _PKG),
+    "trace_power": _shape("shell", "-T", "dumpsys", "power"),
+    "trace_policy": _shape("shell", "-T", "dumpsys", "window", "policy"),
+    "trace_animation": _shape("shell", "-T", "settings", "get", "global",
+                              re.compile(r"window_animation_scale|transition_animation_scale|animator_duration_scale")),
+    "trace_clock": _shape("shell", "-T", "cat", "/proc/uptime"),
     "launcher_resolve": _shape(*_RESOLVE, _PKG),
     "app_start": _shape("shell", "am", "start", "-n", _COMPONENT),
     "app_start_wait": _shape("shell", "am", "start", "-W", "-n", _COMPONENT),

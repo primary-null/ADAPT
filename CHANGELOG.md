@@ -26,6 +26,10 @@ GitHub release notes.
   how it can be changed. Personal values are hidden. The catalog now covers Android 17 and One UI 9.
 - **`adapt app memory-trend` shows whether an app's memory keeps growing,** also while a flow runs again and again.
 - **`adapt app native-check` checks whether your app's native libraries are ready for phones with 16 KB memory pages.**
+- **`adapt rapid run` runs a flow with and without one setting,** shows what differed, and puts the setting back, also
+  when the flow fails or you press Ctrl+C.
+- **`adapt app trace-flow` shows which step of a flow is slow:** late frames, whose fault Android says they were, and
+  what your app's main thread was doing.
 
 ### Changed
 

@@ -261,9 +261,11 @@ Binds to one unique online peer's numeric tailnet address; no DNS fallback, scan
 
 ## 18. Rapid ADAPT
 
-**`adapt rapid plan`** | *Planning*
+**`adapt rapid plan`, `adapt rapid run`** | *Planning*; `rapid run` *Observed* on Android 16 and 17
 
-Prints the **check -> prepare -> reproduce -> capture -> restore** loop as exact commands (capability and option inspection, optional app validation, `stay-awake` and optional `fast-ui` with their snapshots, one deliberate journey, focused log capture, explicit restores). It is **rapid integrated planning, not an auto-runner**: it executes nothing, creates no files, and does not supervise or roll back a session.
+`rapid plan` prints the **check -> prepare -> reproduce -> capture -> restore** loop as exact commands (capability and option inspection, optional app validation, `stay-awake` and optional `fast-ui` with their snapshots, one deliberate journey, focused log capture, explicit restores). It executes nothing and creates no files.
+
+`rapid run` runs your flow, changes one setting (`touches` or `animations-off`), runs the flow again, reports what differed and puts the original value back, also when the flow fails or you press Ctrl+C ([details](rapid-adapt.md)).
 
 ## 19. AI and MCP access
 

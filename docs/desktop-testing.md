@@ -1,5 +1,27 @@
 # Android desktop and multi-display app testing
 
+## Open the phone's own desktop
+
+```text
+adapt desktop open
+adapt desktop open pixel
+adapt desktop open s25 --size 4k --fullscreen
+```
+
+This opens the desktop your phone shows on an external screen, in a window on your
+computer, with sound, mouse and keyboard. No monitor or adapter is needed.
+
+| Device | Desktop | Needs |
+|---|---|---|
+| Samsung | DeX | One UI 8 or newer, scrcpy 3.1+ |
+| Pixel | Android's desktop | Android 17 or newer, freeform windows on in Developer options, scrcpy 5.1+ |
+
+The phone must be unlocked and connected for debugging, by cable or Wi-Fi. No phone
+setting changes, and closing the window ends the desktop. If a Pixel shows no taskbar,
+turn on desktop experience features in Developer options and restart it.
+
+## Test an app in a separate display
+
 ```text
 adapt desktop inspect -s SERIAL --json
 adapt desktop plan -s SERIAL --app com.example.app --size 1920x1080 --dpi 160

@@ -1,6 +1,6 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **94 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **96 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
 This reference describes 0.5.2. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
@@ -254,7 +254,7 @@ adapt setup --sha256 HEX_DIGEST --json
 - The install location is uv's own answer (`uv tool dir`, `uv tool dir --bin`), so `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` apply. uv must be on `PATH`; ADAPT never pip-installs into uv's tool folder.
 - Running ADAPT: processes whose program is the `adapt` shim or lives in the tool environment, or a Python whose script is one of those (Windows: `Get-CimInstance Win32_Process`; Linux: `/proc`; macOS: `ps`). This command, its parents and its children are left out. Each is reported with its pid, command (`adapt mcp ...`) and the two programs above it, such as the AI client. A program that only mentions the folder never matches.
 - With running ADAPT processes and no `--stop-servers`, it refuses (exit 2) and names them. With `--stop-servers` it checks each pid again, stops children before parents and waits up to 15 s; any left running stop the upgrade (exit 1) before anything else changes.
-- Steps: move the tool environment aside (a rename that fails, changing nothing, if a file is still in use); `uv tool install --force --reinstall-package adapt-adb SPEC`; check `adapt --version` and `python -c "import adapt_adb, adapt_adb.cli"` (plus `mcp` with that extra); delete the old environment, or on failure put it and the shim back and check the old one again.
+- Steps: move the `adapt` command and then its tool environment aside (if a file stays in use for 20 seconds, both go back and nothing has changed); `uv tool install --force --reinstall-package adapt-adb SPEC`; check `adapt --version` and `python -c "import adapt_adb, adapt_adb.cli"` (plus `mcp` with that extra); delete the old environment, or on failure put it and the shim back and check the old one again.
 - On Windows, when it runs from the install it replaces, a helper (a copy of `upgrade.py` run by the base Python with `-I`) does the steps after this command has exited, because the running `adapt.exe` locks the install. The command exits 0 once the helper has started; the helper prints its result in the same terminal after the prompt returns and writes `upgrade.log` and `result.json` in a temporary folder it names. On Linux and macOS it runs in the foreground.
 - The result names the previous version and how to go back (`adapt upgrade --from ...` or `--version ...`, and the equivalent `uv tool install` command). If both the new and the old install fail their checks, it keeps the old environment and prints the recovery command.
 - Exit codes: `0` upgraded, planned (`--dry-run`) or handed to the helper; `1` the install, its checks or stopping servers failed; `2` refused (running servers, no uv, a bad `--from` or `--version`).
@@ -736,6 +736,30 @@ List currently observed logical display IDs and metadata.
 adapt dex list-displays -s SERIAL
 ```
 
+### `adapt dex open`
+
+Open a Samsung phone's or tablet's DeX desktop in a window, with sound, mouse and keyboard.
+
+**Effects.** Launches one scrcpy process that creates a virtual display on the device. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `phone` | argument | text | no |  | Part of the phone's name or model. Needed only when several fit. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target from adapt devices. |
+| `size` | `--size` | text | no | `auto` | `auto` (fits your screen), `1080p`, `1440p`, `4k` or `WIDTHxHEIGHT`. |
+| `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
+| `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
+| `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The same as [`adapt desktop open`](#adapt-desktop-open), for Samsung devices only.
+
+```text
+adapt dex open
+adapt dex open s25 --size 4k --fullscreen
+```
+
 ### `adapt dex plan-dual-mirror`
 
 Return two exact scrcpy argv arrays without launching either.
@@ -1094,6 +1118,34 @@ Observe desktop settings, advertised features and current displays.
 
 ```text
 adapt desktop inspect -s SERIAL --json
+```
+
+### `adapt desktop open`
+
+Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and keyboard.
+
+**Effects.** Launches one scrcpy process that creates a virtual display on the device. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `phone` | argument | text | no |  | Part of the phone's name or model. Needed only when several fit. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target from adapt devices. |
+| `size` | `--size` | text | no | `auto` | `auto` (fits your screen), `1080p`, `1440p`, `4k` or `WIDTHxHEIGHT`. |
+| `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
+| `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
+| `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Samsung devices show DeX and need One UI 8 or newer. Pixels show Android's desktop and need Android 17 or newer with freeform windows on in Developer options.
+- Needs debugging by cable or Wi-Fi, an unlocked device, and scrcpy 3.1+ for Samsung or 5.1+ for Pixel. From scrcpy 5.2 it adds `--vd-desktop-mode`.
+- Opens only when exactly one device fits; otherwise it lists them. A device connected by cable and Wi-Fi counts once, and the cable is used.
+- `auto` keeps the shape of your main screen, up to 2560 pixels wide.
+- Closing the window ends the desktop and removes the virtual display. scrcpy installs an APK file dropped on the window.
+
+```text
+adapt desktop open
+adapt desktop open pixel --size 4k --fullscreen
 ```
 
 ### `adapt desktop plan`

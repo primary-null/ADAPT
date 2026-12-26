@@ -56,6 +56,24 @@ def _error_text(stream: IO[bytes]) -> str | None:
     return text[:400] or None
 
 
+def launch(argv: list[str], adb: Path) -> int:
+    """Start scrcpy, and return its process ID once it has outlived its start-up checks."""
+    env = {**os.environ, "ADB": str(adb)}
+    detach: dict[str, Any] = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryFile() as errors:
+        try:
+            child = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors, **detach)
+        except OSError as exc:
+            raise tagged(DetectionError("The scrcpy window could not start."), "scrcpy.mirror_ended") from exc
+        try:
+            code = child.wait(timeout=STARTUP_SECONDS)
+        except subprocess.TimeoutExpired:
+            return child.pid
+        detail = _error_text(errors)
+    raise tagged(DetectionError(f"scrcpy ended right after starting (exit {code})." + (f" It said: {detail}" if detail else "")),
+                 "scrcpy.mirror_ended")
+
+
 @operation("Preparing the screen mirror")
 def mirror(serial: str, *, yes: bool = False, view_only: bool = False, scrcpy: Path | None = None) -> dict[str, Any]:
     adb = desktop._adb(serial)
@@ -82,21 +100,8 @@ def mirror(serial: str, *, yes: bool = False, view_only: bool = False, scrcpy: P
                 "note": "Nothing was started. Add --yes to open the window."
                         + ("" if view_only else " Clicks and keys in it act on the device; --view-only prevents that.")}
 
-    env = {**os.environ, "ADB": str(adb)}
-    detach: dict[str, Any] = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {"start_new_session": True}
-    with tempfile.TemporaryFile() as errors:
-        try:
-            child = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors, **detach)
-        except OSError as exc:
-            raise tagged(DetectionError("The scrcpy window could not start."), "scrcpy.mirror_ended") from exc
-        try:
-            code = child.wait(timeout=STARTUP_SECONDS)
-        except subprocess.TimeoutExpired:
-            return {**report, "status": "mirroring", "pid": child.pid, "stream_health": "not_verified",
-                    "note": "scrcpy is running. Close its window to stop. ADAPT does not check the picture."}
-        detail = _error_text(errors)
-    raise tagged(DetectionError(f"scrcpy ended right after starting (exit {code})." + (f" It said: {detail}" if detail else "")),
-                 "scrcpy.mirror_ended")
+    return {**report, "status": "mirroring", "pid": launch(argv, adb), "stream_health": "not_verified",
+            "note": "scrcpy is running. Close its window to stop. ADAPT does not check the picture."}
 
 
 def mirror_command(

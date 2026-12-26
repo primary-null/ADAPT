@@ -266,7 +266,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "android capabilities": "reads_device", "android versions": "reads_host",
     "dex inspect": "reads_device", "dex list-displays": "reads_device", "dex plan-dual-mirror": "reads_host",
     "dex mirror": "acts_on_device", "dex receiver-plan": "reads_host", "dex receiver-check": "reads_host",
-    "dex receiver-status": "reads_host",
+    "dex receiver-status": "reads_host", "dex open": "acts_on_device", "desktop open": "acts_on_device",
     "dex receiver-start": "changes_host", "dex receiver-stop": "changes_host", "dex pc-plan": "reads_host",
     "dex pc-receiver-plan": "reads_host", "dex pc-probe": "acts_on_device", "dex pc-attach": "acts_on_device",
     "dex pc-start": "acts_on_device", "dex pc-status": "reads_host", "dex pc-stop": "acts_on_device",

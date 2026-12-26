@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **94 visible CLI leaf commands in 17 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.5.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **96 visible CLI leaf commands in 17 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.5.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.5.2 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -17,8 +17,8 @@ Counts, flags and examples are taken from the 0.5.2 source. See the [command ref
 | Authored help topics | **92** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.5.2: 4,200 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
-| Failure guides (`adapt explain --list`) | **334** in 0.5.2, including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. Unreleased: 4,246 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Failure guides (`adapt explain --list`) | **336** (0.5.2 has 334), including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
 ADAPT 0.5.2 gives the wireless DeX receiver a living sky while it waits and a new settings menu. 0.5.1 fixed wireless DeX sound, picture recovery and status reporting. 0.5.0 made wireless Samsung DeX beta and added `adapt dex receiver-check`. 0.4.1 made the native receiver ask before a new phone connects and `adapt upgrade` check a release before installing it. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and `adapt flow`, and MCP actions that return the new screen. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
 
@@ -211,16 +211,19 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 
 `adapt record` *(since 0.4.0)* records one device's screen to a new MP4 file for up to 60 seconds ([details](app-evidence.md#adapt-record)).
 
-**`adapt desktop inspect|plan|enable|start`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
+`adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. *Observed* on an Android 16 Samsung tablet and a Pixel 8 Pro.
+
+**`adapt desktop inspect|plan|enable|start|open`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
 
 `inspect` observes freeform/secondary-display features, two desktop settings and displays. `plan` previews `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content --mouse-bind=++b+`; `--audio` plays the sound on your computer instead. `enable` applies the `desktop-testing` profile with a snapshot. `start` (needs `--yes`, API 29-37, scrcpy 3.1+) launches one scrcpy process for a separate app display and leaves existing mirrors alone. A virtual display tests multi-window behavior; it **does not prove Samsung DeX** or desktop window decorations.
 
 ## 15. Samsung DeX and the PC bridge
 
-**`adapt dex ...` (17 commands)** | MCP `dex_inspect`, `dex_displays` | *Beta*: DeX detection, `pc-probe`, `pc-attach` and the native receiver's picture, mouse and keyboard. *Experimental*: `pc-start` and the receiver's sound; *Observed* on pre-release builds on the API 33 phone (display inspection, dual mirroring and a receiver-started session; not ADAPT's own activation) and with 0.1.1 on three devices (`inspect`, `list-displays`, `pc-probe`); pre-0.2.0 `inspect` confirmed DeX from display flags on an Android 17 phone and an Android 16 tablet, one wireless session each
+**`adapt dex ...` (18 commands)** | MCP `dex_inspect`, `dex_displays` | *Beta*: DeX detection, `pc-probe`, `pc-attach` and the native receiver's picture, mouse and keyboard. *Experimental*: `pc-start` and the receiver's sound; *Observed* on pre-release builds on the API 33 phone (display inspection, dual mirroring and a receiver-started session; not ADAPT's own activation) and with 0.1.1 on three devices (`inspect`, `list-displays`, `pc-probe`); pre-0.2.0 `inspect` confirmed DeX from display flags on an Android 17 phone and an Android 16 tablet, one wireless session each
 
 | Command | Role |
 |---|---|
+| `open` | Open the DeX desktop of a One UI 8+ phone or tablet in a window, over a cable or Wi-Fi debugging, with sound; sized for your screen |
 | `inspect`, `list-displays` | Read DeX/desktop-mode evidence and logical displays. Display IDs are runtime values |
 | `receiver-plan`, `receiver-check`, `receiver-status`, `receiver-start`, `receiver-stop` | Explain both PC receiver routes; check that your computer is ready; read, start and gracefully stop a native receiver you built (see below) |
 | `plan-dual-mirror`, `mirror` | Plan or launch two scrcpy windows (display 0 and a confirmed DeX display); API 33-37, scrcpy 2.0+ |

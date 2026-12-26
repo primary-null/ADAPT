@@ -1,8 +1,8 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 111,
-    "visible_leaf_commands": 94,
+    "visible_cli_entries": 113,
+    "visible_leaf_commands": 96,
     "visible_groups_including_root": 17,
     "hidden_aliases": 2,
     "mcp_tools": 39,
@@ -14,13 +14,13 @@
     "manual_catalog_entries": 14,
     "developer_profiles": 14,
     "inspected_settings": 13,
-    "authored_help_topics": 92,
+    "authored_help_topics": 94,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 4200,
-    "python_test_files": 106,
+    "python_tests": 4246,
+    "python_test_files": 107,
     "native_tests": 166,
-    "failure_guides": 334
+    "failure_guides": 336
   },
   "counts_basis": "Counts describe 0.5.2. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
@@ -327,6 +327,7 @@
       "mapped_cli_commands": [
         "adapt desktop enable",
         "adapt desktop inspect",
+        "adapt desktop open",
         "adapt desktop plan",
         "adapt desktop start",
         "adapt mirror",
@@ -352,6 +353,7 @@
         "adapt dex inspect",
         "adapt dex list-displays",
         "adapt dex mirror",
+        "adapt dex open",
         "adapt dex pc-attach",
         "adapt dex pc-plan",
         "adapt dex pc-probe",

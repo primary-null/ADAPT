@@ -1,13 +1,34 @@
 # DeX for PC
 
+## The quick way: `adapt dex open`
+
+```text
+adapt dex open
+adapt dex open s25
+adapt dex open --size 4k --fullscreen
+```
+
+This opens the DeX desktop of a Samsung phone or tablet in a window, with sound,
+mouse and keyboard. It needs One UI 8 or newer, debugging by cable or Wi-Fi, and
+scrcpy 3.1 or newer. It changes no phone setting, and closing the window ends DeX.
+The size follows your main screen, up to 2560 pixels wide; `--size` chooses another
+and `--dpi` makes text bigger or smaller. An APK file dropped on the window is
+installed on the phone; other files go to its Download folder.
+
+For Pixels, use [`adapt desktop open`](desktop-testing.md#open-the-phones-own-desktop).
+On older Samsung versions, or without debugging, use the wireless receiver below.
+
+## All ways
+
 | Part | Status |
 |---|---|
+| `open`: the DeX desktop over debugging | New |
 | [Native Windows wireless receiver](#native-windows-wireless-receiver): picture, mouse and keyboard | Beta |
 | `pc-probe` and `pc-attach`: find a running wireless DeX desktop and mirror it | Beta |
 | Sound through the native receiver | Experimental, off by default |
 | `pc-start`: starting DeX from your computer | Experimental; never observed succeeding |
 
-For wireless DeX, start with the native receiver. The rest of this section describes `pc-start`.
+Without debugging, start with the native receiver. The rest of this section describes `pc-start`.
 
 ADAPT can try to activate a Samsung desktop and mirror it in a controllable
 scrcpy window. This is separate from generic Android app displays and from the

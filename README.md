@@ -125,7 +125,7 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-94 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+96 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 
@@ -175,6 +175,14 @@ ADAPT is **alpha**: commands and output can change between releases, and no devi
 - **`adapt adb` is a guarded passthrough, not a sandbox.** It blocks a short list of destructive commands and runs everything else as typed.
 
 Test records are in [Validation](docs/validation.md), and every known limit is in [Known limitations](docs/known-limitations.md).
+
+## Your phone's desktop in a window
+
+```bash
+adapt desktop open
+```
+
+This opens your phone's own desktop on your computer, with sound, mouse and keyboard, sized for your screen: DeX on Samsung, Android's desktop on Pixel. It needs a Samsung phone or tablet with One UI 8 or newer, or a Pixel with Android 17 or newer, connected for debugging by cable or Wi-Fi, and [scrcpy](https://github.com/Genymobile/scrcpy) (`adapt tools install scrcpy`). With more than one device, add part of its name: `adapt desktop open s25`.
 
 ## Wireless Samsung DeX on your computer (beta)
 

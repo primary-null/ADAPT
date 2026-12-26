@@ -309,7 +309,7 @@ def _display_flag_refusal_message(fallback: dict[str, Any]) -> str:
             "Next: inspect with 'adapt dex inspect -s SERIAL' and 'adapt dex list-displays -s SERIAL'; "
             "wired DeX display flags have not been observed on this firmware, so pc-probe will not assume this display is attachable."
         )
-    reason = displays.get("reason") or "display service could not be inspected"
+    reason = displays.get("reason") or (issue if displays.get("status") == "observed" else "display service could not be inspected")
     return (
         f"The desktopmode service is absent on this firmware and 'dumpsys display' could not be read ({reason}), "
         "so DeX state is unknown (this does not show that DeX is off). "
@@ -392,6 +392,7 @@ def runtime_probe(serial: str, *, yes: bool = False) -> dict[str, Any]:
     # desktopmode service is genuinely absent (as on One UI 8 / 9) do we fall
     # back to the shared dumpsys display-flag rule from dex.py.
     fallback = _display_flag_probe(adb, serial)
+    _identity(state, adb)  # the evidence above must belong to the same device and user
     if not fallback["desktopmode_absent"]:
         assert helper_error is not None
         raise helper_error
@@ -509,6 +510,8 @@ def attach(serial: str, display: int, *, yes: bool = False, view_only: bool = Fa
     if view_only: argv.append("--no-control")
     env = os.environ.copy(); env["ADB"] = str(adb)
     receipt = _default_snapshot()
+    if dev_options._read_identity(adb, serial) != identity:
+        raise tagged(PcSessionError("The device/build/user changed before mirror launch; no mirror launched."), "dexpc.identity_mismatch")
     # This launcher exits: warning-only output reduces, but does not cap, its log.
     with _log(receipt.with_suffix(".scrcpy.log")) as log:
         process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

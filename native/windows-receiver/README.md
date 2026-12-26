@@ -105,7 +105,7 @@ This section is the interface for the ADAPT CLI and any other supervising progra
 | `peer` | object | the phone of the last attempt: `present`, `admitted` (`true`, `false` or `null`) and `tag` (the same random per-run tag the log uses, or `null`); reset when an attempt begins |
 | `ignored_connection_requests` | integer | requests ignored because a session was already active (they are not queued) |
 | `quality` | object | counters for the current session, or the last one after it ends: `session_seconds`; `rtp_packets_received`, `_lost`, `_reordered`, `_duplicate`, `_late` and `_unreadable`; `video_recoveries`, `idr_requests_sent`, `video_interruption_total_ms` and `video_interruption_max_ms` (from a loss to the next complete picture); `audio_underruns` and `audio_trimmed_frames` (absent from older builds) |
-| `last_failure` | object or `null` | the most recent failure; stays until another failure replaces it, so a later orderly session end or a new attempt does not clear it |
+| `last_failure` | object or `null` | the most recent failure; stays until another failure replaces it, so a later orderly session end or a new attempt does not clear it. A `receiver` failure is not replaced by a `session` failure |
 | `last_session_end` | object or `null` | how the most recent connection attempt ended, failure or not |
 
 `last_failure` and `last_session_end` have the same shape:
@@ -124,7 +124,7 @@ This section is the interface for the ADAPT CLI and any other supervising progra
 ### Reading the state
 
 - **Ready for a phone:** `advertising` is `true` and `session_active` is `false`. `phase_code` may still be `error` there: the last session failed (see `last_failure`) and the receiver is advertising again.
-- **The receiver is not working:** `advertising` is `false` while `running` is `true` and `phase_code` is no longer `starting`. `last_failure.scope == "receiver"` says why (a start-up failure, or the advertisement was lost: `wifi_radio_unavailable`, `wifi_direct_resource_in_use` or `advertisement_aborted`, possibly with a stage later than `starting`). Until a first failure or `advertising: true` appears, the receiver is still starting.
+- **The receiver is not working:** `advertising` is `false` while `running` is `true` and `phase_code` is no longer `starting`. No phone can connect until the receiver is started again. `last_failure.scope == "receiver"` says why (a start-up failure, or the advertisement was lost: `wifi_radio_unavailable`, `wifi_direct_resource_in_use` or `advertisement_aborted`, possibly with a stage later than `starting`). Until a first failure or `advertising: true` appears, the receiver is still starting.
 - **A phone is streaming:** `phase_code == "connected"` and `frames > 0`. The mouse and keyboard channel is up when `input_channel_connected` is in `trace.observed_stages`.
 - **A session just ended:** `trace.attempt_active` is `false` and `last_session_end.attempt == trace.attempt`.
 
@@ -216,7 +216,7 @@ Offline tests (they need the locked crates already in your Cargo cache):
 cargo test --locked --offline
 ```
 
-There are **138 offline tests** (132 in the library, 6 in the executable): `transport_stream.rs` 27 (video and audio demux, damaged and hostile streams), `adapt_trace.rs` 23 (stages, reason codes, error classification, the status document, peer privacy), `protocol.rs` 18 (RTSP framing and limits, RTP reorder, video modes, UIBC packets), `receiver.rs` 17 (admission, asking and filters, deadlines, response tracking, error codes), `runtime.rs` 18 (poison-proof locks, status writing, stop reasons, the session slot, answers to the question), `audio.rs` 15 (queue policy, render planning, sample conversion, the enable switch), `main.rs` 6 (argument parsing), `settings.rs` 7, `advertise.rs` 2, `input.rs` 2, `media.rs` 2, `ui.rs` 1. They do not start the receiver, open a socket, touch Wi-Fi Direct or involve a phone; the few that write files use a private directory under the system temporary directory. All 126 passed with `cargo test --offline`. See [validation](../../docs/validation.md) for broader validation limits. Re-run them after source changes. Building or passing tests is not a certification.
+There are **145 offline tests** (139 in the library, 6 in the executable): `transport_stream.rs` 29 (video and audio demux, damaged and hostile streams), `adapt_trace.rs` 23 (stages, reason codes, error classification, the status document, peer privacy), `protocol.rs` 18 (RTSP framing and limits, RTP reorder, video modes, UIBC packets), `receiver.rs` 22 (admission, asking and filters, deadlines, response tracking, picture recovery, error codes), `runtime.rs` 18 (poison-proof locks, status writing, stop reasons, the session slot, answers to the question), `audio.rs` 15 (queue policy, render planning, sample conversion, the enable switch), `main.rs` 6 (argument parsing), `settings.rs` 7, `advertise.rs` 2, `input.rs` 2, `media.rs` 2, `ui.rs` 1. They do not start the receiver, open a socket, touch Wi-Fi Direct or involve a phone; the few that write files use a private directory under the system temporary directory. All 145 passed with `cargo test --offline`. See [validation](../../docs/validation.md) for broader validation limits. Re-run them after source changes. Building or passing tests is not a certification.
 
 ## Run
 

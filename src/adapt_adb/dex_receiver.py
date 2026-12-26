@@ -57,6 +57,7 @@ RECEIVER_PORT = 7236
 STATUS_FILE = "status.json"
 STOP_FILE = "stop.request"
 MAX_STATUS_BYTES = 256 * 1024
+FUTURE_TOLERANCE_MS = 300_000  # a status time further ahead than this is not a fresh one
 STALE_AFTER_SECONDS = 10.0   # the receiver rewrites status.json at least once a second
 START_WAIT_SECONDS = 30.0
 STOP_WAIT_SECONDS = 20.0
@@ -259,6 +260,11 @@ class StatusRead:
     detail: str | None = None
 
 
+def _is_u64(value: object) -> bool:
+    """The receiver writes counters and times as unsigned 64-bit integers."""
+    return _is_int(value) and 0 <= value < 2**64
+
+
 def _end_record(value: object) -> tuple[dict[str, Any] | None, bool]:
     """(record, valid). Only validated tokens and integers are copied; the message is dropped."""
     if value is None:
@@ -267,9 +273,9 @@ def _end_record(value: object) -> tuple[dict[str, Any] | None, bool]:
         return None, False
     code, scope, stage = _token(value.get("code")), _token(value.get("scope")), _token(value.get("stage"))
     attempt, at = value.get("attempt"), value.get("at_epoch_ms")
-    if not code or scope not in {"receiver", "session"} or not stage or not _is_int(attempt) or attempt < 0:
+    if not code or scope not in {"receiver", "session"} or not stage or not _is_u64(attempt):
         return None, False
-    return {"code": code, "scope": scope, "stage": stage, "attempt": attempt, "at_epoch_ms": at if _is_int(at) else None}, True
+    return {"code": code, "scope": scope, "stage": stage, "attempt": attempt, "at_epoch_ms": at if _is_u64(at) else None}, True
 
 
 def _normalize(document: object) -> StatusRead:
@@ -284,9 +290,9 @@ def _normalize(document: object) -> StatusRead:
     attempt, active, last_stage, stages = trace.get("attempt"), trace.get("attempt_active"), _token(trace.get("last_stage")), trace.get("observed_stages")
     flags = [document.get(key) for key in ("running", "advertising", "session_active")]
     pid, updated, frames, phase = document.get("process_id"), document.get("updated_at_epoch_ms"), document.get("frames"), _token(document.get("phase_code"))
-    if (not _is_int(attempt) or attempt < 0 or not isinstance(active, bool) or not last_stage or not isinstance(stages, list)
-            or len(stages) > 64 or not all(isinstance(flag, bool) for flag in flags) or not _is_int(pid) or pid <= 0
-            or not _is_int(updated) or updated < 0 or not _is_int(frames) or frames < 0 or not phase):
+    if (not _is_u64(attempt) or not isinstance(active, bool) or not last_stage or not isinstance(stages, list)
+            or len(stages) > 64 or not all(isinstance(flag, bool) for flag in flags) or not _is_u64(pid) or pid == 0
+            or not _is_u64(updated) or not _is_u64(frames) or not phase):
         return StatusRead("invalid", detail="missing or mistyped fields")
     failure, ok_failure = _end_record(document.get("last_failure"))
     ended, ok_end = _end_record(document.get("last_session_end"))
@@ -406,7 +412,7 @@ def assess(observed: dict[str, Any], *, alive: bool | None, now_ms: int) -> tupl
     age = _age_seconds(observed, now_ms)
     if alive is False:
         return "not_running", ("process_gone" if observed["running"] else None)
-    if age > STALE_AFTER_SECONDS:
+    if age > STALE_AFTER_SECONDS or observed["updated_at_epoch_ms"] - now_ms > FUTURE_TOLERANCE_MS:
         return "stale", "not_updated"
     if not observed["running"]:
         return "stopping", None
@@ -417,7 +423,8 @@ def assess(observed: dict[str, Any], *, alive: bool | None, now_ms: int) -> tupl
     if observed["session_active"] or observed["phase_code"] in {"connecting", "connected"}:
         return "connecting", None
     if not observed["advertising"]:
-        return ("not_working" if receiver_failed else "starting"), None
+        # Past start-up without an advertisement: no phone can connect until a restart.
+        return ("starting" if observed["phase_code"] == "starting" and not receiver_failed else "not_working"), None
     return "ready", None
 
 
@@ -451,8 +458,9 @@ def _state_steps(state: str, observed: dict[str, Any] | None, failure_block: dic
     if state == "stopping":
         return [{"text": "Read the state again in a few seconds; it should become not running:", "command": "adapt dex receiver-status", "effect": "read_only"}]
     if state == "not_working":
-        steps = list(failure_block["next_steps"]) if failure_block else []
-        return steps or [{"text": "Close the receiver and start it again:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"}]
+        steps = list(failure_block["next_steps"]) if failure_block and failure_block["scope"] == "receiver" else []
+        return steps or [{"text": "Check that Wi-Fi is on, then close the receiver:", "command": "adapt dex receiver-stop --yes", "effect": "changes_host"},
+                         {"text": "Start it again:", "command": "adapt dex receiver-start --exe PATH_TO_DEXDESK_EXE --yes", "effect": "changes_host"}]
     if state == "stale":
         return [{"text": "Close the receiver; if it does not close, close its window yourself (ADAPT never ends a process by ID):",
                  "command": "adapt dex receiver-stop --yes", "effect": "changes_host"}]
@@ -1262,6 +1270,27 @@ def _find_rustup(cargo_path: Path, environ: Mapping[str, str]) -> Path | None:
     return Path(found) if found else None
 
 
+def _rustc_version(cargo_path: Path, environ: Mapping[str, str]) -> tuple[bool, str | None]:
+    """(found, version) of rustc beside cargo or on PATH, where build_receiver.ps1 looks."""
+    sibling = cargo_path.parent / ("rustc.exe" if _is_windows() else "rustc")
+    try:
+        rustc = str(sibling) if sibling.is_file() else shutil.which("rustc", path=environ.get("PATH"))
+    except OSError:
+        rustc = shutil.which("rustc", path=environ.get("PATH"))
+    if not rustc:
+        return False, None
+    try:
+        probe = subprocess.run(
+            [rustc, "--version"],
+            capture_output=True, text=True, errors="replace",
+            timeout=CHECK_TIMEOUT_SECONDS, check=False, creationflags=CREATE_NO_WINDOW if _is_windows() else 0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True, None
+    match = re.search(r"\brustc\s+([0-9]+\.[0-9]+\.[0-9]+)", probe.stdout or "") if probe.returncode == 0 else None
+    return True, match.group(1) if match else None
+
+
 def _check_rust_toolchain(environ: Mapping[str, str]) -> dict[str, Any]:
     pinned = _pinned_rust_toolchain()
     cargo = _find_cargo(environ)
@@ -1310,6 +1339,21 @@ def _check_rust_toolchain(environ: Mapping[str, str]) -> dict[str, Any]:
     if probe is not None and probe.returncode == 0:
         match = _CARGO_VERSION.search(probe.stdout or "")
         version = match.group(1) if match else None
+        rustc_found, rustc_version = _rustc_version(cargo, environ) if rustup is None else (True, version)
+        if not rustc_found:
+            return _check_item(
+                "rust_toolchain", "Rust toolchain", "problem",
+                "cargo was found, but the Rust compiler (rustc) was not found next to it or on PATH.",
+                f"Install Rust with rustup (https://rustup.rs) to build {RECEIVER_EXE}, or pass --exe PATH if you already built it.",
+                pinned_toolchain=pinned, cargo_version=version,
+            )
+        if version == pinned and rustc_version != pinned:
+            return _check_item(
+                "rust_toolchain", "Rust toolchain", "unknown",
+                f"cargo {version} was found, but the Rust compiler (rustc) is {rustc_version or 'of an unknown version'}; the receiver needs {pinned}.",
+                f"Install Rust {pinned} (rustup does this for you: https://rustup.rs), then run 'powershell -NoProfile -File scripts\\build_receiver.ps1'.",
+                pinned_toolchain=pinned, cargo_version=version,
+            )
         if version == pinned:
             return _check_item(
                 "rust_toolchain", "Rust toolchain", "ok",
@@ -1590,7 +1634,7 @@ def report_failure_id(report: Mapping[str, Any]) -> str | None:
     if state in STATE_GUIDES:
         return STATE_GUIDES[state]
     if state == "not_working":
-        return _recorded_failure_id(failure) or _NATIVE + "unknown_reason"
+        return (_recorded_failure_id(failure) if failure and failure["scope"] == "receiver" else None) or _NATIVE + "unknown_reason"
     if state == "not_running" and report.get("stale"):
         crashed = failure and (failure["scope"] == "receiver" or failure["code"] == "internal_panic")
         return (_recorded_failure_id(failure) if crashed else None) or _NATIVE + "exited_unrecorded"

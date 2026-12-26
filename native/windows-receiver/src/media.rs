@@ -146,8 +146,18 @@ impl NativeVideo {
     }
 
     pub fn push_with_sync(&mut self, bytes: &[u8], discontinuity: bool, vsync: bool) -> Result<u64> {
+        self.push_with_counts(bytes, discontinuity, vsync).map(|(_, count)| count)
+    }
+
+    /// Decoded totals at input acceptance and after polling for output.
+    pub(crate) fn push_with_counts(
+        &mut self,
+        bytes: &[u8],
+        discontinuity: bool,
+        vsync: bool,
+    ) -> Result<(u64, u64)> {
         if bytes.is_empty() {
-            return Ok(self.decoded);
+            return Ok((self.decoded, self.decoded));
         }
         unsafe {
             let buffer = MFCreateMemoryBuffer(bytes.len().try_into()?)?;
@@ -174,9 +184,11 @@ impl NativeVideo {
                     return Err(error).context("Windows could not accept an H.264 picture")
                 }
             }
+            // A drain on MF_E_NOTACCEPTING produced only older pictures.
+            let before = self.decoded;
             self.sample_index = self.sample_index.wrapping_add(1);
             self.drain(vsync)?;
-            Ok(self.decoded)
+            Ok((before, self.decoded))
         }
     }
 

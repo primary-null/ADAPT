@@ -149,6 +149,17 @@ impl TransportStream {
         self.finish(false)
     }
 
+    pub fn rtp_gap(&mut self, skipped: u16) {
+        self.discard_video();
+        // Leave audio to its PID continuity check unless enough packets could
+        // be missing to hide a full 4-bit counter cycle between audio payloads.
+        const TS_PER_RTP: u16 = 7;
+        self.audio.skipped_rtp = self.audio.skipped_rtp.saturating_add(skipped);
+        if self.audio.skipped_rtp.saturating_mul(TS_PER_RTP) >= 16 {
+            self.audio.lose_data();
+        }
+    }
+
     pub fn discard(&mut self) {
         self.discard_video();
         self.audio.lose_data();
@@ -527,6 +538,7 @@ struct AudioState {
     pes: Vec<u8>,
     expected: Option<usize>,
     continuity: Option<u8>,
+    skipped_rtp: u16,
     assembling: bool,
     discontinuity: bool,
     out: VecDeque<AudioFrame>,
@@ -551,6 +563,7 @@ impl AudioState {
         self.pes.clear();
         self.expected = None;
         self.assembling = false;
+        self.skipped_rtp = 0;
     }
 
     /// Abandons a partly assembled PES and flags the next frame as following a gap.
@@ -572,6 +585,7 @@ impl AudioState {
     }
 
     fn push(&mut self, start: bool, cc: u8, payload: &[u8]) {
+        self.skipped_rtp = 0;
         let broken = self.continuity.is_some_and(|last| cc != ((last + 1) & 15));
         self.continuity = Some(cc);
         if broken {
@@ -610,7 +624,10 @@ impl AudioState {
 
     /// Finishes whatever PES is being assembled (a zero-length PES ends here).
     fn flush(&mut self) {
-        if self.assembling {
+        if self.assembling && self.skipped_rtp != 0 {
+            // No subsequent audio counter to confirm the PES survived the gap.
+            self.lose_data();
+        } else if self.assembling {
             self.complete();
         }
     }
@@ -1039,21 +1056,51 @@ mod tests {
     }
 
     #[test]
-    fn transport_errors_and_rtp_gaps_abandon_audio_too() {
+    fn regression_video_only_rtp_gap_preserves_audio() {
         let mut ts = tuned(&BOTH);
-        let packets = ts_packets(AUDIO, 0, &lpcm_pes(Some(1), 2, 0));
-        assert_eq!(packets.len(), 4);
-        // The receiver calls discard() when RTP packets went missing.
+        let packets = ts_packets(AUDIO, 15, &lpcm_pes(Some(1), 2, 0));
         ts.push(&packets[0]).unwrap();
-        ts.discard();
-        for p in &packets[1..] {
-            ts.push(p).unwrap();
+        ts.rtp_gap(2);
+        ts.push(&packets[1..].concat()).unwrap();
+        let audio = ts.take_audio();
+        assert_eq!(audio.len(), 1);
+        assert_eq!(audio[0].samples, samples(0, 320));
+        assert!(!audio[0].discontinuity);
+        assert!(ts.push(&packet(VIDEO, true, 0, &VIDEO_PES)).unwrap()[0].discontinuity);
+    }
+
+    #[test]
+    fn regression_rtp_audio_loss_including_counter_wrap_abandons_unbounded_pes() {
+        for (gaps, next_cc) in [(vec![1], 2), (vec![3], 1), (vec![1, 2], 1)] {
+            let mut ts = tuned(&BOTH);
+            let partial = pes(0xbd, None, &lpcm_payload(1, 0), false);
+            let packets = ts_packets(AUDIO, 0, &partial);
+            ts.push(&packets[0]).unwrap();
+            for gap in gaps {
+                ts.rtp_gap(gap);
+            }
+            // Enough bytes to look complete even if a whole counter cycle was lost.
+            ts.push(&packet(AUDIO, false, next_cc, &partial[184..])).unwrap();
+            ts.push(&ts_packets(AUDIO, next_cc + 1, &lpcm_pes(Some(2), 1, 7)).concat()).unwrap();
+            let audio = ts.take_audio();
+            assert_eq!(audio.len(), 1);
+            assert_eq!(audio[0].pts, Some(2));
+            assert!(audio[0].discontinuity);
+            assert_eq!(ts.audio_stats().dropped_pes, 1);
+            assert_eq!(ts.audio_stats().continuity_errors, u64::from(next_cc == 2));
         }
-        assert!(ts.take_audio().is_empty(), "the half PES must not be completed");
-        ts.push(&ts_packets(AUDIO, 4, &lpcm_pes(Some(2), 1, 0)).concat()).unwrap();
-        assert!(ts.take_audio()[0].discontinuity);
-        ts.push(&ts_packets(AUDIO, 6, &lpcm_pes(Some(3), 1, 0)).concat()).unwrap();
-        assert!(!ts.take_audio()[0].discontinuity);
+
+        let mut ts = tuned(&BOTH);
+        let unbounded = pes(0xbd, None, &lpcm_payload(1, 0), false);
+        ts.push(&ts_packets(AUDIO, 0, &unbounded).concat()).unwrap();
+        ts.rtp_gap(1);
+        ts.flush().unwrap();
+        assert!(ts.take_audio().is_empty(), "no audio counter confirmed continuity");
+    }
+
+    #[test]
+    fn transport_errors_abandon_audio_too() {
+        let mut ts = tuned(&BOTH);
         // A packet flagged in error is untrustworthy, whatever PID it names.
         let mut flagged = packet(0x0555, true, 0, &[0; 10]);
         flagged[1] |= 0x80;

@@ -801,6 +801,11 @@ mod tests {
         assert_eq!(status["last_failure"]["code"], "wifi_radio_unavailable");
         assert_eq!(status["last_failure"]["scope"], "receiver");
         assert_eq!(status["last_session_end"], serde_json::Value::Null);
+        // The session that Wi-Fi took down with it must not hide why no phone can connect.
+        state.record_end(ReasonCode::PeerDisconnected, Scope::Session, "the phone is gone");
+        let status = fixture.status();
+        assert_eq!(status["last_failure"]["code"], "wifi_radio_unavailable");
+        assert_eq!(status["last_session_end"]["code"], "peer_disconnected");
     }
 
     #[test]

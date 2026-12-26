@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -341,8 +342,19 @@ def test_rust_toolchain_check_missing_pinned_present_and_standalone(tmp_path, mo
 
     # Standalone cargo without rustup
     (cargo_bin / "rustup.exe").unlink()
+    versions = {"cargo.exe": "cargo 1.99.1 (abc1234 2026-01-01)\n", "rustc.exe": "rustc 1.99.1 (abc1234 2026-01-01)\n"}
     monkeypatch.setattr(dr.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(
-        argv, 0, "cargo 1.99.1 (abc1234 2026-01-01)\n", ""))
+        argv, 0, versions[Path(argv[0]).name], ""))
+    # build_receiver.ps1 refuses to build without rustc, so this is not ready.
+    no_compiler = REAL_CHECK_RUST_TOOLCHAIN({"PATH": "", "USERPROFILE": str(empty_home)})
+    assert no_compiler["status"] == "problem" and "rustc" in no_compiler["summary"]
+
+    (cargo_bin / "rustc.exe").write_bytes(b"MZ")
+    versions["rustc.exe"] = "rustc 1.85.0 (abc1234 2025-01-01)\n"
+    old_compiler = REAL_CHECK_RUST_TOOLCHAIN({"PATH": "", "USERPROFILE": str(empty_home)})
+    assert old_compiler["status"] == "unknown" and "1.85.0" in old_compiler["summary"]
+
+    versions["rustc.exe"] = "rustc 1.99.1 (abc1234 2026-01-01)\n"
     standalone_ok = REAL_CHECK_RUST_TOOLCHAIN({"PATH": "", "USERPROFILE": str(empty_home)})
     assert standalone_ok["status"] == "ok" and "1.99.1" in standalone_ok["summary"]
 

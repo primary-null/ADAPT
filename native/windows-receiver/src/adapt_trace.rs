@@ -377,7 +377,9 @@ impl PeerPrivacy {
 
 /// The two records `status.json` keeps after a session is over. The last
 /// failure stays until another failure replaces it; an orderly end never
-/// clears it.
+/// clears it. A receiver failure means no phone can connect until a restart, so
+/// a session failure after it does not hide it (that one is still in
+/// `last_session_end`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct EndLedger {
     pub last_failure: Option<EndRecord>,
@@ -389,7 +391,9 @@ impl EndLedger {
         if record.scope == Scope::Session {
             self.last_session_end = Some(record.clone());
         }
-        if record.code.is_failure() {
+        let receiver_failed =
+            self.last_failure.as_ref().is_some_and(|failure| failure.scope == Scope::Receiver);
+        if record.code.is_failure() && !(receiver_failed && record.scope == Scope::Session) {
             self.last_failure = Some(record);
         }
     }

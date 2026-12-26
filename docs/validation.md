@@ -1,5 +1,21 @@
 # Validation scope
 
+## 0.5.1 wireless Samsung DeX, 2026-12-25
+
+The 0.5.1 and 0.5.0 receivers, one after the other, on the same Windows 11 PC and
+foldable Android 13 phone, about 31 minutes each, as release builds.
+
+| | 0.5.1 | 0.5.0 |
+|---|---|---|
+| Frames per second | 29 to 30 | 29 to 30 |
+| Lost packets | 328 of 1.20 million | 279 of 1.07 million |
+| Times the sound ran dry | 20 | 26 |
+| Longest damaged picture | 1.3 seconds | 1.3 seconds |
+
+Both stayed connected until they were stopped. One pair of runs is too few to
+put a number on the sound improvement. Nobody listened to the sound. The other
+0.5.1 fixes are covered by offline tests.
+
 ## 0.5.0 wireless Samsung DeX, 2026-12-25
 
 The 0.5.0 receiver as a release build, on one Windows 11 26H2 PC with an Intel

@@ -30,6 +30,7 @@ GitHub release notes.
 
 - **`adapt upgrade` no longer breaks when another program uses ADAPT at the same moment.** It waits for short
   commands to finish and keeps new ones from starting halfway through.
+- **`adapt pair` no longer reports a failure after the phone has paired.**
 
 ## 0.5.2
 

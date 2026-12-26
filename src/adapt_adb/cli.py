@@ -261,7 +261,8 @@ def wireless_result_ok(operation: str, proc: subprocess.CompletedProcess[str]) -
     if proc.returncode != 0:
         return False
     lines = [
-        line.strip().lower()
+        # The pairing prompt has no newline, so the answer can share its line.
+        line.strip().lower().removeprefix("enter pairing code: ")
         for line in f"{proc.stdout or ''}\n{proc.stderr or ''}".splitlines()
         if line.strip()
     ]

@@ -78,6 +78,19 @@ def default_dpi(size: str) -> int:
     return 240 if match and min(int(side) for side in match.groups()) > LARGE_SHORT_SIDE else 160
 
 
+def _wireless(serial: str) -> bool:
+    return "_adb-tls-connect" in serial or ":" in serial
+
+
+def video_rate(size: str, serial: str) -> int:
+    """Megabits per second. scrcpy's own 8 turns moving pictures into blocks at these sizes."""
+    width, height = map(int, size.split("x"))
+    large = width * height > 2560 * 1600
+    if _wireless(serial):
+        return 24 if large else 16
+    return 40 if large else 24
+
+
 def _one_ui(value: int) -> str:
     return f"One UI {value // 10000}.{value // 100 % 100}"
 
@@ -90,7 +103,7 @@ def _phones(serial: str | None, makers: tuple[str, ...]) -> list[dict[str, Any]]
                      if report["status"] != "missing_tool" else "adb.not_found")
     ready = [d["serial"] for d in report["devices"] if d["state"] == "device" and serial in (None, d["serial"])]
     found: dict[str, dict[str, Any]] = {}
-    for target in sorted(ready, key=lambda s: ("_adb-tls-connect" in s or ":" in s, s)):  # a cable comes first
+    for target in sorted(ready, key=lambda s: (_wireless(s), s)):  # a cable comes first
         shell = [str(desktop._adb(target)), "-s", target, "shell"]
 
         def read(*command: str, shell: list[str] = shell) -> str:
@@ -170,6 +183,7 @@ def open_desktop(phone: str | None = None, *, makers: tuple[str, ...] = ("samsun
     if parsed < needed:
         raise tagged(DetectionError(f"This desktop needs scrcpy {needed[0]}.{needed[1]} or newer."), "desktop.scrcpy_unverified")
     argv = [str(client), "-s", target, f"--new-display={geometry}/{density}", "--no-vd-destroy-content", desktop.MOUSE_BINDING,
+            "--video-codec=h265", f"--video-bit-rate={video_rate(geometry, target)}M",
             "--window-title", f"{'ADAPT DeX' if chosen['maker'] == 'samsung' else 'ADAPT Desktop'} - {_label(chosen).split(' (')[0]}"]
     if parsed >= DESKTOP_FLAG_SCRCPY:
         argv.append("--vd-desktop-mode")

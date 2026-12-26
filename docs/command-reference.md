@@ -1141,6 +1141,7 @@ Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and 
 - Needs debugging by cable or Wi-Fi, an unlocked device, and scrcpy 3.1+ for Samsung or 5.1+ for Pixel. From scrcpy 5.2 it adds `--vd-desktop-mode`.
 - Opens only when exactly one device fits; otherwise it lists them. A device connected by cable and Wi-Fi counts once, and the cable is used.
 - `auto` keeps the shape of your main screen, up to 2560 pixels wide.
+- The picture is sent as H.265 at 24 Mbit/s, or 40 at `4k`; over Wi-Fi at 16, or 24 at `4k`.
 - Closing the window ends the desktop and removes the virtual display. scrcpy installs an APK file dropped on the window.
 
 ```text

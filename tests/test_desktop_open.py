@@ -150,6 +150,15 @@ def test_dry_run_opens_nothing(host):
     assert {"--no-audio", "--fullscreen", "--new-display=3840x2160/240"} <= set(report["argv"])
 
 
+@pytest.mark.parametrize("serial, size, rate", [
+    ("USB1", "1440p", 24), ("USB1", "4k", 40), ("adb-X._adb-tls-connect._tcp", "1440p", 16), ("192.0.2.1:5555", "4k", 24)])
+def test_the_picture_gets_enough_data_for_its_size_and_connection(host, serial, size, rate):
+    phones, launched = host
+    phones[serial] = phone("Tab")
+    assert run("--size", size).exit_code == 0
+    assert f"--video-bit-rate={rate}M" in launched[0] and "--video-codec=h265" in launched[0]
+
+
 def test_a_bad_size_is_refused_before_any_device_is_asked(host, monkeypatch):
     monkeypatch.setattr(desktop_open, "scan", lambda transport: pytest.fail("Unexpected device access"))
     assert run("--size", "9000x1").exit_code == 2

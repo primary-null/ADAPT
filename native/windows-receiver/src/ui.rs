@@ -656,7 +656,7 @@ impl App {
                 "Starting the wireless receiver...".to_owned(),
             ),
             Phase::Ready => (
-                "Your Galaxy, on your laptop",
+                "Your Galaxy, on your computer",
                 "Ready for wireless DeX".to_owned(),
             ),
             Phase::Connecting(name) => ("Connecting", format!("Connecting to {name}...")),
@@ -668,7 +668,7 @@ impl App {
         };
         let computer = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "this PC".to_owned());
         let instructions = format!("1   Open Quick settings on your Galaxy\n2   Tap DeX, then TV or monitor\n3   Choose {computer}");
-        let note = "Keep Wi-Fi on, even if your laptop uses Ethernet.\nNo cable. No phone app. No USB debugging.";
+        let note = "Keep Wi-Fi on, even if your computer uses Ethernet.\nNo cable. No phone app. No USB debugging.";
         let lines = [
             (
                 heading,

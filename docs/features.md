@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **115 visible CLI leaf commands in 19 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **117 visible CLI leaf commands in 19 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.6.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -9,10 +9,10 @@ Counts, flags and examples are taken from the 0.6.0 source. See the [command ref
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 18) | 134 / **115** / **19** |
+| Visible CLI entries / leaf commands / groups (root + 18) | 136 / **117** / **19** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **40** = 24 observation + 16 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
-| Catalog tools / goals | **16** / **6** (2 with automatic acquisition, 14 manual guidance) |
+| Catalog tools / goals | **17** / **6** (2 with automatic acquisition, 15 manual guidance) |
 | Developer Options profiles / inspected settings | **16** / **13** |
 | Authored help topics | **108** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
@@ -92,11 +92,11 @@ The console is a browser over the CLI: each selection runs the normal command wi
 
 **`adapt tools list|info|plan`** | MCP `tool_catalog` | *Planning* (offline-tested)
 
-A curated catalog of **16 tools across 6 goals**, with purpose, source, license, acquisition guidance and PATH observation. `plan GOAL` adds a host assessment and, for builds, your supplied branch and device codename.
+A curated catalog of **17 tools across 6 goals**, with purpose, source, license, acquisition guidance and PATH observation. `plan GOAL` adds a host assessment and, for builds, your supplied branch and device codename.
 
 | Goal | Tools |
 |---|---|
-| `testing` | platform-tools, android-sdk-command-line, perfetto |
+| `testing` | platform-tools, android-sdk-command-line, android-cli, perfetto |
 | `mirroring` | platform-tools, scrcpy |
 | `remote-worker` | openssh |
 | `aosp-build` | git, repo, gpg, java, python, ccache |
@@ -115,7 +115,7 @@ Installs the pinned scrcpy v5.1 into a managed user directory after confirmation
 
 **`adapt everything`** (hidden alias `give-me-everything`) | *Offline-tested*
 
-A confirmed batch of the **implemented** steps only: host check, Platform-Tools (reuse or verified install), scrcpy (reuse or pinned install), host check again, a read-only fastboot listing, catalog PATH observation, and read-only per-device inspections for explicit `--device` targets. **Only 2 of the 16 catalog tools have an installer; the other 14 get guidance** and are reported as `located_unverified` or `manual_required`. It performs no device mutation, system package or driver install, pairing, profile, APK install, mirror launch, SSH or hypervisor action. It is not atomic. `--json` execution requires `--yes`.
+A confirmed batch of the **implemented** steps only: host check, Platform-Tools (reuse or verified install), scrcpy (reuse or pinned install), host check again, a read-only fastboot listing, catalog PATH observation, and read-only per-device inspections for explicit `--device` targets. **Only 2 of the 17 catalog tools have an installer; the other 15 get guidance** and are reported as `located_unverified` or `manual_required`. It performs no device mutation, system package or driver install, pairing, profile, APK install, mirror launch, SSH or hypervisor action. It is not atomic. `--json` execution requires `--yes`.
 
 ```text
 adapt everything --dry-run

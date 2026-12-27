@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **115 visible leaf commands in 19 groups** (the root plus 18 subcommand groups: 134 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **117 visible leaf commands in 19 groups** (the root plus 18 subcommand groups: 136 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes the current source. The next release adds `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes the current source. The next release adds `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -92,7 +92,7 @@ Give Me Everything: detect all catalog tools and run supported confirmed setup/c
 | `json_output` | `--json` | flag | no | off | Emit one JSON report. New batch execution requires --yes. |
 
 - Batch of the **implemented** setup and check steps only: Platform-Tools (reuse or verified install), scrcpy (reuse or pinned install), host checks before and after, a fastboot transport listing, and per-device read-only inspection (`android`, `developer_options`, `dex`, `device_state`, `desktop`, `debug_selection`).
-- Only 2 of the 16 catalog tools have an installer. The other 14 receive manual acquisition guidance and are reported as `located_unverified` or `manual_required`.
+- Only 2 of the 17 catalog tools have an installer. The other 15 receive manual acquisition guidance and are reported as `located_unverified` or `manual_required`.
 - Never installs system packages or drivers, syncs or builds ROM sources, unlocks, flashes, pairs, applies profiles, installs APKs, launches mirrors, or touches SSH/hypervisors.
 - Not atomic: completed independent steps are kept if a later step fails.
 - Exit codes: 0 completed, 1 failed, 2 completed with manual/skipped/partial steps (or refused), 3 blocked by an unsafe shared ADB server.
@@ -688,7 +688,7 @@ List curated tools and observe their candidates on the current PATH.
 | `goal` | `--goal` | text | no |  | One of `testing`, `mirroring`, `remote-worker`, `aosp-build`, `lineage-build`, `image-inspection`. |
 | `json_output` | `--json` | flag | no | off | Emit machine-readable JSON only. |
 
-- 16 tools, 6 goals. A PATH hit shows a location only: no version, provenance or branch compatibility check, and nothing is executed.
+- 17 tools, 6 goals. A PATH hit shows a location only: no version, provenance or branch compatibility check, and nothing is executed.
 
 ```text
 adapt tools list
@@ -1578,6 +1578,45 @@ Sample an app's memory several times and see whether it keeps growing.
 
 ```text
 adapt app memory-trend -s SERIAL --package com.example.app --cycles 8
+```
+
+### `adapt app memory-limit`
+
+See how much memory Android allows an app before closing it, and how much it uses now.
+
+**Effects.** Read-only.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Exact Android application ID. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Android 17 closes an app that goes over a limit based on the phone's memory. The limit is higher while the app is on screen than in the background.
+- `status` is `limited`, `exempt`, `not_enforced`, `not_available` (older Android) or `unknown`. `last_exit` says whether Android closed the app for this the last time it stopped.
+- Exit code 0 means the phone answered, 2 means refused or unknown.
+
+```text
+adapt app memory-limit -s SERIAL --package com.example.app
+```
+
+### `adapt app links`
+
+Check whether links to an app's websites open in the app or in the browser, and why.
+
+**Effects.** Read-only. Opens no link and contacts no website.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Exact Android application ID. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Needs Android 12 or newer. The report has one entry per web domain, with Android's own `state`, the user's choice in the phone's settings, and `opens_in_app`.
+- Exit code 0 means every domain opens in the app or it claims none, 1 means at least one does not, 2 means refused or unknown.
+
+```text
+adapt app links -s SERIAL --package com.example.app
 ```
 
 ### `adapt app native-check`

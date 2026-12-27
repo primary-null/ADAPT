@@ -19,6 +19,12 @@ GitHub release notes.
 - **`adapt ports` opens, lists and closes port links** between a phone and your computer, and closes only the ones ADAPT opened.
 - **`adapt input text --stdin`** types text from standard input, so a password stays out of your shell history.
 - **A `pause` step** in saved flows and `run_steps`.
+- **`adapt app memory-limit` shows how much memory Android 17 allows an app before closing it,** how much it uses now, and
+  whether that is why it closed last time.
+- **`adapt app links` shows whether links to an app's websites open in the app,** and why not.
+- **`adapt detect inspect` shows the security patch level,** and says when it is older than a fix that matters for a locked
+  phone. It also recognizes a kernel with KernelSU, APatch or Magisk built in.
+- **The tool catalog and the agent guide cover Google's Android CLI,** and when to use it beside ADAPT.
 
 ### Changed
 

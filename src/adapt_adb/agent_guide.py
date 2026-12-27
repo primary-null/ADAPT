@@ -159,7 +159,8 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
         "explanation": (
             "Reports the app's last crash or freeze with its exception, stack and the first frame in the app's own "
             "code. `none_found` covers only what the phone still holds; `unknown` means a source could not be read. "
-            "`adapt app perf` reads frame times and memory; its `--cold-start` closes and reopens the app."
+            "`adapt app perf` reads frame times and memory; its `--cold-start` closes and reopens the app. If Android closed "
+            "the app for using too much memory, `adapt app memory-limit` shows its limit."
         ),
     },
     {
@@ -205,6 +206,14 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
             "and runs nothing. Every `--json` error carries a `failure.id` you can pass to it."
         ),
     },
+)
+
+OTHER_TOOLS = (
+    "Google's Android CLI (`android`) is a separate, optional program. If the user has it, prefer it for work ADAPT does not do: "
+    "repeat installs of a big app that send only what changed (`android install --device=SERIAL`), previews of Compose screens and "
+    "finding memory leaks. Stay in ADAPT for logs, crashes, several phones, settings that must be put back, trial runs, DeX and "
+    "read-only sessions. Name the phone in its commands too, and pass `--no-metrics` if the user does not want usage data sent to "
+    "Google. Never install it without asking."
 )
 
 SAFETY_RULES: tuple[str, ...] = (
@@ -281,6 +290,7 @@ COMMAND_EFFECTS: dict[str, str] = {
     "app validate": "reads_device", "input text": "acts_on_device", "input key": "acts_on_device",
     "ports list": "reads_device", "ports open": "acts_on_device", "ports close": "acts_on_device", "app build-modes": "reads_host",
     "app uninstall": "acts_on_device", "app crash": "reads_device", "app perf": "acts_on_device",
+    "app memory-limit": "reads_device", "app links": "reads_device",
     "app memory-trend": "acts_on_device", "app native-check": "reads_device",
     "app trace-flow": "acts_on_device",
     "app network-trial": "acts_on_device",
@@ -429,6 +439,7 @@ def build_primer(root: Any = None) -> dict[str, Any]:
             "build_outside_adapt": BUILD_OUTSIDE_ADAPT,
             "steps": [dict(step) for step in DEVELOPMENT_LOOP],
         },
+        "other_tools": OTHER_TOOLS,
         "safety_rules": list(SAFETY_RULES),
         "output_conventions": json.loads(json.dumps(OUTPUT_CONVENTIONS)),
         "mcp": {
@@ -487,6 +498,7 @@ def render_markdown(primer: dict[str, Any]) -> str:
         out += [f"### {step['title']}{approval}", ""]
         out += [f"    {command}" for command in step["commands"]]
         out += ["", step["explanation"], ""]
+    out += ["## Google's Android CLI", "", primer["other_tools"], ""]
     out += ["## Safety rules", ""]
     out += [f"- {rule}" for rule in primer["safety_rules"]]
     conventions = primer["output_conventions"]

@@ -18,7 +18,14 @@ from typing import Any
 
 import typer
 
-from adapt_adb import cli_flow, dev_options, dev_profiles, rapid, trial_run
+from adapt_adb import (
+    cli_flow,
+    dev_options,
+    dev_profiles,
+    rapid,
+    screen_lock,
+    trial_run,
+)
 from adapt_adb.app_evidence import _guard_and_run, clean_device_text
 from adapt_adb.cli_flow import flow_app
 from adapt_adb.dev_entries import plain_number
@@ -358,6 +365,8 @@ def _describe(row: dict[str, Any]) -> str:
     step, crash = row.get("failed_step"), (row.get("crash") or {}).get("kind")
     if step:
         text += f" at step {step['step']} ({step['label'] or step['tool']})"
+        if row.get("phone_state"):
+            text += f", {screen_lock.SHORT[row['phone_state']]}"
         if crash in {"java_crash", "native_crash", "anr"}:
             text += ", your app crashed or froze"
     elif row["status"] != "passed" and row.get("reason"):

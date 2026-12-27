@@ -93,6 +93,8 @@ at the first failure. `--timeout` limits the whole flow on each phone, from 1 to
 120 seconds (60 by default). With several phones, the flow runs on one phone after
 another, and a failure on one does not stop the others.
 
+Keep the phone unlocked and its screen on. If a step fails because it was not, ADAPT says so.
+
 `--json` prints one report with each phone's `status` (`passed`, `failed`,
 `timed_out`, `cancelled` or `invalid`), the steps that ran, how long each took and
 the step that failed. The command exits with `0` only if every phone passed.

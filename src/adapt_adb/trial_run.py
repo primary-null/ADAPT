@@ -32,6 +32,7 @@ from adapt_adb import dev_profiles as prof
 from adapt_adb.app_evidence import clean_device_text
 from adapt_adb.dev_options import DeviceIdentity, DevOptionsError
 from adapt_adb.failure_report import classify, tagged
+from adapt_adb.screen_lock import SHORT
 
 MAX_REASON_CHARS = 300
 MAX_FOLDER_FILES = 200
@@ -333,7 +334,11 @@ def run_trial(
             gaps.append(moved)
         if any(_crash_unknown(outcome) for outcome in (report["baseline"], change.outcome)):
             gaps.append("ADAPT could not read whether your app crashed.")
-        if change.outcome["status"] != "passed":
+        locked = change.outcome.get("phone_state")
+        if locked:
+            gaps.append(f"When the second run stopped, {SHORT[locked]}.")
+            _done(report, "inconclusive", "The second run did not count, because the phone was not ready for it.", "app.trial_inconclusive")
+        elif change.outcome["status"] != "passed":
             _done(report, "failed", "The first run passed and the second one did not.", "app.trial_failed")
         elif gaps:
             _done(report, "inconclusive", "Both runs passed, but the check has a gap.", "app.trial_inconclusive")
@@ -343,7 +348,7 @@ def run_trial(
     _run_changes(report, [change], run, still_same, judge, untouched=lambda: factor.read(phone) == settings,
                  restore=lambda ctrl_c: _restore(factor, phone, snapshot, ctrl_c))
     report["trial"] = change.outcome
-    if change.outcome is not None:
+    if change.outcome is not None and not change.outcome.get("phone_state"):
         report["differences"] = differences(report["baseline"], change.outcome)
     return report
 
@@ -391,6 +396,8 @@ def run_values(
                 gaps.append(f"ADAPT could not check that {axis.name} {value.text} stayed in place during its run.")
             elif not change.held:
                 gaps.append(f"Something else changed the setting during the run at {axis.name} {value.text}.")
+            if change.outcome.get("phone_state"):
+                gaps.append(f"When the run at {axis.name} {value.text} stopped, {SHORT[change.outcome['phone_state']]}, so it does not count.")
             if change.outcome.get("gap"):
                 gaps.append(change.outcome["gap"])
         if moved is not None:
@@ -398,12 +405,15 @@ def run_values(
         ran = [change.outcome for change in changes if change.outcome is not None]
         if any(_crash_unknown(outcome) for outcome in (report["baseline"], *ran)):
             gaps.append("ADAPT could not read whether your app crashed.")
-        failed = sum(outcome["status"] != "passed" for outcome in ran)
+        locked = sum(bool(outcome.get("phone_state")) for outcome in ran)
+        failed = sum(outcome["status"] != "passed" for outcome in ran) - locked
         if len(ran) < len(changes):
             gaps.append(f"{len(changes) - len(ran)} of {len(changes)} values were not run.")
         if failed:
             _done(report, "failed", f"The flow passed at your own value and did not pass at {failed} of {len(ran)} other "
                                     f"value{'' if len(ran) == 1 else 's'}.", "app.trial_failed")
+        elif locked:
+            _done(report, "inconclusive", "Not every run counted, because the phone was not ready for it.", "app.trial_inconclusive")
         elif gaps:
             _done(report, "inconclusive", "Every run passed, but the check has a gap.", "app.trial_inconclusive")
         else:

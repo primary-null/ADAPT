@@ -19,7 +19,7 @@ from typing import Any
 import typer
 
 from adapt_adb import dev_entries as ent
-from adapt_adb import dev_options, rapid, trial_run
+from adapt_adb import dev_options, rapid, screen_lock, trial_run
 from adapt_adb import development as dev
 from adapt_adb.app_evidence import clean_device_text
 from adapt_adb.device_state import validate_target
@@ -365,6 +365,8 @@ def _outcome(report: dict[str, Any]) -> str:
     step = trial.get("failed_step")
     if step:
         text += f" at step {step['step']} ({step['label'] or step['tool']})"
+    if trial.get("phone_state"):
+        text += f", {screen_lock.SHORT[trial['phone_state']]}"
     for item in report["differences"]:
         if item["what"] == "duration_ms":
             how = "slower" if item["trial"] > item["baseline"] else "faster"

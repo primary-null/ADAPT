@@ -47,6 +47,8 @@ GitHub release notes.
 ### Fixed
 
 - **ADAPT reads the version of preinstalled apps that were updated,** such as Chrome, instead of calling it unknown.
+- **ADAPT says when a flow stopped because the phone was locked** or its screen was off, and no longer blames the
+  setting being tried for it.
 - **ADAPT recognises debug builds** on Android versions that list an app's flags twice.
 - **`adapt upgrade` no longer breaks when another program uses ADAPT at the same moment.** It waits for short
   commands to finish and keeps new ones from starting halfway through.

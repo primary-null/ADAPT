@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 
 import typer
 
-from adapt_adb import dev_options, trial_run
+from adapt_adb import dev_options, screen_lock, trial_run
 from adapt_adb import development as dev
 from adapt_adb.app_evidence import _guard_and_run, clean_device_text, crash_report
 from adapt_adb.cli_flow import call_step_tool
@@ -133,13 +133,15 @@ def _new_crash(adb: Path, serial: str, package: str, mark: str | None) -> dict[s
 
 def _run_once(adb: Path, serial: str, package: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     mark = call_step_tool("log_mark", {"device": serial}).get("mark")
-    result = run_steps(steps, call_step_tool, device=serial, timeout_s=MAX_TIMEOUT_S)
+    result = screen_lock.explain(run_steps(steps, call_step_tool, device=serial, timeout_s=MAX_TIMEOUT_S), adb, serial)
     crash = _new_crash(adb, serial, package, mark)
     outcome = {key: result[key] for key in ("status", "steps_run", "steps_total", "duration_ms")}
     outcome["reason"] = clean_device_text(result["reason"], 300) or None
     failed = result["failed_step"]
     outcome["failed_step"] = None if failed is None else {
         "step": failed["index"] + 1, "tool": failed["tool"], "label": failed["label"], "error": failed["error"].get("error")}
+    if "phone_state" in result:
+        outcome["phone_state"] = result["phone_state"]
     outcome["crash"] = crash
     if result["status"] == "passed" and crash["kind"] not in {"none_found", "unknown"}:
         outcome.update(status="crashed", reason=f"Every step passed, but your app crashed or froze ({crash['kind']}).")

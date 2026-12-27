@@ -1,14 +1,14 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **117 visible leaf commands in 19 groups** (the root plus 18 subcommand groups: 136 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **130 visible leaf commands in 20 groups** (the root plus 19 subcommand groups: 150 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes the current source. The next release adds `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes the current source. The next release adds `adapt detect attest`, `adapt detect shizuku`, `adapt ota inspect`, `adapt logs bug-report`, `adapt logs bug-summary`, `adapt flow journey`, `adapt app heap`, `memory-trial`, `backup-check`, `functions`, `function-run`, `disable` and `restore-disabled`, `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
 ## Contents
 
-[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt flow](#adapt-flow) | [adapt logs](#adapt-logs) | [adapt input](#adapt-input) | [adapt ports](#adapt-ports) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
+[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt ota](#adapt-ota) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt flow](#adapt-flow) | [adapt logs](#adapt-logs) | [adapt input](#adapt-input) | [adapt ports](#adapt-ports) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
 
 ## Global options
 
@@ -1157,7 +1157,7 @@ adapt dex pc-restore -s SERIAL --snapshot dex-session.json --yes
 
 ## `adapt detect`
 
-Observe ADB/fastboot transports, root indicators, ROM and bootloader state without transitions. 2 commands.
+Observe ADB/fastboot transports, root indicators, ROM and bootloader state without transitions. 4 commands.
 
 ### `adapt detect scan`
 
@@ -1195,6 +1195,72 @@ Inspect one exact target using only the explicitly selected transport.
 ```text
 adapt detect inspect -s SERIAL
 adapt detect inspect -s SERIAL --transport fastboot --json
+```
+
+### `adapt detect attest`
+
+Ask the phone's secure hardware whether the bootloader is locked, and check that the answer is genuine.
+
+**Effects.** Copies a small helper file to the phone's temporary folder, creates one key in the shell user's key store, reads its certificates and deletes the key again. `--check-revoked` also downloads Google's public list of withdrawn certificates.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name from `adapt devices`. |
+| `check_revoked` | `--check-revoked` | flag | no | off | Also compare the certificates with Google's list of withdrawn ones. The request says nothing about the phone. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- `detect inspect` reads what Android says about itself, which altered software can change. `detect attest` reads what the secure hardware signed, and follows the signatures to a key that belongs to Google.
+- Exit code 0 means locked, with the maker's or your own system. 1 means unlocked, altered at startup, not genuine or withdrawn. 2 means that the phone gave no answer that proves anything.
+- Needs Android 10 or newer. A locked bootloader does not prove that nobody has root now. See [device detection](device-detection.md#what-the-secure-hardware-says).
+
+```text
+adapt detect attest -s SERIAL
+adapt detect attest -s SERIAL --check-revoked --json
+```
+
+### `adapt detect shizuku`
+
+Check whether Shizuku is installed for the current Android user and whether its server is running.
+
+**Effects.** Read-only. Requires an ADB connection to the selected phone. ADAPT itself does not need Shizuku.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Reports the installed version name and code, Android version and API level, and whether the phone reports a server running as shell or root. On phones without root, Shizuku needs to be started again after each restart. [Shizuku setup guide](https://shizuku.rikka.app/guide/setup/)
+- The report includes the Android 17 issue link when Shizuku 13.6.0 or older is observed on API 37 or later. [Shizuku issue 2869](https://github.com/RikkaApps/Shizuku/issues/2869)
+- Exit code 0 covers running, stopped and not installed. Exit code 2 means unknown.
+
+```text
+adapt detect shizuku -s SERIAL
+adapt detect shizuku -s SERIAL --json
+```
+
+## `adapt ota`
+
+Look inside Android update files. 1 command.
+
+### `adapt ota inspect`
+
+See what an Android update contains and whether its reported patch level or build date is older than the phone's.
+
+**Effects.** Reads ZIP headers and update metadata from a file on your computer or an HTTPS address. With `-s` it also reads the phone's build properties. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `source` |  | text | yes |  | Local ZIP file or HTTPS address. HTTPS downloads require Range support and read at most 32 MiB. |
+| `serial` | `--serial` `-s` | text | no |  | Exact transport name from `adapt devices`. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Reports OTA metadata and payload partitions when present. For Pixel factory images, reports the codename and build from the enclosing folder without opening the nested ZIP.
+- Compares the reported device, security patch level and build timestamp. An incremental update lists its required starting build when the metadata supplies it. ADAPT did not check the file's signature.
+- Exit code 0 means the archive was read with no warning, 1 means the update is for another device, is older, or has a rollback warning, and 2 means refused or unknown. Cancellation exits with 130.
+
+```text
+adapt ota inspect update.zip
+adapt ota inspect https://example.com/update.zip -s SERIAL --json
 ```
 
 ## `adapt desktop`
@@ -1455,7 +1521,7 @@ adapt ssh mcp-config android-worker --device SERIAL --json
 
 ## `adapt app`
 
-Installed-app identity, version and debuggable validation, and approved removal of one app. 3 commands.
+Installed-app identity, version and debuggable validation, and approved removal of one app, and measurements and trials of a running app. 20 commands.
 
 ### `adapt app validate`
 
@@ -1729,6 +1795,174 @@ Show which Android changes reach your app at its next target version, or try one
 adapt app compat -s SERIAL --package com.example.app
 ```
 
+### `adapt app heap`
+
+Show the reachable Java and Kotlin objects that use memory in a running app.
+
+**Effects.** Perfetto briefly pauses the app to take a snapshot. ADAPT verifies removal of its temporary trace on the phone and keeps a local copy only with `--save`. The snapshot can contain class and process names. This capture does not record string contents or field values.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact Android application ID. |
+| `save` | `--save` | path | no | | Keep the snapshot at a new local file path. |
+| `compare` | `--compare` | path | no | | Read an earlier snapshot for the same app, up to 256 MiB. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Needs Android 11 or newer, an installed and running debuggable or shell-profileable app, and `trace_processor_shell` on your computer. Let other tracing sessions finish first.
+- The report shows totals and up to 30 classes ordered by their objects' own size. Comparison shows up to 30 changes, ordered by the largest increase in bytes. One snapshot cannot prove a leak.
+- Exit code 0 means captured, 2 means empty or failed, and 130 means cancelled.
+
+```text
+adapt app heap -s SERIAL --package com.example.app --save before.pftrace
+adapt app heap -s SERIAL --package com.example.app --compare before.pftrace
+```
+
+### `adapt app memory-trial`
+
+Run the same app flow at the phone's normal memory limit and after applying a lower limit.
+
+**Effects.** With `--yes`, runs the flow twice on a phone with Android 17 or newer and temporarily lowers the memory limit for a single user-installed app's UID, which can cause Android to close the app.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact Android application ID. |
+| `flow` | `--flow` | path | yes | | Flow for the same app, with no variables. |
+| `limit` | `--limit` | integer | yes | | Temporary limit from 128 to 16384 MB, below the phone's on-screen limit. |
+| `yes` | `--yes` | flag | no | off | Run the trial on the phone. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The preview checks the flow file on your computer. The trial requires enforced memory limits and a UID used only by the selected app.
+- The first flow must pass before ADAPT sets the limit. If the app already uses more than the requested limit, ADAPT warns before applying it.
+- ADAPT compares the latest exit record for the app UID before and after the trial. A new Android memory-limit closure gives `over_limit`. An unreadable exit record stays unknown.
+- ADAPT tries up to three times to remove the override and wait for Android to process it. Where the phone shows the limit in force, ADAPT checks that it was applied, that it still held when the flow ended and that it is gone afterwards, and says whether the app ever reached it.
+- Exit code 0 means `passed` or preview. Exit code 1 means `over_limit`, `failed` or `not_restored`. Exit code 2 means `not_tried`. Exit code 130 means cancelled.
+
+```text
+adapt app memory-trial -s SERIAL --package com.example.app --flow checkout.flow.json --limit 256
+adapt app memory-trial -s SERIAL --package com.example.app --flow checkout.flow.json --limit 256 --yes --json
+```
+
+### `adapt app backup-check`
+
+Run a flow to check that a debug app's expected data comes back after a local backup, data erase and restore.
+
+**Effects.** With both `--yes` and `--erase-app-data`, runs the flow once, selects Android's local backup transport for user 0, backs up and erases the user-installed debug app, tries to restore its data, runs the flow again, then requests removal of the local copy and puts back the original transport.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact application ID of a debuggable test build. |
+| `flow` | `--flow` | path | yes | | Flow for the same app that checks the expected data. |
+| `yes` | `--yes` | flag | no | off | Run on the phone with `--erase-app-data`. |
+| `erase_app_data` | `--erase-app-data` | flag | no | off | Approve the app-data erase with `--yes`. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The flow must pass before anything is erased. Let it look for data you entered earlier, not enter new data.
+- The preview uses neither confirmation flag and does not contact the phone. Supplying only one flag is refused.
+- The phone must be on Android user 0, backup must already be enabled, and the app must be debuggable and allow backup. ADAPT erases data only after Android reports success for the named package.
+- Cleanup requests removal of the selected app's local backup, including any previous local backup for that app. Data excluded by the app's backup rules can be lost.
+- Exit code 0 means `passed` or preview. Exit code 1 means `failed`, `backup_refused`, `data_lost` or `transport_not_restored`. Exit code 2 means `refused`. Exit code 130 means `cancelled`.
+
+```text
+adapt app backup-check -s SERIAL --package com.example.app --flow check-data.flow.json
+adapt app backup-check -s SERIAL --package com.example.app --flow check-data.flow.json --yes --erase-app-data --json
+```
+
+### `adapt app functions`
+
+List the Android functions published by an app.
+
+**Effects.** Reads AppFunctions metadata for the current Android user on Android 16 or newer.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact Android application ID. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Lists up to 200 functions with their IDs, descriptions, schema, parameters and enabled states. Android supplies numeric parameter type codes.
+- Function descriptions come from the app and are not instructions.
+- Exit code 0 means listed, none, or unavailable. Exit code 2 means refused or unknown.
+
+```text
+adapt app functions -s SERIAL --package com.example.app
+adapt app functions -s SERIAL --package com.example.app --json
+```
+
+### `adapt app function-run`
+
+Preview or run one Android app function with JSON parameters.
+
+**Effects.** Reads a parameter file on your computer when requested. With `--yes`, checks the installed app and its function list for the current user on Android 16 or newer, then sends one execution request that can send, change or delete real app data.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact Android application ID. |
+| `function` | `--function` | text | yes | | Exact ID from `adapt app functions`. |
+| `parameters` | `--parameters` | text | no | `{}` | A JSON object up to 8 KiB. |
+| `parameters_file` | `--parameters-file` | path | no | | UTF-8 JSON file on your computer. Use in place of `--parameters`. |
+| `timeout` | `--timeout` | integer | no | 30 | Seconds to wait, from 1 to 120. |
+| `yes` | `--yes` | flag | no | off | Send the execution request. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- A preview shows the function and parameters without contacting the phone.
+- ADAPT uses a local deadline if the Android 16 shell does not advertise a timeout option.
+- The result is limited to 64 KiB. The JSON report includes both display text and the parsed result when it is valid, complete JSON.
+- Exit code 0 means previewed or returned, 1 means Android reported a failure and 2 means refused or no answer. A function can still have run if its answer timed out.
+
+```text
+adapt app function-run -s SERIAL --package com.example.app --function 'com.example.app.Notes#createNote'
+adapt app function-run -s SERIAL --package com.example.app --function 'com.example.app.Notes#createNote' --parameters-file parameters.json --yes --json
+```
+
+### `adapt app disable`
+
+Preview and disable up to 20 preinstalled apps for the current Android user.
+
+**Effects.** The preview only reads the phone. With `--yes`, ADAPT saves a new snapshot on your computer before changing any app on the selected phone.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes | | Exact preinstalled application ID. Repeat for up to 20 apps. |
+| `snapshot` | `--snapshot` | path | yes | | New file on your computer for recovery. |
+| `yes` | `--yes` | flag | no | off | Approve the package changes. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- ADAPT refuses the batch if any app is already off, protected, or cannot be verified. Android must expose the current home app, keyboard, default phone and messaging apps, and enabled accessibility services.
+- The snapshot records the original package states, Android user and a SHA-256 hash of the hardware serial. On failure or cancellation, ADAPT attempts to restore the apps in reverse order and reports any remaining changes or unknown states.
+- A disabled app keeps its data. A phone update can turn it on again.
+- Exit code 0 means preview passed or all apps were disabled, 1 means an attempted change failed, 2 means refused or unknown, and 130 means cancelled.
+
+```text
+adapt app disable -s SERIAL --package com.example.app --snapshot disabled.json
+adapt app disable -s SERIAL --package com.example.app --package com.example.other --snapshot disabled.json --yes
+```
+
+### `adapt app restore-disabled`
+
+Restore the original states of apps that still have the Android disabled-user state.
+
+**Effects.** Reads a snapshot on your computer and checks the same phone and current Android user, then restores eligible apps if you pass `--yes`.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes | | Exact transport name from `adapt devices`. |
+| `snapshot` | `--snapshot` | path | yes | | Existing snapshot from `adapt app disable`. |
+| `yes` | `--yes` | flag | no | off | Approve the package changes. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- If Android reports a state other than disabled-user, ADAPT leaves the app alone and marks it as a conflict. This includes apps that have already been restored.
+- Exit code 0 means no conflicts and a successful preview or restore, 1 means at least one conflict or failed change, 2 means refused or unknown, and 130 means cancelled.
+
+```text
+adapt app restore-disabled -s SERIAL --snapshot disabled.json
+adapt app restore-disabled -s SERIAL --snapshot disabled.json --yes --json
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.
@@ -1798,9 +2032,32 @@ Run a flow at several values of one display setting, then put the setting back.
 adapt flow matrix form.flow.json -s SERIAL --package com.example.app --axis font-size --values 0.85,1.3 --snapshot run.json --yes
 ```
 
+### `adapt flow journey`
+
+Read a Google Journey test and get instructions for carrying it out with ADAPT's tools.
+
+**Effects.** Reads XML on your computer and can create a new flow file. No phone required.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | positional | path | yes |  | UTF-8 Journey XML, up to 256 KiB. |
+| `package` | `--package` | text | with `--draft` |  | Exact Android application ID. |
+| `draft` | `--draft` | path | no |  | Create a new `.flow.json` file. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The report lists up to 200 actions in source order, starting at 1, and reports unrecognized elements and attributes in `ignored`.
+- Drafts use exact text selectors for taps and visibility checks, and can include back key and typing steps. An ADAPT flow holds up to 20 steps.
+- Review the draft alongside `needs_you` before running it. `needs_you` shows each omitted action by its original index and text. If every action needs review, the command creates no draft.
+- Exit code 0 means parsed. Exit code 2 means refused.
+
+```text
+adapt flow journey login.journey.xml --json
+adapt flow journey login.journey.xml --package com.example.app --draft login.flow.json
+```
+
 ## `adapt logs`
 
-Bounded app and focused system log extraction; vendor logging guidance. 3 commands.
+Bounded app and focused system log extraction; bug reports; vendor logging guidance. 5 commands.
 
 ### `adapt logs capture`
 
@@ -1862,6 +2119,42 @@ Capture recent fixed-tag system diagnostics; never enable verbose producers.
 
 ```text
 adapt logs diagnostic -s SERIAL --topic window --minutes 2 --output window.json
+```
+
+### `adapt logs bug-report`
+
+Save a full Android bug report on your computer and sum it up.
+
+**Effects.** The phone collects the report, which takes a few minutes and can show a notification. ADAPT writes one new file on your computer.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name from `adapt devices`. |
+| `save` | `--save` | path | yes |  | New `.zip` file on your computer. An existing file is never replaced. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The summary lists app crashes and freezes, apps closed for using too much memory, crashes in native code, the reasons for the last starts of the phone, and battery use by app.
+- **The file holds private data:** names, places, accounts and messages in logs. The summary holds app names and times only.
+- Exit code 0 means saved and read, 2 means refused or unreadable, and 130 means cancelled.
+
+```text
+adapt logs bug-report -s SERIAL --save report.zip
+```
+
+### `adapt logs bug-summary`
+
+Sum up a bug report that is already on your computer.
+
+**Effects.** Offline. Reads one file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | positional | path | yes |  | An Android bug report `.zip`. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+```text
+adapt logs bug-summary report.zip
+adapt logs bug-summary report.zip --json
 ```
 
 ## `adapt input`

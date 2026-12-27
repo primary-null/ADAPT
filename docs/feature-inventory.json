@@ -1,9 +1,9 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 136,
-    "visible_leaf_commands": 117,
-    "visible_groups_including_root": 19,
+    "visible_cli_entries": 150,
+    "visible_leaf_commands": 130,
+    "visible_groups_including_root": 20,
     "hidden_aliases": 2,
     "mcp_tools": 40,
     "mcp_read_only_tools": 24,
@@ -20,7 +20,7 @@
     "python_tests": 5090,
     "python_test_files": 121,
     "native_tests": 166,
-    "failure_guides": 405
+    "failure_guides": 413
   },
   "counts_basis": "Counts describe 0.6.0. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
@@ -226,7 +226,10 @@
       "boundary": "Zero transitions: no reboot, flashing, or unlocking. Absence of SU binary does not prove a device is stock unrooted. Samsung Download mode is not fastboot.",
       "mapped_cli_commands": [
         "adapt detect scan",
-        "adapt detect inspect"
+        "adapt detect inspect",
+        "adapt detect attest",
+        "adapt detect shizuku",
+        "adapt ota inspect"
       ],
       "mapped_mcp_tools": [],
       "generic_examples": [
@@ -291,7 +294,15 @@
         "adapt app compat",
         "adapt flow check",
         "adapt flow run",
-        "adapt flow matrix"
+        "adapt flow matrix",
+        "adapt app heap",
+        "adapt app memory-trial",
+        "adapt app backup-check",
+        "adapt app functions",
+        "adapt app function-run",
+        "adapt app disable",
+        "adapt app restore-disabled",
+        "adapt flow journey"
       ],
       "mapped_mcp_tools": [
         "app_validate",
@@ -316,7 +327,9 @@
       "mapped_cli_commands": [
         "adapt logs capture",
         "adapt logs diagnostic",
-        "adapt logs guide"
+        "adapt logs guide",
+        "adapt logs bug-report",
+        "adapt logs bug-summary"
       ],
       "mapped_mcp_tools": [
         "app_logs",

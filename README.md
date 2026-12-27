@@ -76,9 +76,24 @@ adapt record -s SERIAL --output clip.mp4
 | `adapt app trace-flow` | Trace slow frames and main-thread activity by flow step with `trace_processor_shell`. |
 | `adapt app memory-trend` | See whether memory use grows across repeated runs. |
 | `adapt app memory-limit` | See how much memory Android allows an app before closing it. |
+| `adapt app memory-trial` | Run a flow as if the phone had less memory. |
+| `adapt app heap` | See which Java and Kotlin classes use an app's memory, and what grew since last time. |
+| `adapt app backup-check` | Check that a test app's data survives a backup and restore. |
 | `adapt app links` | Find out why a web link opens the browser instead of the app. |
 | `adapt app native-check` | Check native libraries for 16 KB memory pages. |
+| `adapt app functions` | List the functions an app offers to assistants, and run one. |
+| `adapt flow journey` | Turn a Google Journey test into a starting ADAPT flow. |
+| `adapt logs bug-report` | Save an Android bug report and read a short summary of crashes, restarts and battery use. |
 | `adapt app compat` | See what changes at the next Android target version and try a change on a debuggable build. |
+
+### Check a phone and its system
+
+| Command | What it does |
+|---|---|
+| `adapt detect attest` | Ask the secure hardware whether the bootloader is really locked. |
+| `adapt ota inspect` | See what an update file holds before you install it, and whether it is older than the phone's system. |
+| `adapt app disable` | Switch off preinstalled apps, and switch them back on from a saved file. |
+| `adapt detect shizuku` | See whether Shizuku is installed and running. |
 
 See the [command reference](docs/command-reference.md) for arguments and requirements.
 

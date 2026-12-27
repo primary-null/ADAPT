@@ -700,6 +700,11 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
     "permission_grant": _shape("shell", "pm", "grant", _PKG, _PERMISSION_WORD),
     "permission_revoke": _shape("shell", "pm", "revoke", _PKG, _PERMISSION_WORD),
     "input_tap": _shape("shell", "input", "tap", re.compile(_COORD), re.compile(_COORD)),
+    "attest_read": _shape(
+        "shell", "-T", "app_process",
+        re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-attest-[0-9a-f]{12}\.jar"),
+        "/", "org.adaptadb.attest.AdaptAttest", "chain", re.compile(r"[0-9a-f]{64}"),
+    ),
     "touch_move": _shape(
         "shell", "-T", "app_process",
         re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-touch-[0-9a-f]{12}\.jar"),

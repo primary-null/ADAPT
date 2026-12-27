@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **117 visible CLI leaf commands in 19 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **130 visible CLI leaf commands in 20 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.6.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -9,7 +9,7 @@ Counts, flags and examples are taken from the 0.6.0 source. See the [command ref
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 18) | 136 / **117** / **19** |
+| Visible CLI entries / leaf commands / groups (root + 19) | 150 / **130** / **20** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **40** = 24 observation + 16 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
 | Catalog tools / goals | **17** / **6** (2 with automatic acquisition, 15 manual guidance) |
@@ -140,6 +140,8 @@ adapt everything --yes --device SERIAL --json
 
 `scan` lists ADB and fastboot transports independently. `inspect` reads `getprop`, `id -u` and `command -v su` over ADB (or `fastboot getvar` over fastboot) and reports root indicators, custom-ROM property markers (Lineage, crDroid) and bootloader lock evidence from three Android-reported properties. Everything is a **heuristic**: a missing `su` does not prove a device is unrooted, `test-keys` or an unlocked bootloader does not prove a custom ROM, and self-reported properties are not attestation. **Root and ROM indicators are not proof.** Samsung Download/Odin mode is not fastboot and is not detected. It never reboots, unlocks, flashes, runs `su` or requests `adb root`; there is no automatic unlock, flash or ROM build anywhere in ADAPT.
 
+**`adapt detect attest`** asks the secure hardware whether the bootloader is locked and checks the signed answer up to a key that belongs to Google, so altered software cannot simply claim it ([details](device-detection.md#what-the-secure-hardware-says)). **`adapt ota inspect`** reads an update file on your computer or at an HTTPS address: its build, patch level and partitions, whether it is older than the phone's system, and whether a Pixel can still go back to it. It installs nothing. **`adapt detect shizuku`** shows whether Shizuku is installed and running.
+
 ## 11. Recoverable developer profiles
 
 **`adapt dev-options inspect|explain-device|profiles|apply|restore|catalog|pixel-16kb-check`** | MCP `developer_options_inspect` | *Observed*: inspection on pre-release builds (the stay-awake settings on both phones) and with 0.1.1 on three devices; one `apply --profile touches` and `restore` with 0.1.1 on an Android 13 phone (`show_touches` 0, then 1, then 0). The ten newer profiles, the property and command-pair entries, device detection, the catalog and the page-size check are new *since 0.2.0*. Three of those profiles (`input-visualization`, `layout-debug`, `lifecycle-stress`) were applied and restored on one Android 13 phone; the other seven are offline-tested only. The read output formats were written from AOSP source reading, not captured from a phone
@@ -189,7 +191,11 @@ adapt everything --yes --device SERIAL --json
 
 `app crash` *(since 0.4.0)* reports an app's last crash or freeze with its exception, stack and first app frame. `app perf` *(since 0.4.0)* reports frame times and memory, and `--cold-start` measures how long the app takes to open ([details](app-evidence.md)).
 
-`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)). `adapt flow matrix` runs one at several font sizes, screen widths, animation speeds or themes and puts your setting back ([details](flow-matrix.md)). `adapt app network-trial` runs one again on a slow connection and measures that it really was slow ([details](network-trial.md)). `adapt app resilience` checks whether what a flow left half-finished is still there after leaving the app, and after Android closes it in the background ([details](app-resilience.md)). `adapt app compat` lists the Android behavior changes that turn on when your app raises its target version, and tries one on a test build ([details](app-compat.md)).
+`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)). `adapt flow matrix` runs one at several font sizes, screen widths, animation speeds or themes and puts your setting back ([details](flow-matrix.md)). `adapt app network-trial` runs one again on a slow connection and measures that it really was slow ([details](network-trial.md)). `adapt app resilience` checks whether what a flow left half-finished is still there after leaving the app, and after Android closes it in the background ([details](app-resilience.md)). `adapt app compat` lists the Android behavior changes that turn on when your app raises its target version, and tries one on a test build ([details](app-compat.md)). `adapt flow journey` reads a Google Journey test and can write a starting flow from it.
+
+`adapt app heap` lists the Java and Kotlin classes that use an app's memory and compares two snapshots. `adapt app memory-trial` runs a flow under a lower memory limit on Android 17 and removes the limit again. `adapt app backup-check` backs up a test build, erases it, restores it and runs a flow to see whether the data came back. `adapt app functions` lists the functions an app offers to assistants on Android 16 and newer, and `adapt app function-run` runs one with `--yes`.
+
+`adapt app disable` switches off preinstalled apps after saving their state to a file, refuses apps the phone needs, and `adapt app restore-disabled` puts them back.
 
 **`adapt input text` (since 0.3.0)**, **`adapt input key`**, **`adapt ports`** | MCP `type`, `key` | *Offline-tested*
 
@@ -197,10 +203,11 @@ Types one line into the focused field. Quotes, `$`, `;`, backslashes and a liter
 
 ## 13. Logs and vendor diagnostics
 
-**`adapt logs capture|diagnostic|guide`** | MCP `app_logs`, `diagnostic_logs`, `logging_guide`, `logcat_tail` | *Observed* (DeX system-log capture on the API 33 phone only); app log capture and tag filtering are offline-tested
+**`adapt logs capture|diagnostic|guide|bug-report|bug-summary`** | MCP `app_logs`, `diagnostic_logs`, `logging_guide`, `logcat_tail` | *Observed* (DeX system-log capture on the API 33 phone only); app log capture and tag filtering are offline-tested
 
 - `capture`: finite `logcat -d` for the package's **UID** on `main`/`crash`, up to 500 lines and 128 KiB, never clearing buffers, no device-wide fallback.
 - `diagnostic`: recent lines for fixed tags (`window`, `dex`, `print`) on the device clock, 1-10 minutes; never enables verbose producers.
+- `bug-report`: saves Android's full bug report in a new file and sums up crashes, freezes, restarts and battery use. `bug-summary` does the same for a file you already have.
 - `guide`: offline notes separating Samsung verbose switches (manual), vendor logging, window, DeX, print, Wi-Fi and app logging.
 
 Exports (`--output`) create new 0600 files and never overwrite. Logs may contain private data; an empty capture does not prove the absence of a crash and is not a test pass.

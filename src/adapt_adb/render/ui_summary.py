@@ -31,19 +31,20 @@ class UiDumpUnavailableError(RuntimeError):
     """The direct UI dump failed and the on-device file fallback was not permitted."""
 
 
-# Why a `uiautomator dump` failed, read from its own output and exit status.
-UI_DUMP_REASONS = ("idle_timeout", "automation_busy", "no_window", "timeout", "failed")
+# Why a UI read failed, based on the requested backend or its output and exit status.
+UI_DUMP_REASONS = ("idle_timeout", "automation_busy", "no_window", "timeout", "failed", "display_unsupported")
 UI_DUMP_GUIDES = {
     "idle_timeout": "app.ui_dump_idle_timeout",
     "automation_busy": "app.ui_dump_busy",
     "no_window": "app.ui_dump_no_window",
     "timeout": "app.ui_dump_idle_timeout",
+    "display_unsupported": "app.ui_display_unsupported",
 }
 _HOLDER_RE = re.compile(r"(?:^|\s)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)\s*$")
 
 
 class UiDumpError(RuntimeError):
-    """`uiautomator dump` produced no hierarchy; `reason` is one of `UI_DUMP_REASONS`.
+    """The screen reader produced no hierarchy. See `UI_DUMP_REASONS` for possible reasons.
 
     `holder` names the instrumentation that holds the UI automation service, when a read-only
     `ps` probe found one (device text, validated as a component name). ADAPT's own screen
@@ -61,6 +62,14 @@ class UiDumpError(RuntimeError):
         self.source: str | None = None
         self.helper_reason: str | None = None
         self.failure_id = UI_DUMP_GUIDES.get(self.reason, "app.ui_dump_failed")
+
+
+def _validate_display(display: int | None) -> int:
+    if display is None:
+        return 0
+    if type(display) is not int or not 0 <= display <= 2147483647:
+        raise UiDumpError("failed", "Display ID must be an integer from 0 to 2147483647.")
+    return display
 
 
 def classify_dump_output(returncode: int | None, text: str) -> str | None:
@@ -138,9 +147,10 @@ def _xml_geometry(root: ET.Element) -> dict[str, Any]:
 
 
 def _helper_geometry(windows: list[dict[str, Any]]) -> dict[str, Any]:
-    """The same from the helper's window list; the helper does not report which areas scroll.
+    """Use the bounds of the windows returned on the chosen display.
 
-    An open keyboard is cut off the window: a swipe there would type instead of scroll.
+    The screen box encloses the reported windows. Cut an open keyboard off the active
+    window so swipes there do not type instead of scrolling.
     """
     boxes = [w["bounds"] for w in windows if w.get("bounds")]
     active = next((w["bounds"] for w in windows if w.get("active") and w.get("bounds")), None)
@@ -280,6 +290,7 @@ def capture_ui_summary(
     helper_timeout_ms: int | None = None,
     geometry: bool = False,
     tree: bool = False,
+    display: int | None = None,
 ) -> dict[str, Any]:
     """Read the current screen of device `serial` and return a compact JSON summary.
 
@@ -300,19 +311,29 @@ def capture_ui_summary(
     with a deadline passes what is left, so the helper never outlives the wait). `geometry` adds
     `geometry` to the result: the `screen` and active `window` boxes and the `scrollables`; `tree`
     adds which element holds which (`make_tree`).
+
+    A nonzero `display` requires the helper and Android 11 or newer. It reads only that
+    display, with no `uiautomator` fallback. None and 0 both read the default display.
     """
     if not serial:
         raise ValueError("Target device serial is required for ui_summary.")
 
     from adapt_adb.render import ui_bridge
 
+    display = _validate_display(display)
     choice = backend if backend in ui_bridge.BACKENDS else ui_bridge.backend_choice()
+    if display and not allow_device_file:
+        raise UiDumpError("display_unsupported",
+                          "Reading a secondary display requires the UI helper and permission to copy it to the phone.")
+    if display and choice == "uiautomator":
+        raise UiDumpError("display_unsupported",
+                          "The uiautomator backend reads only the default display. Use the UI helper to read a secondary display.")
     helper_reason: str | None = None
     if allow_device_file and choice != "uiautomator":
         try:
             bundle = ui_bridge.load_bundle()
         except ui_bridge.UiBridgeBundleError:
-            if choice == "helper":
+            if display or choice == "helper":
                 raise UiDumpError("failed", "The bundled UI helper does not match its build receipt; "
                                   "rebuild it with scripts/build_ui_bridge.py.") from None
             bundle = None
@@ -323,12 +344,12 @@ def capture_ui_summary(
                 if helper_timeout_ms is not None:
                     limit = max(ui_bridge.MIN_HELPER_TIMEOUT_MS, min(limit, int(helper_timeout_ms)))
                 read = ui_bridge.capture_with_helper(
-                    adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit, tree=tree
+                    adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit, tree=tree, display=display
                 )
                 return {**read, "geometry": _helper_geometry(read["windows"])} if geometry else read
             except UiDumpError as exc:
                 exc.source = "helper"
-                if choice == "helper" or exc.reason == "automation_busy":
+                if display or choice == "helper" or exc.reason == "automation_busy":
                     raise
                 helper_reason = exc.reason
     try:

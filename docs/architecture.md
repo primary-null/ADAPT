@@ -56,6 +56,9 @@ ADAPT/
 |   |-- hardware_lock.py,           bootloader state signed by the phone's secure hardware; reads
 |   |   cert_chain.py               and checks the certificates
 |   |-- bug_report.py               saves an Android bug report and sums it up
+|   |-- desktop_test.py,            `desktop test`: an app at several window sizes; its flow steps
+|   |   desktop_steps.py,           and pictures on one display
+|   |   desktop_shots.py
 |   |-- ota_inspect.py              what an update file holds, compared with a phone
 |   |-- heap_snapshot.py,           classes that use an app's memory; a flow under a lower memory
 |   |   memory_trial.py,            limit; a flow after a backup and restore
@@ -103,7 +106,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 130 commands |                      | 40 tools, policy:     |
+ | 131 commands |                      | 40 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

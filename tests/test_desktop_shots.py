@@ -101,6 +101,25 @@ def test_surface_id_handles_headerless_orderings_and_edid_less_hwc_display():
     assert shots.surface_id(fake_shell(headerless_info_first, sf_no_edid)[0], 19) == SF_17
 
 
+SAMSUNG_SF = f'Display 1 (HWC display 0): port=1 displayName=""\nDisplay {SF_17} (Virtual display): displayName="scrcpy"\n'
+ONE_SCRCPY = DUMPSYS_DISPLAY.split("  Display 20:")[0]
+
+
+def test_samsung_without_unique_ids_matches_the_only_display_of_that_name():
+    assert shots.surface_id(fake_shell(ONE_SCRCPY, SAMSUNG_SF)[0], 19) == SF_17
+
+
+@pytest.mark.parametrize("display_out, sf_out", [
+    (DUMPSYS_DISPLAY, SAMSUNG_SF),  # two logical displays share the name
+    (ONE_SCRCPY, SAMSUNG_SF + 'Display 9 (Virtual display): displayName="scrcpy"\n'),
+    (ONE_SCRCPY, SAMSUNG_SF.replace("Virtual display", "HWC display 1")),
+    (ONE_SCRCPY, SAMSUNG_SF + 'Display 9 (Virtual display): displayName="other" uniqueId="virtual:other"\n'),
+])
+def test_a_name_is_never_enough_when_anything_is_ambiguous(display_out, sf_out):
+    with pytest.raises(DetectionError):
+        shots.surface_id(fake_shell(display_out, sf_out)[0], 19)
+
+
 @pytest.mark.parametrize("bad_display", [0, -1, True, "19"])
 def test_surface_id_refuses_display_zero_or_invalid_id_without_contacting_phone(bad_display):
     shell, sent = fake_shell()

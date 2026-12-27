@@ -109,7 +109,7 @@ See the [command reference](docs/command-reference.md) for arguments and require
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html).
 
 ```sh
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.6.0/adapt_adb-0.6.0-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.7.0/adapt_adb-0.7.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -117,10 +117,10 @@ adapt --help
 For the local MCP server, use the install command with the `mcp` extra.
 
 ```sh
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.6.0/adapt_adb-0.6.0-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.7.0/adapt_adb-0.7.0-py3-none-any.whl"
 ```
 
-[Release notes and downloads](https://github.com/primary-null/ADAPT/releases/tag/v0.6.0) · [Changelog](CHANGELOG.md)
+[Release notes and downloads](https://github.com/primary-null/ADAPT/releases/tag/v0.7.0) · [Changelog](CHANGELOG.md)
 
 ### Upgrading
 

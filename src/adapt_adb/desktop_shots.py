@@ -125,29 +125,43 @@ def parse_display_unique_id(text: str, display: int) -> str:
     return found[0]
 
 
-def parse_surface_id(text: str, unique_id: str) -> str:
-    """The SurfaceFlinger display ID whose `uniqueId` matches `unique_id` exactly."""
+def parse_surface_id(text: str, unique_id: str, only_name: str | None = None) -> str:
+    """The SurfaceFlinger display ID whose `uniqueId` matches `unique_id` exactly.
+
+    Samsung prints no unique IDs at all. Then `only_name`, a name just one of the phone's displays has,
+    must fit exactly one virtual display.
+    """
     if not unique_id or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in unique_id):
         raise _fail("The virtual display unique ID was empty or malformed.")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         raise _fail("SurfaceFlinger returned no display IDs.")
     matches: list[str] = []
+    named: list[str] = []
+    any_uid = False
     for line in lines:
         parsed = _SURFACE_LINE.fullmatch(line)
         if not parsed or parsed[3].count('"') % 2 != 0:
             raise _fail("SurfaceFlinger printed its display list in a form ADAPT does not recognize.")
         sf_id, tail = parsed[1], parsed[3]
         seen_uids: list[str] = []
+        names: list[str] = []
         for token in _SURFACE_PART.finditer(tail):
             if token[1] == "uniqueId":
                 seen_uids.append(token[2])
+            elif token[1] == "displayName":
+                names.append(token[2])
             elif token[3] == "uniqueId":
                 raise _fail("SurfaceFlinger printed a uniqueId in a form ADAPT does not recognize.")
         if len(seen_uids) > 1:
             raise _fail("SurfaceFlinger listed more than one uniqueId on a display line.")
+        any_uid = any_uid or bool(seen_uids)
         if seen_uids and seen_uids[0] == unique_id:
             matches.append(sf_id)
+        if only_name and parsed[2] == "Virtual display" and names == [only_name]:
+            named.append(sf_id)
+    if not any_uid:
+        matches = named
     if len(matches) != 1:
         raise _fail("ADAPT could not match the virtual display to a single SurfaceFlinger display ID.")
     return matches[0]
@@ -170,7 +184,9 @@ def surface_id(shell: Shell, display: int) -> str:
             "The phone did not report its SurfaceFlinger display IDs.",
             query_failure_id(surfaces.get("status"), "desktop.picture_failed"),
         )
-    return parse_surface_id(surfaces["value"], unique_id)
+    devices = re.findall(r"(?m)^ *mPrimaryDisplayDevice=(.+)\(([^()\r\n]+)\)\s*$", displays["value"])
+    name = next((name for name, uid in devices if uid == unique_id), None)
+    return parse_surface_id(surfaces["value"], unique_id, name if [n for n, _ in devices].count(name) == 1 else None)
 
 
 def _check_bounds(bounds: Rect) -> Rect:

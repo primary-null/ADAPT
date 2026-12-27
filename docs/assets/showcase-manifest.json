@@ -1,7 +1,7 @@
 {
   "schema": "adapt.showcase.manifest/1",
   "generator": "scripts/build_showcase.py",
-  "project_version": "0.6.0",
+  "project_version": "0.7.0",
   "views": {
     "total": 10,
     "generated": 9,
@@ -31,8 +31,8 @@
     },
     {
       "path": "docs/assets/showcase-overview.png",
-      "bytes": 543832,
-      "sha256": "5d0a1992161453146b88e95ebb618ba4628d251391ac854b6c3f0d94f609e249",
+      "bytes": 545986,
+      "sha256": "c1fbeeca85f011685cfcdf365d0065b7c9970e4fd125b2e8bd9d06feb2051c00",
       "width": 1272,
       "height": 3824
     },
@@ -45,8 +45,8 @@
     },
     {
       "path": "docs/showcase/index.html",
-      "bytes": 75223,
-      "sha256": "f618ce3bb5f0d0c428932cb68c66394d6067f316f30eb273ddfa95c6f273eec8"
+      "bytes": 75390,
+      "sha256": "05703f706b3075bed796d584185518b351da5664ad2843785e223b661b203b54"
     },
     {
       "path": "docs/showcase/README.md",
@@ -71,7 +71,7 @@
     {
       "path": "docs/assets/cli-android-versions.provenance.json",
       "bytes": 2648,
-      "sha256": "a4b68483f7627134fd56b56c3318070a4c79cbbf37764269974ad8bc375bb7b2"
+      "sha256": "331612e404c1b8e550e9cc64b8d9b1e4b977df17ea09f2ebcb1e8b34b04c9778"
     }
   ]
 }

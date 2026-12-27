@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **131 visible CLI leaf commands in 20 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **132 visible CLI leaf commands in 20 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.7.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -9,16 +9,16 @@ Counts, flags and examples are taken from the 0.7.0 source. See the [command ref
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 19) | 151 / **131** / **20** |
+| Visible CLI entries / leaf commands / groups (root + 19) | 152 / **132** / **20** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **40** = 24 observation + 16 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
 | Catalog tools / goals | **17** / **6** (2 with automatic acquisition, 15 manual guidance) |
 | Developer Options profiles / inspected settings | **16** / **13** |
-| Authored help topics | **125** |
+| Authored help topics | **126** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.7.0: 5,632 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
-| Failure guides (`adapt explain --list`) | **418** in 0.7.0, including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.7.0: 5,632, current source: 5,650 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Failure guides (`adapt explain --list`) | **419** (0.7.0 has 418), including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
 ADAPT 0.7.0 tests your app in windows on the phone's desktop with `adapt desktop test`, checks whether the bootloader is really locked, reads update files and bug reports, and shows what uses an app's memory. AI agents can pinch, press key combinations and read smaller screen lists. 0.6.0 opened your phone's own desktop on your computer with `adapt desktop open`, moved files and text between the two, and added commands that test an app under other settings, on a slow connection and after Android closed it. 0.5.2 gave the wireless DeX receiver a living sky while it waits and a new settings menu. 0.5.1 fixed wireless DeX sound, picture recovery and status reporting. 0.5.0 made wireless Samsung DeX beta and added `adapt dex receiver-check`. 0.4.1 made the native receiver ask before a new phone connects and `adapt upgrade` check a release before installing it. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and `adapt flow`, and MCP actions that return the new screen. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
 
@@ -217,6 +217,8 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 `adapt mirror` *(since 0.3.2)* shows one device's own screen in a scrcpy window, with mouse and keyboard control unless `--view-only` is given. It mirrors the main display of a phone, tablet or watch, previews without `--yes`, and reports whether scrcpy is still running after 4 seconds, not whether the picture is correct.
 
 `adapt record` *(since 0.4.0)* records one device's screen to a new MP4 file for up to 60 seconds ([details](app-evidence.md#adapt-record)).
+
+`adapt compare` finds what changed between two pictures on your computer, or between the pictures of two `adapt desktop test` runs, and can save them with the changes outlined. It needs no phone. See [Compare pictures](compare.md).
 
 `adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+, or a basic one on Android 16). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. Files dropped on it go to the phone's Download folder without replacing anything, and copied text is shared. `adapt files send|get|list` copies files both ways with a checksum. On Windows, a shelf beside the desktop (`adapt files shelf`) holds the phone's newest files, ready to drag into any program. `adapt desktop app` opens an app there as a window and places it left, right, full or center. *Observed* on an Android 16 Samsung tablet, a Pixel 8 Pro and a Pixel 7 Pro; windows on the Pixels only.
 

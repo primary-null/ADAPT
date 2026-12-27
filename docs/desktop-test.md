@@ -24,6 +24,8 @@ adapt desktop test -s SERIAL --package com.example.app --sizes left,full --flow 
 The flow must name the same app and use no variables. Use `ui_tap_text` to select controls by label.
 The steps really happen each time. Changes they make, such as saving a draft, can remain after the test.
 
+To see what changed since an earlier test, use [`adapt compare`](compare.md) with the two output folders.
+
 Open `overview.png` to compare the windows. The folder also holds each picture, a second picture after each
 flow, the resize picture and `report.json`. Pictures may contain private information. Add `--json` to print the report.
 

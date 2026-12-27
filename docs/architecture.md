@@ -59,6 +59,7 @@ ADAPT/
 |   |-- desktop_test.py,            `desktop test`: an app at several window sizes; its flow steps
 |   |   desktop_steps.py,           and pictures on one display
 |   |   desktop_shots.py
+|   |-- picture_compare.py          `compare`: what changed between two pictures or folders
 |   |-- ota_inspect.py              what an update file holds, compared with a phone
 |   |-- heap_snapshot.py,           classes that use an app's memory; a flow under a lower memory
 |   |   memory_trial.py,            limit; a flow after a backup and restore
@@ -106,7 +107,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 131 commands |                      | 40 tools, policy:     |
+ | 132 commands |                      | 40 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

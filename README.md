@@ -68,6 +68,7 @@ adapt record -s SERIAL --output clip.mp4
 |---|---|
 | `adapt flow run` | Replay saved steps on one or several phones. |
 | `adapt desktop test` | Try your app in windows of several sizes on the phone's desktop, with a picture of each, your test steps and a crash check. |
+| `adapt compare` | See what changed between two pictures, or between two desktop tests. |
 | `adapt flow matrix` | Run a flow at different font sizes, screen widths, animation speeds or themes. |
 | `adapt app network-trial` | Compare a flow at normal speed and on a measured slow connection. |
 | `adapt app resilience` | Check whether unfinished work survives leaving the app or Android closing it in the background. |
@@ -207,7 +208,7 @@ ADAPT is **alpha** and commands and output may change between releases. It suppo
 |---|---|
 | [Features](docs/features.md), [Doctor and setup](docs/doctor.md) | [Command reference](docs/command-reference.md), [Architecture](docs/architecture.md) |
 | [Saved flows](docs/flows.md), [App and debug validation](docs/development-validation.md) | [Android support](docs/android-support.md) |
-| [Desktop](docs/desktop-testing.md), [app test in windows](docs/desktop-test.md), [Samsung DeX](docs/dex.md) | [Tools catalog](docs/tools.md), [scrcpy](docs/scrcpy.md) |
+| [Desktop](docs/desktop-testing.md), [app test in windows](docs/desktop-test.md), [comparing pictures](docs/compare.md), [Samsung DeX](docs/dex.md) | [Tools catalog](docs/tools.md), [scrcpy](docs/scrcpy.md) |
 | [Developer options](docs/dev-options.md), [Rapid ADAPT](docs/rapid-adapt.md) | [Tailscale](docs/tailscale.md), [SSH workers](docs/ssh-workers.md) |
 | [AI clients](docs/clients.md), [MCP access](docs/mcp-access.md) | [Windows packaging](packaging/windows/README.md), [Linux packaging](packaging/linux/README.md) |
 

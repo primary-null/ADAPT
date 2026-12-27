@@ -45,6 +45,7 @@ from adapt_adb.adb import (
 )
 from adapt_adb.agent_guide import agent_app, agent_group
 from adapt_adb import agent_cli  # noqa: F401  (registers the `adapt agent` subcommands)
+from adapt_adb.picture_compare import compare_command
 from adapt_adb.progress import adapting, set_progress_context
 from adapt_adb.banner import emit_banner
 from adapt_adb.dev_options import dev_options_app
@@ -820,6 +821,7 @@ def console_command(ctx: typer.Context, no_redraw: bool = typer.Option(False, "-
 app.command("home", hidden=True)(console_command)
 app.command("mirror")(mirror_command)
 app.command("record")(record_command)
+app.command("compare")(compare_command)
 app.command("find")(find_command)
 
 

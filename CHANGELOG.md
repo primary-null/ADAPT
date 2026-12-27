@@ -4,6 +4,13 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **`adapt compare` shows what changed between two pictures,** or between two folders of pictures from
+  `adapt desktop test`. It lists the places that changed and can save them outlined, before and after side by side.
+
 ## 0.7.0
 
 ### Added

@@ -64,6 +64,13 @@ def test_only_the_apps_own_records_for_this_user_are_read():
     assert found.front.id == "a1" and found.in_front and found.root(7).id == "b2"
 
 
+def test_android_13_closes_the_record_before_the_task_number():
+    text = dump([(7, [hist("a1", ".Edit", 7), hist("b2", ".Main", 7, state="STOPPED")])], ("a1", f"{PKG}/.Edit", 7))
+    older = text.replace(" t7}", "} t7}")
+    assert older != text and parse_activities(older, PKG, 10) == parse_activities(text, PKG, 10)
+    assert parse_activities(older, PKG, 10).front.name == f"{PKG}/.Edit"
+
+
 def test_text_quoted_deeper_or_later_in_a_record_is_not_a_state():
     quoted = ["  state=DESTROYED", "taskDescription: label=\"state=DESTROYED\""]
     text = dump([(7, [hist("a1", ".Edit", 7, extra=quoted)])], None)

@@ -95,7 +95,7 @@ class Activities:
         return [item for item in self.records if item.task == task][-1]
 
 
-_HIST = re.compile(r"( *)\* Hist +#\d+: ActivityRecord\{([0-9a-f]+) u(\d+) ([^\s/{}]+)/([^\s{}]+) t(\d+)\b[^{}]*\}+ *")
+_HIST = re.compile(r"( *)\* Hist +#\d+: ActivityRecord\{([0-9a-f]+) u(\d+) ([^\s/{}]+)/([^\s{}]+)\}? t(\d+)\b[^{}]*\}+ *")
 _RESUMED = re.compile(r"(?m)^  ResumedActivity: ActivityRecord\{([0-9a-f]+) ")
 _APP = re.compile(r"app=(?:null|ProcessRecord\{[0-9a-f]+ ([0-9]{1,10}):.*)")
 _STATE = re.compile(r"state=([A-Z_]+)\b.*")

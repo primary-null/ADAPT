@@ -57,7 +57,7 @@ ADAPT 0.5.2 is an **alpha** release, published as a GitHub pre-release. It conta
 - **`rapid run` puts back its one setting, not what the flow did.** If your computer stops it before it can restore, run the `adapt dev-options restore` command shown in [Rapid ADAPT](rapid-adapt.md). One run of each shows a difference, not its cause.
 - **`app trace-flow` measures one run.** Time waiting on storage is `unknown` where Android does not record it, and a step shorter than twice the clock uncertainty cannot be measured.
 - **`flow matrix` reads only the screen where each run ended.** Cut-off text, controls that Android leaves out and controls in scrolling lists are not checked.
-- **`app network-trial` limits downloads only,** needs a USB cable and an `http://` file, and measures the speed beside your app, not inside it.
+- **`app network-trial` limits downloads only,** needs a USB cable and an `http://` file, and measures the speed beside your app, not inside it. Some phones accept the limit without enforcing it, such as a Galaxy Z Fold3 on Android 13; the result is then `inconclusive`.
 - **`app resilience` finds text only where Android's screen description has it.** Web pages and apps that draw their own text are often `blocked`. Swiping an app away, rotation and low memory are not tested.
 - **`app compat` shows only the changes in the phone's own list,** which is shorter than Android's documentation. Trying one change needs a debuggable build and is not the same as raising the target version.
 - `logs` and MCP log tools: logs and screenshots can hold secrets or personal data and are not redacted. An empty log is not a pass or proof of no crash. Samsung verbose-logging switches are manual vendor controls ADAPT cannot toggle.

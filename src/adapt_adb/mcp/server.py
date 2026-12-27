@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from copy import deepcopy
 from functools import partial
 from typing import Any
@@ -20,6 +21,7 @@ from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.mcp import agent_tools
 from adapt_adb.mcp import api_version
+from adapt_adb.mcp import install_hint
 from adapt_adb.mcp import leases as mcp_leases
 from adapt_adb.mcp import observe as mcp_observe
 from adapt_adb.mcp import resources as mcp_resources
@@ -270,7 +272,8 @@ def call_seconds(name: str, args: dict[str, Any]) -> float:
     if name == "run_steps":
         # The time limit ends the run between two steps, so the last one may still take its own time.
         return args.get("timeout_s", mcp_tools.DEFAULT_RUN_STEPS_SECONDS) + max(
-            call_seconds(step["tool"], step["args"]) for step in args["steps"])
+            call_seconds(step["tool"], step["args"]) for step in args["steps"]) + 15 * sum(
+            1 for step in args["steps"] if step.get("screenshot"))
     if name == "test_run":
         return 30 + int(args.get("timeout_s", agent_tools.MAX_TEST_WAIT_SECONDS))
     if name in {"dev_options_apply", "dev_options_restore"}:
@@ -372,24 +375,25 @@ def _lease_gate(
 def _screenshot_result(args: dict[str, Any], policy: AccessPolicy, types: Any) -> Any:
     """The `screenshot` tool: its result is an image and JSON, not a JSON payload."""
     name = "screenshot"
-    b64_jpeg, meta_or_err = mcp_tools.tool_screenshot(
-        device=args.get("device"),
-        max_dimension=int(args.get("max_dimension", 1024)),
-        quality=int(args.get("quality", 80)),
-        region=args.get("region"),
-    )
+    wanted = {"device": args.get("device"), "max_dimension": int(args.get("max_dimension", 1024)),
+              "quality": int(args.get("quality", 80)), "region": args.get("region")}
+    if int(args.get("count", 1)) > 1:
+        images, meta_or_err = mcp_tools.tool_screenshot_burst(int(args["count"]), int(args.get("interval_ms", 0)), **wanted)
+    else:
+        b64_jpeg, meta_or_err = mcp_tools.tool_screenshot(**wanted)
+        images = [] if b64_jpeg is None else [b64_jpeg]
     screenshot_failure_id = getattr(meta_or_err, "failure_id", None)
-    if b64_jpeg is None:
+    if not images:
         meta_or_err = mcp_tools.attach_resolved_device(meta_or_err)
     meta_or_err = policy.filter_result(meta_or_err)
-    if b64_jpeg is None:
+    if not images:
         meta_or_err = _with_failure(meta_or_err, policy, name=name, arguments=args, failure_id=screenshot_failure_id)
         return _json_result(types, meta_or_err, is_error=True)
     meta_or_err = {**meta_or_err, "content_trust": CONTENT_TRUST, "content_notice": CONTENT_NOTICE}
     return _tool_result(
         types,
         [
-            types.ImageContent(type="image", data=b64_jpeg, mimeType="image/jpeg"),
+            *(types.ImageContent(type="image", data=data, mimeType="image/jpeg") for data in images),
             types.TextContent(type="text", text=json.dumps(meta_or_err)),
         ],
         is_error=False,
@@ -403,7 +407,21 @@ _TRANSPORT_NAME_TOOLS = frozenset({
 })
 
 
-def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str, Any]:
+def _step_picture(notes: mcp_tools.CallNotes, images: list[str], pictures: list[dict[str, Any]], index: int) -> str | None:
+    """Add the picture of one step to `images` and its facts to `pictures`; an error code when it failed."""
+    if notes.adb_path is None or not notes.devices:
+        return "no_device"
+    data, meta = mcp_observe.step_picture(notes.adb_path, notes.devices[-1])
+    if data is None:
+        return str(meta["error"])
+    images.append(data)
+    pictures.append({"step": index + 1, **meta})
+    return None
+
+
+def _run_tool(
+    name: str, args: dict[str, Any], policy: AccessPolicy, picture: Callable[[int], str | None] | None = None,
+) -> dict[str, Any]:
     """Run one tool that returns a JSON payload (all but `screenshot`) and return the payload.
 
     `run_steps` uses this for each step: the phone's lease, the cancel event and the call notes of
@@ -522,7 +540,7 @@ def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str
     elif name == "run_steps":
         payload = mcp_steps.tool_run_steps(
             args.get("device"), args["steps"], int(args.get("timeout_s", mcp_tools.DEFAULT_RUN_STEPS_SECONDS)),
-            partial(_run_step, policy),
+            partial(_run_step, policy), picture,
         )
     elif name in agent_tools.AGENT_TOOLS:
         payload = agent_tools.call_tool(
@@ -569,19 +587,26 @@ def _run_step(policy: AccessPolicy, name: str, args: dict[str, Any]) -> dict[str
 def _dispatch_resolved(name: str, args: dict[str, Any], policy: AccessPolicy, types: Any, notes: mcp_tools.CallNotes) -> Any:
     """Run an already validated and permitted tool call (the body of `dispatch_tool_call`)."""
     observe = args.get("observe", "none")
-    image: str | None = None
+    images: list[str] = []
+    pictures: list[dict[str, Any]] = []
     try:
         if name == "screenshot":
             return _screenshot_result(args, policy, types)
-        payload = _run_tool(name, args, policy)
+        payload = _run_tool(name, args, policy, partial(_step_picture, notes, images, pictures))
+        if pictures:
+            payload["pictures"] = pictures
+        if name == "install_apk" and policy.allowed_devices is None:
+            payload = install_hint.add(payload, str(args["apk"]), notes)
         # A run of steps that stopped part-way changed the screen too: show where it stopped.
         if observe != "none" and ("error" not in payload or payload.get("steps_run")):
             payload, image = mcp_observe.add_screen(
                 payload, name, observe, notes, allow_device_file=not policy.read_only, display=args.get("display"),
             )
+            images += [image] if image is not None else []
     except mcp_tools.CallCancelled:
         # The client cancelled the call: the SDK never sends this result, it only ends the worker.
         payload = {"error": "cancelled", "message": "The MCP client cancelled this call.", "devices": []}
+        images = []
     except Exception as exc:  # noqa: BLE001 - every failure becomes an error payload
         payload = _exception_payload(exc)
 
@@ -592,9 +617,9 @@ def _dispatch_resolved(name: str, args: dict[str, Any], policy: AccessPolicy, ty
     is_err = "error" in payload
     if (not is_err or payload.get("steps_run")) and (name in DEVICE_TEXT_TOOLS or observe != "none"):
         payload = mark_untrusted_device_text(payload)
-    if image is not None:
+    if images:
         return _tool_result(types, [
-            types.ImageContent(type="image", data=image, mimeType="image/jpeg"),
+            *(types.ImageContent(type="image", data=data, mimeType="image/jpeg") for data in images),
             types.TextContent(type="text", text=json.dumps(payload)),
         ], is_error=is_err)
     return _json_result(types, payload, is_error=is_err)

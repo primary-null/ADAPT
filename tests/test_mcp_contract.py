@@ -432,6 +432,7 @@ def test_all_advertised_bounds_enforced(name, base, key, valid, invalid, monkeyp
             if attr.startswith("tool_"):
                 monkeypatch.setattr(module, attr, lambda *a, **k: {"ok": True})
     monkeypatch.setattr(tools, "tool_screenshot", lambda **k: ("AA==", {}))
+    monkeypatch.setattr(tools, "tool_screenshot_burst", lambda *a, **k: (["AA=="], {}))
     args = {**base, key: invalid}
     result = dispatch_tool_call(name, args)
     assert result.is_error

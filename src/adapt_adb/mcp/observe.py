@@ -98,6 +98,17 @@ def settle_picture(adb_path: Path, serial: str) -> tuple[screenshot.Shot, bool]:
         _pause(READ_GAP_SECONDS)
 
 
+def step_picture(adb_path: Path, serial: str) -> tuple[str | None, dict[str, Any]]:
+    """(JPEG, metadata) of the screen after one step once it stands still; (None, {"error"}) when it fails."""
+    try:
+        shot, settled = settle_picture(adb_path, serial)
+    except (_t.CallCancelled, _t.SafetyError, _t.UnsafeAdbServerError):
+        raise
+    except Exception:  # noqa: BLE001 - the step itself was done
+        return None, {"error": "screenshot_failed"}
+    return shot.b64, {**shot.meta, "settled": settled}
+
+
 def _error(error: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"error": error, "message": f"Only reading the screen afterwards failed; the rest of this result stands. {message}", **extra}
 

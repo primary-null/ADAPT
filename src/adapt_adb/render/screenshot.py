@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import io
 import subprocess
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,10 @@ from typing import Any
 # The longest side of a `region` image. A region that fits keeps every pixel.
 MAX_REGION_SIDE = 1568
 MIN_REGION_SIDE = 16
+MAX_BURST = 8
+MAX_BURST_INTERVAL_MS = 2000
+MAX_BURST_BYTES = 96 * 1024 * 1024
+_BURST_CANCEL_POLL_S = 0.05
 # Two pictures are compared as small grey copies this wide, without the status bar's part of the
 # height: its clock and network speed change on a screen that stands still.
 _GREY_WIDTH = 108
@@ -25,6 +31,18 @@ class RegionError(ValueError):
     """The region is not inside the picture."""
 
     failure_id = "mcp.invalid_params"
+
+
+class BurstError(ValueError):
+    """The burst count or interval is outside the allowed range."""
+
+    failure_id = "mcp.invalid_params"
+
+
+class BurstCancelled(Exception):
+    """The burst stopped because the caller cancelled it. The result is never sent, so this guide is only a fallback."""
+
+    failure_id = "internal.unclassified"
 
 
 @dataclass(frozen=True)
@@ -106,6 +124,18 @@ def scale_png_to_jpeg(
         return out.getvalue(), new_width, new_height, clamped_max
 
 
+def _encode_png(
+    raw_out: bytes,
+    max_dimension: int,
+    quality: int,
+    region: list[int] | None,
+) -> tuple[str, dict[str, Any]]:
+    if region is not None:
+        jpeg, region_meta = crop_png_to_jpeg(raw_out, region, quality)
+        return base64.b64encode(jpeg).decode("ascii"), region_meta
+    return _scaled(raw_out, max_dimension, quality)
+
+
 def capture_screenshot_jpeg(
     adb_path: Path,
     serial: str,
@@ -119,10 +149,116 @@ def capture_screenshot_jpeg(
     Returns (base64_jpeg_string, metadata_dict). With `region`, only that part of the screen.
     """
     raw_out = _capture_png(adb_path, serial, runner)
-    if region is not None:
-        jpeg, region_meta = crop_png_to_jpeg(raw_out, region, quality)
-        return base64.b64encode(jpeg).decode("ascii"), region_meta
-    return _scaled(raw_out, max_dimension, quality)
+    return _encode_png(raw_out, max_dimension, quality, region)
+
+
+def _is_plain_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _wait_until(
+    target: float,
+    clock: Callable[[], float],
+    wait: Callable[[float], Any],
+    cancelled: Callable[[], bool] | None,
+) -> None:
+    remaining = target - float(clock())
+    if remaining <= 1e-9:
+        return
+    if cancelled is None:
+        wait(remaining)
+        return
+    while remaining > 1e-9:
+        if cancelled():
+            raise BurstCancelled("Burst capture cancelled.")
+        step = min(remaining, _BURST_CANCEL_POLL_S)
+        before = float(clock())
+        wait(step)
+        after = float(clock())
+        if after > before:
+            remaining = target - after
+        else:
+            remaining -= step
+    if cancelled():
+        raise BurstCancelled("Burst capture cancelled.")
+
+
+def capture_burst(
+    adb_path: Path,
+    serial: str,
+    count: int,
+    interval_ms: int = 0,
+    max_dimension: int = 1024,
+    quality: int = 80,
+    runner: Any = subprocess.run,
+    region: list[int] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    wait: Callable[[float], Any] = time.sleep,
+    cancelled: Callable[[], bool] | None = None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Capture 2..MAX_BURST PNGs in a tight loop, then decode, crop and scale them to JPEG.
+
+    `interval_ms` is the target time between capture starts; slow captures continue immediately.
+    """
+    if not _is_plain_int(count) or not (2 <= count <= MAX_BURST):
+        raise BurstError(f"`count` must be an integer from 2 to {MAX_BURST}.")
+    if not _is_plain_int(interval_ms) or not (0 <= interval_ms <= MAX_BURST_INTERVAL_MS):
+        raise BurstError(f"`interval_ms` must be an integer from 0 to {MAX_BURST_INTERVAL_MS}.")
+
+    captured: list[tuple[bytes, int, int]] = []
+    total_bytes = 0
+    first_start: float | None = None
+    stopped: str | None = None
+    interval_s = interval_ms / 1000.0
+
+    for idx in range(count):
+        if cancelled is not None and cancelled():
+            raise BurstCancelled("Burst capture cancelled.")
+
+        start = float(clock())
+        if first_start is None:
+            first_start = start
+
+        try:
+            raw_out = _capture_png(adb_path, serial, runner)
+        except Exception as exc:
+            if (cancelled is not None and cancelled()) or type(exc).__name__ == "CallCancelled":
+                raise BurstCancelled("Burst capture cancelled.") from exc
+            if any(cls.__name__ in {"SafetyError", "UnsafeAdbServerError"} for cls in type(exc).__mro__):
+                raise
+            if not captured:
+                raise
+            stopped = "capture_failed"
+            break
+
+        end = float(clock())
+        if total_bytes + len(raw_out) > MAX_BURST_BYTES:
+            stopped = "size_limit"
+            break
+
+        total_bytes += len(raw_out)
+        at_ms = max(0, round((start - first_start) * 1000))
+        took_ms = max(0, round((end - start) * 1000))
+        captured.append((raw_out, at_ms, took_ms))
+
+        if idx + 1 < count and interval_s > 0:
+            _wait_until(start + interval_s, clock, wait, cancelled)
+
+    images: list[str] = []
+    shots_meta: list[dict[str, Any]] = []
+    for raw_out, at_ms, took_ms in captured:
+        b64, shot_meta = _encode_png(raw_out, max_dimension, quality, region)
+        images.append(b64)
+        shots_meta.append({"at_ms": at_ms, "took_ms": took_ms, **shot_meta})
+
+    meta: dict[str, Any] = {
+        "count": len(images),
+        "shots": shots_meta,
+        "requested_interval_ms": interval_ms,
+    }
+    if stopped is not None:
+        meta["stopped"] = stopped
+    return images, meta
 
 
 def capture_shot(adb_path: Path, serial: str, max_dimension: int = 1024, quality: int = 80, runner: Any = subprocess.run) -> Shot:

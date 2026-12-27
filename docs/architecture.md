@@ -43,14 +43,15 @@ ADAPT/
 |   |-- rapid.py                    Rapid ADAPT plan generator
 |   |-- help_system.py, hints.py,   69 help topics, tips, udev/driver hints, guide topics
 |   |   insights.py
-|   |-- failure_guide.py,           failure guide registry (data only; 320 guides, including the
+|   |-- failure_guide.py,           failure guide registry (data only; 420 guides, including the
 |   |   failure_report.py           receiver's reason codes and receiver-* outcomes) and its
 |   |                               runtime: classify, context, Why/Try/More, JSON/MCP `failure`
 |   |-- banner.py, console.py,      stderr banner, home screen (9 screens), progress dots
 |   |   terminal_ui.py, progress.py
 |   |-- render/                     screenshot scaling, cropping and comparing, UI-hierarchy summary
-|   |-- keys.py, touch.py,          key names and combinations, two-finger gestures, checks of the
-|   |   helper_jar.py               helper files copied to the phone
+|   |-- keys.py, touch.py,          key names and combinations, two-finger gestures, pasting text
+|   |   type_helper.py,             Android cannot type, checks of the helper files copied to
+|   |   helper_jar.py               the phone
 |   |-- app_checks.py,              an app's memory limit and web links; the short list of
 |   |   patch_notices.py            security fixes behind `detect inspect`'s notice
 |   |-- hardware_lock.py,           bootloader state signed by the phone's secure hardware; reads
@@ -77,6 +78,7 @@ ADAPT/
 |   |-- agent_setup.py, agent_files.py, agent_skill.py
 |   |                               plan/diff/backup/atomic write/manifest, the Agent Skill, AGENTS.md
 |   |-- resources/touch/            Two-finger touch helper and build receipt
+|   |-- resources/type/             Typing helper (paste, key combinations) and build receipt
 |   |-- resources/attest/           Key attestation helper and build receipt
 |   |-- mcp/                        server.py, tools.py (40 tools), agent_tools.py (the
 |   |                               build-test loop tools), access.py (policy, titles,

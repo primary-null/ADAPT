@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "entry": "org.adaptadb.type.AdaptType",
+  "min_api": 29,
+  "platform": "android-36",
+  "build_tools": "36.0.0",
+  "source_sha256": "e30e6a08c34a67ed51045cc1bff9588d3cc6892080d8f500d4c2d53ffa28d6ed",
+  "jar_sha256": "8571392a925c086cf6f07f00c0b26efc0f7862febcc8b7ad768a2bdf442fb250"
+}

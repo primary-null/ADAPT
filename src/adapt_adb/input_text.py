@@ -10,7 +10,8 @@ The rule, shared by the `type` MCP tool and `adapt input text`:
   `s` and sent in two calls.
 - Control characters (newline, tab, escape...) are refused; use the `key` tool for Enter.
 - Android's `input text` uses its virtual keyboard map. A character outside that map can
-  cause Android to reject the entire chunk.
+  cause Android to reject the entire chunk. ADAPT then pastes the rest of the text
+  (`adapt_adb.type_helper`), unless a pause between characters was asked for.
 
 Pure functions only: no adb, no MCP SDK, so the CLI can import this without the `mcp` extra.
 """
@@ -38,13 +39,13 @@ def unmappable_characters(chunk: str, stderr: str | None) -> list[str]:
     return [f"U+{ord(character):04X}" for character in sorted({c for c in chunk if not c.isascii()})]
 
 
-def unmappable_message(characters: list[str]) -> str:
+def unmappable_message(characters: list[str], advice: str | None = None) -> str:
     candidates = ", ".join(characters[:MAX_NAMED_CHARACTERS])
     if len(characters) > MAX_NAMED_CHARACTERS:
         candidates += f" and {len(characters) - MAX_NAMED_CHARACTERS} more"
     return (
         f"Android's virtual keyboard could not map this text chunk. Possible characters: {candidates}. "
-        "Use ASCII for automated typing or enter the original text with the phone's keyboard."
+        + (advice or "Send the text without a pause between characters, and ADAPT pastes it instead.")
     )
 
 

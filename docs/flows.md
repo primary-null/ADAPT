@@ -51,7 +51,7 @@ The file is UTF-8 JSON of at most 256 KB. Unknown or repeated fields are refused
 
 ## Steps
 
-Each step has a `tool` and its `args`, and may have a `label` and an `expect`.
+Each step has a `tool` and its `args`, and may have a `label`, an `expect` and a `screenshot`.
 
 | Tool | Arguments |
 | --- | --- |
@@ -63,7 +63,7 @@ Each step has a `tool` and its `args`, and may have a `label` and an `expect`.
 | `tap` | `x`, `y` |
 | `pinch` | `x`, `y`, `start_distance`, `end_distance` in pixels, optional `duration_ms` |
 | `swipe` | `x1`, `y1`, `x2`, `y2`, optional `duration_ms`, `fingers` (1 or 2) |
-| `key` | One `key` or an ordered `keys` array, optional `repeat`. For example, `["TAB", "CTRL+C"]` sends Tab, then Ctrl+C. Combinations require Android 12 or newer. |
+| `key` | One `key` or an ordered `keys` array, optional `repeat`. For example, `["TAB", "CTRL+C"]` sends Tab, then Ctrl+C. |
 | `type` | `text`, optional `char_delay_ms` |
 | `pause` | `duration_ms` (1 to 10000). Prefer `ui_wait` or `expect` when there is something to wait for. |
 | `log_mark` | none |
@@ -77,6 +77,11 @@ on phones with different screen sizes; `tap`, `swipe` and `pinch` use fixed coor
 `expect` waits after the step until an element shows, or with `"gone": true` until
 it disappears. It takes `text` or `resource_id`, optional `match` and `near`, and `timeout_s`
 from 1 to 30 (10 by default). If it is not met, the step fails.
+
+`"screenshot": true` takes a picture after the step, once `expect` is met. A flow can have up to
+four of these steps. `--pictures NEW_FOLDER` saves them, named after the step: `step02.png`, or
+`phone1-step02.png` with several phones. The pictures show whatever is on the screen, also text
+that a `type` step entered.
 
 ## Variables
 

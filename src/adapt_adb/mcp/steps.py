@@ -28,7 +28,7 @@ def check_steps(args: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _entry(raw: dict[str, Any], result: dict[str, Any] | None) -> dict[str, Any]:
     entry = {"step": raw["index"] + 1, "tool": raw["tool"], "ok": raw["ok"], "duration_ms": raw["duration_ms"]}
-    for key in ("label", "expect_met"):
+    for key in ("label", "expect_met", "screenshot", "screenshot_error"):
         if raw.get(key) is not None:
             entry[key] = raw[key]
     if raw["ok"] and result is not None:
@@ -57,7 +57,11 @@ def _done_text(done: int) -> str:
 
 
 def tool_run_steps(
-    device: str | None, steps: list[dict[str, Any]], timeout_s: int, run: Callable[[str, dict[str, Any]], dict[str, Any]]
+    device: str | None,
+    steps: list[dict[str, Any]],
+    timeout_s: int,
+    run: Callable[[str, dict[str, Any]], dict[str, Any]],
+    picture: Callable[[int], str | None] | None = None,
 ) -> dict[str, Any]:
     """Run steps already checked by `check_steps`; `run(tool, args)` runs one and returns its payload."""
     target = agent_tools._target(device)
@@ -79,7 +83,7 @@ def tool_run_steps(
     # The device was checked against the call's own; steps run on the transport it resolved to.
     plain = [{**step, "args": {k: v for k, v in step["args"].items() if k != "device"}} for step in steps]
     report = flow.run_steps(plain, call, device=serial, timeout_s=timeout_s,
-                            clock=agent_tools._MONOTONIC, cancelled=_t.call_cancelled)
+                            clock=agent_tools._MONOTONIC, cancelled=_t.call_cancelled, picture=picture)
     failed_payload = answers[-1]["payload"] if answers and report["status"] == "failed" else {}
     keyboard_mapping_failed = failed_payload.get("reason") == UNMAPPABLE_REASON
     if not keyboard_mapping_failed:
@@ -102,5 +106,7 @@ def tool_run_steps(
         payload = {"error": "steps_timed_out", **summary,
                    "message": f"The {timeout_s} s limit passed before step {report['steps_run'] + 1} of {report['steps_total']}. "
                               + _done_text(report["steps_run"])}
-    guide = "input.text_unmappable" if keyboard_mapping_failed else STEP_FAILED_ID
+    guide = STEP_FAILED_ID
+    if keyboard_mapping_failed:
+        guide = "input.paste_failed" if failed_payload.get("paste") == "failed" else "input.text_unmappable"
     return tag_payload(agent_tools.bound_payload({**payload, "devices": []}), guide)

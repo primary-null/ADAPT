@@ -15,7 +15,7 @@ from typing import Any
 
 import typer
 
-from adapt_adb import device_groups, failure_report, keys as input_keys
+from adapt_adb import device_groups, failure_report, keys as input_keys, type_helper
 from adapt_adb.adb import AdbProbeError, _transport_kind, enrich_devices_long, get_connected_devices, resolve_adb
 from adapt_adb.doctor import UnsafeAdbServerError, preflight_adb_server
 from adapt_adb.failure_report import FailureContext, emit_failure
@@ -32,6 +32,12 @@ _TEXT_DECODE: dict[str, Any] = {"text": True, "encoding": "utf-8", "errors": "re
 def _run(adb_path: Path, args: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
     validate_adb_args(args)
     return subprocess.run([str(adb_path), *args], capture_output=True, check=False, timeout=timeout, **_TEXT_DECODE)
+
+
+def _run_helper(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+    """Run one adb command for ADAPT's typing helper, after the usual safety check."""
+    validate_adb_args(argv[1:])
+    return subprocess.run(argv, **kwargs)
 
 
 def _probe_serial(adb_path: Path, transport: str) -> str | None:
@@ -93,7 +99,7 @@ def input_text_command(
     from_stdin: bool = typer.Option(False, "--stdin", help="Read the text from standard input instead, so it stays out of your shell history. One line end at its end is dropped."),
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON document on stdout."),
 ) -> None:
-    """Type text into the focused field (Android `input text`), quoted so it arrives exactly."""
+    """Type text into the focused field, quoted so it arrives exactly. Emoji and other text Android cannot type are pasted."""
 
     def fail(message: str, failure_id: str | None, code: int = 1, **extra: Any) -> None:
         if json_output:
@@ -141,9 +147,28 @@ def input_text_command(
             fail("adb did not finish the input command.", "adb.timeout", typed_chars=sent)
         if proc.returncode != 0:
             untypable = unmappable_characters(chunk, proc.stderr)
+            advice = None
+            failure_id = "input.text_unmappable" if untypable else None
+            if untypable and not delay:
+                try:
+                    pasted = type_helper.paste(adb_path, target, text[sent:], runner=_run_helper, spawn=_run_helper)
+                except SafetyError:
+                    fail("ADAPT's safety rules refused the command.", "input.adb_args_refused", typed_chars=sent)
+                except type_helper.TypeHelperError as exc:
+                    fail(str(exc), exc.failure_id, typed_chars=sent)
+                if pasted["status"] == "ok":
+                    result = {"ok": True, "device": target, "n": len(text), "calls": index + 1, "char_delay_ms": delay,
+                              "pasted": True, "clipboard_restored": pasted["clipboard_restored"]}
+                    note = "" if pasted["clipboard_restored"] else f" {type_helper.CLIPBOARD_LEFT}"
+                    typer.echo(json.dumps(result) if json_output else
+                               f"Entered {len(text)} characters on {target} by pasting.{note}")
+                    return
+                advice = type_helper.paste_message(pasted)
+                if pasted["status"] == "failed":
+                    failure_id = "input.paste_failed"
             fail(
-                unmappable_message(untypable) if untypable else "Android's input command failed.",
-                "input.text_unmappable" if untypable else None,
+                unmappable_message(untypable, advice) if untypable else "Android's input command failed.",
+                failure_id,
                 typed_chars=sent,
             )
         sent += len(chunk)
@@ -185,6 +210,7 @@ def input_key_command(
             commands,
             lambda args: _run(adb_path, ["-s", target, "shell", *args], timeout=10),
             lambda _: "Android's key input command failed.",
+            lambda codes: type_helper.press(adb_path, target, codes, runner=_run_helper, spawn=_run_helper),
         )
     except (AdbProbeError, SafetyError, subprocess.SubprocessError, OSError) as exc:
         fail("ADAPT could not finish the key operation.", failure_report.classify(exc))

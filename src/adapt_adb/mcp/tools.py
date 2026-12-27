@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import adapt_adb.adb as _adb_mod
-from adapt_adb import adb_proto, flow, helper_jar, keys as input_keys, log_coverage, metrics, touch
+from adapt_adb import adb_proto, flow, helper_jar, keys as input_keys, log_coverage, metrics, touch, type_helper
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
@@ -21,7 +21,16 @@ from adapt_adb.failure_report import UNSAFE_SHARED_SERVER_MESSAGE, classify, tag
 from adapt_adb.mcp import ui_refs
 from adapt_adb.mcp.access import MAX_DEVICE_LENGTH
 from adapt_adb.mcp.ui_select import MATCH_MODES
-from adapt_adb.render.screenshot import MAX_REGION_SIDE, RegionError, capture_screenshot_jpeg, capture_shot  # noqa: F401
+from adapt_adb.render.screenshot import (  # noqa: F401
+    MAX_BURST,
+    MAX_BURST_INTERVAL_MS,
+    MAX_REGION_SIDE,
+    BurstCancelled,
+    RegionError,
+    capture_burst,
+    capture_screenshot_jpeg,
+    capture_shot,
+)
 from adapt_adb.render.ui_summary import UiDumpError, UiDumpUnavailableError, capture_ui_summary
 from adapt_adb.safety import is_log_mark
 from adapt_adb import device_groups
@@ -227,7 +236,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "name": "screenshot",
         "description": "Capture a device screenshot via `exec-out screencap -p` and scale to JPEG (max_dimension <= 1280). "
-                       "To read small text, pass `region`: that part of the screen comes back at full resolution.",
+                       "To read small text, pass `region`: that part of the screen comes back at full resolution. To see a fast change, "
+                       "pass `count`: several pictures taken in a row, each with its measured time.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -237,6 +247,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "region": {"type": "array", "minItems": 4, "maxItems": 4, "items": _coordinate_prop(),
                            "description": "[x1, y1, x2, y2] in screen pixels, as in ui_summary `bounds`. Not scaled unless a side is longer "
                                           f"than {MAX_REGION_SIDE} pixels; `max_dimension` is then not used."},
+                "count": {"type": "integer", "default": 1, "minimum": 1, "maximum": MAX_BURST,
+                          "description": "Pictures to take one after another. One capture often takes 0.3 to 1 second."},
+                "interval_ms": {"type": "integer", "default": 0, "minimum": 0, "maximum": MAX_BURST_INTERVAL_MS,
+                                "description": "Wanted time from the start of one picture to the next; only with `count`."},
             },
         },
     },
@@ -293,7 +307,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "key",
-        "description": "Send one hardware key with key, or a sequence with keys. Sequences can include combinations such as CTRL+C on Android 12 and newer. Repeat applies to the entire sequence." + ACTS_ON_PHONE_NOTE,
+        "description": "Send one hardware key with key, or a sequence with keys. Sequences can include combinations such as CTRL+C. Repeat applies to the entire sequence." + ACTS_ON_PHONE_NOTE,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -311,7 +325,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "name": "type",
         "description": (
-            "Type single-line text into the focused field through Android's virtual keyboard map. "
+            "Type single-line text into the focused field. Text Android's own typing cannot produce (emoji, Chinese) is pasted "
+            "instead, and the phone's clipboard is put back; the result then has `pasted`. "
             "Text can include quotes, `$`, `;`, `&`, `|`, backslashes and a literal `%s`. ADAPT quotes it for the device "
             "shell, so never pre-escape it. Set `char_delay_ms` (for example 250) to send one character per call "
             "with that pause, for terminal or IME-heavy apps that drop or double characters typed in one burst."
@@ -510,6 +525,8 @@ TOOL_SCHEMAS.extend([
                  "tool": {"type": "string", "enum": list(flow.ALLOWED_STEP_TOOLS)},
                  "args": _step_args_prop(),
                  "label": {"type": "string", "minLength": 1, "maxLength": 120},
+                 "screenshot": {"type": "boolean", "default": False,
+                                "description": f"Return a picture of the screen after this step; at most {flow.MAX_STEP_SCREENSHOTS} steps."},
                  "expect": {"type": "object", "additionalProperties": False,
                             "description": "Wait after the step until this element shows (or, with `gone`, disappears); the step fails if it does not.",
                             "properties": {
@@ -903,6 +920,17 @@ def guarded_runner(adb_path: Path) -> Any:
         # Removing ADAPT's own temporary file runs even after a cancel, so none is left behind.
         cleanup = argv[-3:-1] == ["rm", "-f"]
         return _spawn(argv, cleanup=cleanup, **kwargs)
+
+    return _run
+
+
+def _finishing_runner(adb_path: Path) -> Any:
+    """Like `guarded_runner`, for a helper that must finish after a cancel: it releases the keys or
+    puts the clipboard back itself, and the device lease lasts until it has."""
+
+    def _run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        _guard_adb_command(adb_path, argv[1:])
+        return _spawn(argv, cleanup=True, **kwargs)
 
     return _run
 
@@ -1657,6 +1685,33 @@ def tool_screenshot(
         }
 
 
+def tool_screenshot_burst(
+    count: int, interval_ms: int = 0, device: str | None = None, max_dimension: int = 1024, quality: int = 80,
+    region: list[int] | None = None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Several screenshots in a row: (base64 JPEGs, metadata), or ([], error)."""
+    adb_path = resolve_adb()
+    if adb_path is None:
+        return [], {"error": "no_adb", "message": "adb binary not found. Run 'adapt setup' or 'adapt doctor'.", "devices": []}
+    serial, err, _ = resolve_target_device(adb_path, device)
+    if err is not None or serial is None:
+        return [], err or {"error": "no_device", "message": "No target device.", "devices": []}
+    try:
+        images, meta = capture_burst(adb_path, serial, count, interval_ms, max_dimension, quality, guarded_runner(adb_path),
+                                     region, cancelled=call_cancelled)
+    except BurstCancelled as exc:
+        raise CallCancelled() from exc
+    except RegionError as exc:
+        return [], {"error": "invalid_params", "message": str(exc), "invalid_arguments": ["region"], "devices": []}
+    except (SafetyError, UnsafeAdbServerError):
+        raise
+    except Exception:  # noqa: BLE001 - as tool_screenshot
+        return [], {"error": "screenshot_failed", "message": "Screenshot capture failed.", "devices": []}
+    if not images:
+        return [], {"error": "screenshot_failed", "message": "The screenshot is too large for ADAPT.", "devices": []}
+    return images, meta
+
+
 def ui_dump_error_payload(exc: BaseException, error: str, serial: str) -> dict[str, Any]:
     """The error payload for a failed UI dump, shared by ui_summary, ui_tap_text and ui_wait.
 
@@ -1951,7 +2006,13 @@ def tool_key(
         args = input_argv(display, *command[1:]) if command[0] == "input" else ["shell", *command]
         return run_adb(adb_path, args, serial=serial)
 
-    result = input_keys.send(commands, run, lambda proc: _adb_error_message(proc, "keyevent failed"))
+    def combine(codes: tuple[str, ...]) -> bool:
+        if pause(0):
+            raise CallCancelled()
+        return type_helper.press(adb_path, serial, codes, runner=guarded_runner(adb_path),
+                                 spawn=_finishing_runner(adb_path), display=display or 0)
+
+    result = input_keys.send(commands, run, lambda proc: _adb_error_message(proc, "keyevent failed"), combine)
     if "error" in result:
         return {**result, "devices": []}
     if key_norm is not None and repeat == 1:
@@ -2001,14 +2062,30 @@ def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0, disp
         proc = run_adb(adb_path, input_argv(display, "text", arg), serial=serial)
         if proc.returncode != 0:
             untypable = unmappable_characters(chunk, proc.stderr)
+            pasted: dict[str, Any] | None = None
+            if untypable and not delay:
+                if pause(0):
+                    raise CallCancelled()
+                try:
+                    pasted = type_helper.paste(adb_path, serial, text[sent:], runner=guarded_runner(adb_path),
+                                               spawn=_finishing_runner(adb_path), display=display or 0)
+                except type_helper.TypeHelperError as exc:
+                    return tag_payload({"error": "invalid_params", "message": str(exc), "invalid_arguments": ["text"],
+                                        "typed_chars": sent, "devices": []}, exc.failure_id)
+                if pasted["status"] == "ok":
+                    return {"ok": True, "n": len(text), "pasted": True, "clipboard_restored": pasted["clipboard_restored"]}
+            advice = type_helper.paste_message(pasted) if pasted else None
             failed = {
                 "error": "adb_error",
-                "message": unmappable_message(untypable) if untypable else "Input text operation failed.",
+                "message": unmappable_message(untypable, advice) if untypable else "Input text operation failed.",
                 **({"reason": UNMAPPABLE_REASON, "characters": untypable[:MAX_NAMED_CHARACTERS]} if untypable else {}),
+                **({"paste": pasted["status"]} if pasted else {}),
                 "typed_chars": sent,
                 "device": serial,
                 "devices": [{"device": serial, "state": "device"}],
             }
+            if pasted and pasted["status"] == "failed":
+                return tag_payload(failed, "input.paste_failed")
             return tag_payload(failed, "input.text_unmappable") if untypable else failed
         sent += len(chunk)
     result: dict[str, Any] = {"ok": True, "n": len(text)}

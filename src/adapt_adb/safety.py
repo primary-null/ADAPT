@@ -712,6 +712,20 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(?:[1-9][0-9]{0,2}|[1-4][0-9]{3}|5000)"),
         *(re.compile(_COORD) for _ in range(8)),
     ),
+    "type_paste": _shape(
+        "shell", "-T", "app_process",
+        re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-type-[0-9a-f]{12}\.jar"),
+        "/", "org.adaptadb.type.AdaptType", "paste", re.compile(r"0|[1-9][0-9]{0,3}"),
+    ),
+    **{
+        f"type_keys{count}": _shape(
+            "shell", "-T", "app_process",
+            re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-type-[0-9a-f]{12}\.jar"),
+            "/", "org.adaptadb.type.AdaptType", "keys", re.compile(r"0|[1-9][0-9]{0,3}"),
+            *([re.compile(r"113|57|59|117")] * (count - 1)), re.compile(r"[1-9][0-9]{0,2}"),
+        )
+        for count in range(2, 6)
+    },
 }
 
 

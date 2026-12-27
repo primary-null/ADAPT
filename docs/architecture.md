@@ -37,7 +37,7 @@ ADAPT/
 |   |-- dex_receiver.py             dex receiver-*: start/read/stop a user-built native receiver
 |   |-- ssh_worker.py               strict OpenSSH worker plans, runs, MCP config
 |   |-- tailscale_mode.py           tailnet peer selection, pair/connect/check, workers
-|   |-- tool_catalog.py             16-tool catalog, 6 goals, host assessment, plans
+|   |-- tool_catalog.py             17-tool catalog, 6 goals, host assessment, plans
 |   |-- scrcpy_install.py           pinned, verified user-scope scrcpy installer
 |   |-- everything.py               batch of the implemented setup/check steps
 |   |-- rapid.py                    Rapid ADAPT plan generator
@@ -51,6 +51,8 @@ ADAPT/
 |   |-- render/                     screenshot scaling, cropping and comparing, UI-hierarchy summary
 |   |-- keys.py, touch.py,          key names and combinations, two-finger gestures, checks of the
 |   |   helper_jar.py               helper files copied to the phone
+|   |-- app_checks.py,              an app's memory limit and web links; the short list of
+|   |   patch_notices.py            security fixes behind `detect inspect`'s notice
 |   |-- ports.py, log_coverage.py   port links ADAPT opened; how far back the phone's log reaches
 |   |-- agent_guide.py              agent primer (Markdown/JSON, built from the live command tree
 |   |                               and MCP tool classification) and the MCP server instructions
@@ -90,7 +92,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 115 commands |                      | 40 tools, policy:     |
+ | 117 commands |                      | 40 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |
@@ -136,7 +138,7 @@ Human-only decoration (banner, `HOW TO` tips, the `adapting...` indicator) goes 
      v  PATH: Windows HKCU user Path / Linux ~/.profile block   (skip with --no-path)
 ```
 
-`adapt everything` composes exactly these two paths plus read-only checks; the other 14 catalog tools are guidance only. In 0.2.0, `adapt setup` refuses before the preflight on an unsupported host (macOS), and when its own install folder already holds a healthy `adb` that is not on `PATH` it registers that folder on `PATH` instead of downloading again.
+`adapt everything` composes exactly these two paths plus read-only checks; the other 15 catalog tools are guidance only. In 0.2.0, `adapt setup` refuses before the preflight on an unsupported host (macOS), and when its own install folder already holds a healthy `adb` that is not on `PATH` it registers that folder on `PATH` instead of downloading again.
 
 ## 3. Wireless and routed ADB
 

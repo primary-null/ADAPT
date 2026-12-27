@@ -23,7 +23,7 @@ SCHEMA_VERSION = "1"
 CHECKED_AT = "2026-11-12"
 
 GOALS: dict[str, tuple[str, ...]] = {
-    "testing": ("platform-tools", "android-sdk-command-line", "perfetto"),
+    "testing": ("platform-tools", "android-sdk-command-line", "android-cli", "perfetto"),
     "mirroring": ("platform-tools", "scrcpy"),
     "remote-worker": ("openssh",),
     "aosp-build": ("git", "repo", "gpg", "java", "python", "ccache"),
@@ -228,6 +228,26 @@ TOOL_CATALOG: dict[str, ToolRecord] = {
         acquisition="Download command-line tools only from Android Developers, then review each requested SDK package and license.",
         acquisition_url="https://developer.android.com/studio#command-tools",
         action_class=2,
+    ),
+    "android-cli": ToolRecord(
+        id="android-cli",
+        name="Android CLI",
+        purpose="Google's command line for app developers and AI agents: installs only what changed, previews Compose screens and finds memory leaks.",
+        executable_candidates=("android",),
+        dependency_hints=(
+            "Name the phone in every command that takes --device; ADAPT's own checks do not cover it.",
+            "It sends usage data to Google unless you pass --no-metrics.",
+            "Old Android SDKs had a different program called android.",
+        ),
+        supported_hosts=("windows-native", "linux-native", "wsl"),
+        source_url="https://developer.android.com/tools/agents/android-cli",
+        license_name="Not stated on its download page; review Google's terms",
+        license_url=_SDK_TERMS,
+        acquisition="Optional: install it yourself from Android Developers. ADAPT works without it and does not download it.",
+        acquisition_url="https://developer.android.com/tools/agents/android-cli/download",
+        action_class=2,
+        optional=True,
+        checked_at="2026-12-27",
     ),
     "avbtool": ToolRecord(
         id="avbtool",

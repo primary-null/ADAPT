@@ -15,6 +15,7 @@ from typing import Any
 
 import typer
 
+from adapt_adb import app_checks  # noqa: F401  (registers `app memory-limit` and `app links`)
 from adapt_adb import app_uninstall  # noqa: F401  (registers `app uninstall`)
 from adapt_adb import dev_explain  # noqa: F401  (registers `dev-options explain-device`)
 from adapt_adb import memory_trend  # noqa: F401  (registers `app memory-trend`)

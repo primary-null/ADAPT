@@ -17,7 +17,15 @@ physical identity. Snapshots can become stale as devices change modes/disconnect
 Root inspection reads `id -u` and looks up `su` using `command -v su`. UID 0
 means the queried shell is root, including possible recovery/debug shells.
 Finding `su` is only a candidate indicator. ADAPT never executes it or requests
-`adb root`. Missing, hidden or denied indicators cannot prove an unrooted phone.
+`adb root`. A kernel that names KernelSU, APatch or Magisk in its version reports
+`root_kernel_observed`. Missing, hidden or denied indicators cannot prove an unrooted phone.
+
+`security` compares the phone's security patch level with a short, dated list of
+fixes that change what a locked bootloader proves. The list has one entry:
+[CVE-2026-43499](https://source.android.com/docs/security/bulletin/2026/2026-11-01),
+fixed at patch level 2026-11-05, which public tools use to get root on locked
+phones until they restart. An older patch level does not show that the phone is
+affected, because its maker may have fixed the flaw earlier. It is not a security scan.
 
 Custom ROM detection looks for self-reported LineageOS, mod-version and crDroid
 properties. It reports `custom_rom_indicators` or `unknown`, never definitely

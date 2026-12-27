@@ -37,7 +37,7 @@ ADAPT 0.6.0 is an **alpha** release, published as a GitHub pre-release. It conta
 
 - **Root and ROM indicators are not proof.** Missing `su` does not prove a device is unrooted; `test-keys`, root or an unlocked bootloader do not prove a custom ROM; absence of a ROM property does not prove stock. Properties are self-reported, not attested. Bootloader unlock *capability* is separate from lock *state*.
 - **Samsung Download/Odin mode is not fastboot.** `detect` does not recognize it.
-- **No automatic unlock, flash, root escalation or ROM build.** `tools plan` for `aosp-build`/`lineage-build` explains prerequisites and host suitability only. The tool catalog is manual ROM-tool gathering guidance: **only 2 of 16 catalog tools have automated acquisition** (`platform-tools` via `setup`, `scrcpy` via `tools install scrcpy`). A PATH hit is a location, not provenance or compatibility.
+- **No automatic unlock, flash, root escalation or ROM build.** `tools plan` for `aosp-build`/`lineage-build` explains prerequisites and host suitability only. The tool catalog is manual ROM-tool gathering guidance: **only 2 of 17 catalog tools have automated acquisition** (`platform-tools` via `setup`, `scrcpy` via `tools install scrcpy`). A PATH hit is a location, not provenance or compatibility.
 - `everything` also runs a read-only fastboot listing, is not atomic, and in JSON or non-interactive use requires `--yes`.
 
 ## Developer profiles, debug and Rapid ADAPT

@@ -14,7 +14,7 @@ from typing import Any
 
 import typer
 
-from adapt_adb import adb_proto
+from adapt_adb import adb_proto, patch_notices
 from adapt_adb.adb import enrich_device_connections, get_search_locations, parse_devices_short, resolve_adb
 from adapt_adb.doctor import preflight_adb_server
 from adapt_adb.failure_report import (FailureContext, UNANSWERED_STATUSES, attach_failure, cause_failure_id, classify,
@@ -26,7 +26,7 @@ PROPERTIES = (
     "ro.build.version.sdk", "ro.product.manufacturer", "ro.build.type", "ro.build.tags",
     "ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate",
     "ro.oem_unlock_supported", "sys.oem_unlock_allowed", "ro.lineage.version",
-    "ro.modversion", "ro.crdroid.version", "ro.bootmode",
+    "ro.modversion", "ro.crdroid.version", "ro.bootmode", "ro.build.version.security_patch",
 )
 
 
@@ -129,7 +129,8 @@ def scan(*, transport: str = "all") -> dict[str, Any]:
             "note": "Independent transport snapshots; matching serial text does not prove physical identity. No device changes mode."}
 
 
-def evaluate(properties: dict[str, dict[str, Any]], uid: dict[str, Any], su: dict[str, Any]) -> dict[str, Any]:
+def evaluate(properties: dict[str, dict[str, Any]], uid: dict[str, Any], su: dict[str, Any],
+             kernel: dict[str, Any] | None = None) -> dict[str, Any]:
     def value(key):
         item = properties.get(key, {})
         return item.get("value") if item.get("status") == "observed" else None
@@ -147,8 +148,11 @@ def evaluate(properties: dict[str, dict[str, Any]], uid: dict[str, Any], su: dic
     lock = next(iter(states)) if len(states) == 1 else "conflicting" if states else "unknown"
     shell_uid = uid.get("value") if uid.get("status") == "observed" else None
     markers = {k: value(k) for k in ("ro.lineage.version", "ro.modversion", "ro.crdroid.version") if value(k)}
+    marker = patch_notices.kernel_root_marker((kernel or {}).get("value"))
     return {
-        "root": {"status": "root_shell_observed" if shell_uid == "0" else "su_candidate_observed" if su.get("status") == "observed" else "unknown",
+        "root": {"status": "root_shell_observed" if shell_uid == "0" else "su_candidate_observed" if su.get("status") == "observed"
+                 else "root_kernel_observed" if marker else "unknown",
+                 "kernel_marker": marker,
                  "shell_uid": shell_uid if shell_uid and shell_uid.isdigit() else None,
                  "su_lookup": su, "note": "No su execution or adb root request. Missing indicators cannot prove the device is unrooted."},
         "rom": {"status": "custom_rom_indicators" if markers else "unknown", "markers": markers,
@@ -157,6 +161,7 @@ def evaluate(properties: dict[str, dict[str, Any]], uid: dict[str, Any], su: dic
         "bootloader": {"status": lock, "evidence": lock_evidence, "source": "android_reported_properties",
                        "unlock_supported": value("ro.oem_unlock_supported"), "oem_unlock_allowed": value("sys.oem_unlock_allowed"),
                        "note": "Unlock capability/permission is separate from current lock state. Properties are not hardware attestation."},
+        "security": patch_notices.check(value("ro.build.version.security_patch")),
     }
 
 
@@ -200,8 +205,9 @@ def inspect_device(serial: str, *, transport: str = "adb") -> dict[str, Any]:
     prefix = [str(binary), "-s", serial, "shell"]
     properties = {key: probe([*prefix, "getprop", key]) for key in PROPERTIES}
     uid = probe([*prefix, "id", "-u"])
+    kernel = probe([*prefix, "uname", "-r"])
     su = probe([*prefix, "command", "-v", "su"])
-    evaluated = evaluate(properties, uid, su)
+    evaluated = evaluate(properties, uid, su, kernel)
     return {**base, "status": "observed" if uid["status"] == "observed" else "partial", **evaluated,
             "observations": properties, "shell_identity": uid,
             "note": "ADB/recovery shell observations are not a universal root/ROM detector. Samsung Download/Odin mode is not standard fastboot."}
@@ -214,8 +220,17 @@ def render(report: dict[str, Any]) -> str:
             lines.append(f"{kind}: {group['status']}")
             lines.extend(f"  {d['serial']}: {d['state']}" for d in group["devices"])
         return "\n".join(lines)
-    return "\n".join([f"ADAPT / {report['transport'].upper()} DEVICE STATE", f"Mode: {report.get('mode', 'ADB shell')}",
-                       *(f"{key}: {report[key]['status']}" for key in ("root", "rom", "bootloader"))])
+    lines = [f"ADAPT / {report['transport'].upper()} DEVICE STATE", f"Mode: {report.get('mode', 'ADB shell')}",
+             *(f"{key}: {report[key]['status']}" for key in ("root", "rom", "bootloader"))]
+    if marker := report["root"].get("kernel_marker"):
+        lines.append(f"The phone's kernel names a root tool: {marker}")
+    if security := report.get("security"):
+        lines.append(f"security patch level: {security['patch_level'] or 'unknown'}")
+        for notice in security["notices"]:
+            lines.append(f"  Older than the fix for {notice['id']} ({notice['fixed_in']}). {notice['why']}")
+        if security["notices"]:
+            lines.append(f"  {security['note']}")
+    return "\n".join(lines)
 
 
 _SCAN_STATUS_GUIDES = {"blocked": "detect.adb_blocked", "malformed": "detect.listing_malformed", "timeout": "detect.listing_failed",

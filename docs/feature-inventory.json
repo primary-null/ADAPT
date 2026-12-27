@@ -1,17 +1,17 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 134,
-    "visible_leaf_commands": 115,
+    "visible_cli_entries": 136,
+    "visible_leaf_commands": 117,
     "visible_groups_including_root": 19,
     "hidden_aliases": 2,
     "mcp_tools": 40,
     "mcp_read_only_tools": 24,
     "mcp_mutating_tools": 16,
-    "catalog_tools": 16,
+    "catalog_tools": 17,
     "catalog_goals": 6,
     "automatic_acquisitions": 2,
-    "manual_catalog_entries": 14,
+    "manual_catalog_entries": 15,
     "developer_profiles": 16,
     "inspected_settings": 13,
     "authored_help_topics": 108,
@@ -20,7 +20,7 @@
     "python_tests": 5090,
     "python_test_files": 121,
     "native_tests": 166,
-    "failure_guides": 404
+    "failure_guides": 405
   },
   "counts_basis": "Counts describe 0.6.0. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
@@ -282,6 +282,8 @@
         "adapt app crash",
         "adapt app perf",
         "adapt app memory-trend",
+        "adapt app memory-limit",
+        "adapt app links",
         "adapt app native-check",
         "adapt app trace-flow",
         "adapt app network-trial",

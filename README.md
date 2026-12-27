@@ -75,6 +75,8 @@ adapt record -s SERIAL --output clip.mp4
 | `adapt app perf` | Measure frame times, startup and memory use. |
 | `adapt app trace-flow` | Trace slow frames and main-thread activity by flow step with `trace_processor_shell`. |
 | `adapt app memory-trend` | See whether memory use grows across repeated runs. |
+| `adapt app memory-limit` | See how much memory Android allows an app before closing it. |
+| `adapt app links` | Find out why a web link opens the browser instead of the app. |
 | `adapt app native-check` | Check native libraries for 16 KB memory pages. |
 | `adapt app compat` | See what changes at the next Android target version and try a change on a debuggable build. |
 
@@ -164,7 +166,7 @@ Add `--allow-actions` to `adapt agent install` to also register the tools that a
 
 ## Commands by area
 
-ADAPT has 115 visible commands, excluding command groups. The [command reference](docs/command-reference.md) lists their options.
+ADAPT has 117 visible commands, excluding command groups. The [command reference](docs/command-reference.md) lists their options.
 
 | Area | Commands |
 |---|---|

@@ -71,6 +71,7 @@ def test_catalog_has_all_requested_goals_and_curated_tools():
         "ccache",
         "perfetto",
         "android-sdk-command-line",
+        "android-cli",
         "avbtool",
         "unpack_bootimg",
         "simg2img",
@@ -86,7 +87,7 @@ def test_catalog_has_all_requested_goals_and_curated_tools():
         assert record.source_url.startswith("https://")
         assert record.license_url.startswith("https://")
         assert record.acquisition_url.startswith("https://")
-        assert record.checked_at == "2026-11-12"
+        assert record.checked_at == ("2026-12-27" if record.id == "android-cli" else "2026-11-12")
         assert record.research_scope
 
 

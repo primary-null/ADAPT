@@ -4,6 +4,20 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.9.0
+
+### Added
+
+- **Type emoji, Chinese and every other script** with the MCP tool `type`, in saved flows and with `adapt input text`.
+  ADAPT pastes the text Android's own typing cannot produce, then puts the phone's clipboard back as it was. No app is
+  installed on the phone.
+- **Key combinations such as Ctrl+C on Android 10 and 11,** as on newer phones.
+- **Several screenshots in quick succession** with one `screenshot` call: `count` takes up to 8.
+- **A picture after a step you choose.** Add `"screenshot": true` to a step in a saved flow or `run_steps`, and save the
+  pictures of a flow with `adapt flow run --pictures NEW_FOLDER`.
+- **A reminder after an install.** When another connected phone has the same app, `install_apk` names it, so that phone
+  does not keep the old version unnoticed.
+
 ## 0.8.0
 
 ### Added

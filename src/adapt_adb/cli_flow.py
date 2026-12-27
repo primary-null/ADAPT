@@ -273,6 +273,32 @@ def _explain_locked(outcome: dict[str, Any], target: str) -> dict[str, Any]:
     return screen_lock.explain(outcome, adb, target) if adb is not None else outcome
 
 
+def _picture_saver(folder: Path, target: str, number: int, total: int, saved: list[str]) -> Callable[[int], str | None]:
+    """Saves the screen after a step as `stepNN.png`, with `phoneN-` in front when several phones run the flow."""
+
+    def save(index: int) -> str | None:
+        from adapt_adb.mcp import observe
+        from adapt_adb.render import screenshot
+
+        tools = _mcp_tools()
+        adb = tools.resolve_adb()
+        if adb is None:
+            return "no_adb"
+        try:
+            observe.settle_picture(adb, target)
+            data = screenshot._capture_png(adb, target, tools.guarded_runner(adb))
+            prefix = f"phone{number}-" if total > 1 else ""
+            path = folder / f"{prefix}step{index + 1:02d}.png"
+            with path.open("xb") as stream:
+                stream.write(data)
+        except Exception:  # noqa: BLE001 - a missing picture never fails the step
+            return "screenshot_failed"
+        saved.append(str(path))
+        return None
+
+    return save
+
+
 def execute_flow(
     path: Path,
     *,
@@ -281,6 +307,7 @@ def execute_flow(
     yes: bool = False,
     timeout_s: int = DEFAULT_TIMEOUT_S,
     call: StepCaller = call_step_tool,
+    pictures: Path | None = None,
 ) -> dict[str, Any]:
     """Load, bind, preview or run a flow across one or more devices sequentially."""
     targets = _validate_target_devices(devices)
@@ -314,14 +341,23 @@ def execute_flow(
             "note": "Nothing was run. Add --yes to execute these steps on the selected device(s).",
         }
 
+    if pictures is not None:
+        if not any(step.get("screenshot") for step in first_steps):
+            raise FlowValidationError("invalid_flow", 'No step asks for a picture. Add "screenshot": true to a step.')
+        try:
+            pictures.mkdir(parents=True)
+        except OSError as exc:
+            raise FlowValidationError("invalid_flow", "`--pictures` needs a new folder that ADAPT can create.") from exc
+    saved: list[str] = []
     results: list[dict[str, Any]] = []
-    for target in targets:
+    for number, target in enumerate(targets, 1):
         outcome = run_steps(
             per_device_steps[target],
             call,
             device=target,
             timeout_s=timeout_s,
             secrets=secrets,
+            picture=_picture_saver(pictures, target, number, len(targets), saved) if pictures is not None else None,
         )
         if call is call_step_tool:
             outcome = _explain_locked(outcome, target)
@@ -345,6 +381,8 @@ def execute_flow(
         "failed_devices": failed_devices,
         "results": results,
     }
+    if pictures is not None:
+        report["pictures"] = saved
     if not all_passed:
         for res in results:
             failed = res.get("failed_step")
@@ -364,7 +402,8 @@ def _format_preview_lines(steps: Sequence[Mapping[str, Any]]) -> list[str]:
         label = f" {entry['label']}" if entry.get("label") else ""
         args_json = json.dumps(entry["args"], sort_keys=True)
         exp = f" expect={json.dumps(entry['expect'], sort_keys=True)}" if entry.get("expect") else ""
-        lines.append(f"  {idx}. [{tool}]{label}  {args_json}{exp}")
+        shot = " (picture)" if entry.get("screenshot") else ""
+        lines.append(f"  {idx}. [{tool}]{label}  {args_json}{exp}{shot}")
     return lines
 
 
@@ -434,6 +473,7 @@ def flow_run_command(
     var: list[str] | None = typer.Option(None, "--var", help="Bind a declared variable as `NAME=VALUE`; repeat for several."),
     var_stdin: list[str] | None = typer.Option(None, "--var-stdin", help="Read one declared variable's value from stdin (pass at most once)."),
     timeout_s: int = typer.Option(DEFAULT_TIMEOUT_S, "--timeout", help=f"Total time limit per device in seconds (1-{MAX_TIMEOUT_S})."),
+    pictures: Path | None = typer.Option(None, "--pictures", help="New folder for the pictures of steps with \"screenshot\": true."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Execute the steps on each device. Without it, only preview."),
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON report on stdout."),
 ) -> None:
@@ -446,6 +486,7 @@ def flow_run_command(
             variables=variables,
             yes=yes,
             timeout_s=timeout_s,
+            pictures=pictures,
         )
     except FlowValidationError as exc:
         safe_devices = [d for d in devices if is_valid_device_name(d)]
@@ -486,6 +527,8 @@ def flow_run_command(
     passed_n = len(report["passed_devices"])
     total_n = len(report["results"])
     typer.echo(f"Summary: {passed_n}/{total_n} device(s) passed.")
+    if report.get("pictures"):
+        typer.echo(f"Pictures: {len(report['pictures'])} in {pictures}")
     if not report["ok"]:
         fid = _known_failure_id((report.get("failure") or {}).get("id"))
         if fid is not None:

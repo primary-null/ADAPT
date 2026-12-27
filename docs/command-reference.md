@@ -2,7 +2,7 @@
 
 Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **132 visible leaf commands in 20 groups** (the root plus 19 subcommand groups: 152 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.8.0, which added `adapt compare`. 0.7.0 added `adapt desktop test`, `adapt detect attest`, `adapt detect shizuku`, `adapt ota inspect`, `adapt logs bug-report`, `adapt logs bug-summary`, `adapt flow journey`, `adapt app heap`, `memory-trial`, `backup-check`, `functions`, `function-run`, `disable` and `restore-disabled`, `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.9.0, which added `adapt flow run --pictures`. 0.8.0 added `adapt compare`. 0.7.0 added `adapt desktop test`, `adapt detect attest`, `adapt detect shizuku`, `adapt ota inspect`, `adapt logs bug-report`, `adapt logs bug-summary`, `adapt flow journey`, `adapt app heap`, `memory-trial`, `backup-check`, `functions`, `function-run`, `disable` and `restore-disabled`, `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -2044,6 +2044,7 @@ adapt flow check login.flow.json --json
 | `var` | `--var` | text, repeatable | no |  | Bind a declared variable as `NAME=VALUE`; repeat for several. |
 | `var_stdin` | `--var-stdin` | text, repeatable | no |  | Read one declared variable's value from stdin (pass at most once). |
 | `timeout_s` | `--timeout` | integer | no | 60 | Total time limit per device in seconds (1-120). |
+| `pictures` | `--pictures` | path | no |  | New folder for the pictures of steps with `"screenshot": true`. |
 | `yes` | `--yes` `-y` | flag | no | off | Execute the steps on each device. Without it, only preview. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
 
@@ -2053,6 +2054,7 @@ adapt flow check login.flow.json --json
 ```text
 adapt flow run login.flow.json -s SERIAL
 adapt flow run login.flow.json -s SERIAL --var NAME=VALUE --yes --json
+adapt flow run login.flow.json -s SERIAL --pictures login-pictures --yes
 ```
 
 ### `adapt flow matrix`
@@ -2220,7 +2222,7 @@ Press keys on a phone, in order. Join keys with `+` for a combination, such as `
 | `repeat` | `--repeat` | integer | no | `1` | Repeat the entire sequence. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document. |
 
-- Names are Android's, without `KEYCODE_`: `TAB`, `ESCAPE`, `ENTER`, `DEL`, `FORWARD_DEL`, `DPAD_UP`, `MOVE_HOME`, `PAGE_DOWN`, `F1` to `F12`, letters and digits. Combinations need Android 12 or newer.
+- Names are Android's, without `KEYCODE_`: `TAB`, `ESCAPE`, `ENTER`, `DEL`, `FORWARD_DEL`, `DPAD_UP`, `MOVE_HOME`, `PAGE_DOWN`, `F1` to `F12`, letters and digits.
 - Exit 0 when every key was sent, 1 on a refused key, an unknown device or a failed call.
 
 ```text
@@ -2229,9 +2231,9 @@ adapt input key -s SERIAL TAB DPAD_DOWN CTRL+C --repeat 2
 
 ### `adapt input text`
 
-Type text into the focused field through Android's virtual keyboard map. ADAPT quotes shell punctuation and spaces automatically.
+Type text into the focused field. ADAPT quotes shell punctuation and spaces automatically, and pastes emoji, Chinese and other text Android cannot type.
 
-**Effects.** Sends key input to the phone's focused window. Nothing else is changed.
+**Effects.** Sends input to the phone's focused window. When it pastes, it uses the phone's clipboard for about a second and then puts back what was there.
 
 | Parameter | Flags | Type | Required | Default | Description |
 |---|---|---|---|---|---|
@@ -2241,7 +2243,7 @@ Type text into the focused field through Android's virtual keyboard map. ADAPT q
 | `stdin` | `--stdin` | flag | no | off | Read the text from standard input, so it stays out of your shell history. One line end at its end is dropped. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
-- Spaces are sent as `%s`, the argument is single-quoted and checked by ADAPT's shell guard, and a literal `%s` is split into two calls. Send Enter with `adapt input key -s SERIAL ENTER`. Android's virtual keyboard cannot type every character: ADAPT names the ones it refused, and never repeats your text.
+- Spaces are sent as `%s`, the argument is single-quoted and checked by ADAPT's shell guard, and a literal `%s` is split into two calls. Send Enter with `adapt input key -s SERIAL ENTER`. ADAPT does not paste with `--char-delay-ms`, on a locked phone, or when the clipboard holds a picture or file; it then names the characters it could not type, and never repeats your text.
 - Exit 0 when every call succeeded, 1 on refused input, an unknown device or a failed call, 3 when the shared adb server cannot be verified.
 
 ```text

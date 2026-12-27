@@ -4,8 +4,8 @@ Shared by the `key` MCP tool, `key` steps in flows and `adapt input key`. A key 
 `KEYS`, or a combination such as `CTRL+C` or `CTRL+SHIFT+TAB`. Only these names ever reach the
 phone, always as `KEYCODE_` constants.
 
-Plain keys go out together in one `input keyevent K1 K2 ...`. A combination needs `input
-keycombination`, which Android has since version 12.
+Plain keys go out together in one `input keyevent K1 K2 ...`. A combination uses `input
+keycombination`, which Android has since version 12; before that, `adapt_adb.type_helper` presses it.
 
 Pure functions only: no adb, no MCP SDK.
 """
@@ -39,6 +39,8 @@ MAX_REPEAT = 50
 MAX_PRESSES = 200
 MAX_COMBINATION_PRESSES = 40
 COMBINATION_MIN_ANDROID = "Android 12"
+HELPER_FAILED = ("Android 10 and 11 cannot press key combinations themselves, and ADAPT's helper got no confirmation "
+                 "that it pressed this one.")
 _BATCH = 50
 
 
@@ -86,20 +88,30 @@ def send(
     commands: Sequence[tuple[int, list[str]]],
     run: Callable[[list[str]], CompletedProcess[str]],
     error_message: Callable[[CompletedProcess[str]], str],
+    combine: Callable[[tuple[str, ...]], bool] | None = None,
 ) -> dict:
     """Send validated commands and count the presses in completed commands."""
     unavailable = f"Key combinations require {COMBINATION_MIN_ANDROID} or newer."
+    use_helper = False
     if any(command[0] == "keycombination" for _, command in commands):
         sdk = run(["getprop", "ro.build.version.sdk"])
         value = (sdk.stdout or "").strip()
         if sdk.returncode == 0 and value.isascii() and value.isdecimal() and len(value) <= 4 and int(value) < 31:
-            return {"error": "key_combination_unsupported", "message": unavailable, "presses_sent": 0}
+            if combine is None:
+                return {"error": "key_combination_unsupported", "message": unavailable, "presses_sent": 0}
+            use_helper = True
     sent = 0
     for count, command in commands:
-        result = run(["input", *command])
-        if command[0] == "keycombination" and combination_unsupported((result.stdout, result.stderr)):
-            return {"error": "key_combination_unsupported", "message": unavailable, "presses_sent": sent}
-        if result.returncode != 0:
-            return {"error": "adb_error", "message": error_message(result), "presses_sent": sent}
+        is_combination = command[0] == "keycombination"
+        if not (is_combination and use_helper):
+            result = run(["input", *command])
+            if is_combination and combination_unsupported((result.stdout, result.stderr)):
+                if combine is None:
+                    return {"error": "key_combination_unsupported", "message": unavailable, "presses_sent": sent}
+                use_helper = True
+            elif result.returncode != 0:
+                return {"error": "adb_error", "message": error_message(result), "presses_sent": sent}
+        if is_combination and use_helper and combine is not None and not combine(tuple(command[1:])):
+            return {"error": "key_combination_unsupported", "message": HELPER_FAILED, "presses_sent": sent}
         sent += count
     return {"ok": True, "presses_sent": sent}

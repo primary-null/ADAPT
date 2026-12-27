@@ -30,6 +30,7 @@ FLOW_SCHEMA = "adapt.flow/1"
 MAX_FLOW_BYTES = 256 * 1024
 MIN_STEPS = 1
 MAX_STEPS = 20
+MAX_STEP_SCREENSHOTS = 4
 DEFAULT_TIMEOUT_S = 60
 MAX_TIMEOUT_S = 120
 MIN_EXPECT_TIMEOUT_S = 1
@@ -67,7 +68,7 @@ MATCH_MODES: tuple[str, ...] = ("exact", "ignore_case", "contains")
 ALLOWED_KEYS = input_keys.KEYS
 
 _FLOW_TOP_KEYS = frozenset({"schema", "name", "description", "package", "steps", "variables"})
-_STEP_KEYS = frozenset({"tool", "args", "label", "expect"})
+_STEP_KEYS = frozenset({"tool", "args", "label", "expect", "screenshot"})
 _EXPECT_KEYS = frozenset({"text", "near", "resource_id", "match", "gone", "timeout_s"})
 
 _VARIABLE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -1033,6 +1034,7 @@ def validate_steps(
             f"A flow must contain {MIN_STEPS} to {MAX_STEPS} steps (got {len(steps)}).",
         )
     normalized: list[dict[str, Any]] = []
+    screenshot_count = 0
     for index, raw_step in enumerate(steps):
         if not isinstance(raw_step, Mapping):
             raise FlowValidationError(
@@ -1110,6 +1112,27 @@ def validate_steps(
                 step_label=label,
                 step_tool=raw_tool,
             )
+        if "screenshot" in raw_step:
+            raw_shot = raw_step["screenshot"]
+            if not isinstance(raw_shot, bool):
+                raise FlowValidationError(
+                    "invalid_step",
+                    f"Step {index + 1} ({raw_tool}): `screenshot` must be a boolean.",
+                    step_index=index,
+                    step_label=label,
+                    step_tool=raw_tool,
+                )
+            if raw_shot:
+                screenshot_count += 1
+                if screenshot_count > MAX_STEP_SCREENSHOTS:
+                    raise FlowValidationError(
+                        "invalid_flow",
+                        f"At most {MAX_STEP_SCREENSHOTS} steps in a flow may request a screenshot.",
+                        step_index=index,
+                        step_label=label,
+                        step_tool=raw_tool,
+                    )
+                step_out["screenshot"] = True
         normalized.append(step_out)
     return normalized
 
@@ -1302,6 +1325,8 @@ def bind_flow(
                 else:
                     bound_expect[exp_key] = exp_val
             new_step["expect"] = bound_expect
+        if step.get("screenshot") is True:
+            new_step["screenshot"] = True
         bound_steps.append(new_step)
 
     return validate_steps(bound_steps, device=device, allow_placeholders=False)
@@ -1353,13 +1378,16 @@ def preview_steps(
     out: list[dict[str, Any]] = []
     for idx, step in enumerate(steps):
         tool = str(step["tool"])
-        out.append({
+        item: dict[str, Any] = {
             "index": idx,
             "label": _scrub_secrets(step.get("label"), hidden),
             "tool": tool,
             "args": _hide_typed(sanitize_step_args(tool, step.get("args", {}), redact_templates=redact_templates), hidden),
             "expect": _hide_typed(step["expect"], hidden) if "expect" in step else None,
-        })
+        }
+        if step.get("screenshot") is True:
+            item["screenshot"] = True
+        out.append(item)
     return out
 
 
@@ -1456,6 +1484,7 @@ def run_steps(
     clock: Callable[[], float] | None = time.monotonic,
     cancelled: Callable[[], bool] | None = None,
     secrets: Sequence[str] = (),
+    picture: Callable[[int], str | None] | None = None,
 ) -> dict[str, Any]:
     """Validate all steps up front, then run them sequentially on `device` via `call`.
 
@@ -1687,7 +1716,55 @@ def run_steps(
                     "steps": entries,
                 }
 
-        step_ended = float(now_fn())
+        shot_status: str | None = None
+        shot_error: str | None = None
+        step_ended: float | None = None
+        if step.get("screenshot") is True:
+            if picture is None:
+                shot_status = "not_taken"
+            elif is_cancelled():
+                elapsed_ms = max(0, round((float(now_fn()) - started) * 1000))
+                return {
+                    "status": "cancelled",
+                    "device": device,
+                    "steps_run": len(entries),
+                    "steps_total": total,
+                    "duration_ms": elapsed_ms,
+                    "failed_step": None,
+                    "reason": f"Cancelled before screenshot for step {index + 1}.",
+                    "steps": entries,
+                }
+            else:
+                now = float(now_fn())
+                if now - started >= timeout_s:
+                    shot_status = "failed"
+                    shot_error = "time_limit"
+                    step_ended = now
+                else:
+                    try:
+                        err_code = picture(index)
+                    except Exception as exc:  # noqa: BLE001
+                        if is_cancelled() or type(exc).__name__ == "CallCancelled":
+                            elapsed_ms = max(0, round((float(now_fn()) - started) * 1000))
+                            return {
+                                "status": "cancelled",
+                                "device": device,
+                                "steps_run": len(entries),
+                                "steps_total": total,
+                                "duration_ms": elapsed_ms,
+                                "failed_step": None,
+                                "reason": f"Cancelled while taking screenshot for step {index + 1}.",
+                                "steps": entries,
+                            }
+                        err_code = "screenshot_failed"
+                    if err_code is None:
+                        shot_status = "taken"
+                    else:
+                        shot_status = "failed"
+                        shot_error = str(err_code)
+
+        if step_ended is None:
+            step_ended = float(now_fn())
         last_ended = step_ended
         step_ms = max(0, round((step_ended - step_started) * 1000))
         ok_entry: dict[str, Any] = {
@@ -1701,6 +1778,10 @@ def run_steps(
         }
         if expect is not None:
             ok_entry["expect_met"] = True
+        if shot_status is not None:
+            ok_entry["screenshot"] = shot_status
+        if shot_error is not None:
+            ok_entry["screenshot_error"] = shot_error
         entries.append(ok_entry)
 
     return {

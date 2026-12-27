@@ -16,7 +16,7 @@ The tool API version is `MAJOR.MINOR`, set in `src/adapt_adb/mcp/api_version.py`
 
 Where an agent sees it:
 
-- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.3"}`: successes,
+- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.4"}`: successes,
   errors, refusals and image results alike. It is not added to the JSON payload text.
 - The server's `instructions` (sent at `initialize`) end with one line naming it.
   `serverInfo.version` stays the package version.
@@ -52,6 +52,18 @@ To change the interface:
    or if this file has no heading for the new version.
 
 Commit the code, the snapshot and this file together.
+
+## API 1.4
+
+- `type` pastes text that Android's virtual keyboard cannot type, such as emoji and Chinese, and puts the clipboard back.
+  The result then has `pasted` and `clipboard_restored`. If the paste did not work, the `adb_error` has `paste`:
+  `clipboard_busy`, `phone_locked`, `unavailable` or `failed`. With `char_delay_ms` it never pastes.
+- `key` presses combinations on Android 10 and 11 too.
+- `screenshot` accepts `count` (up to 8) and `interval_ms`, and returns that many images. The metadata lists them in `shots`.
+- A `run_steps` step accepts `screenshot: true` (up to 4 steps in a call). The images follow the result, and `pictures`
+  says which step each one belongs to.
+- `install_apk` adds `also_installed_on` and `hint` when another connected phone has the same app. A `--device` session
+  never gets them.
 
 ## API 1.3
 

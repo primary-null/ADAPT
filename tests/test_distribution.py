@@ -45,6 +45,8 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         "adapt_adb/resources/attest/build.json": "{}",
         "adapt_adb/resources/touch/adapt-touch.jar": "synthetic touch helper fixture",
         "adapt_adb/resources/touch/build.json": "{}",
+        "adapt_adb/resources/type/adapt-type.jar": "synthetic typing helper fixture",
+        "adapt_adb/resources/type/build.json": "{}",
     }
     if not missing_build_info:
         members["adapt_adb/_build_info.py"] = build_info

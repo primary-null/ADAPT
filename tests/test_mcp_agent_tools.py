@@ -673,11 +673,11 @@ def test_key_sequence_preserves_repeats_and_batches_plain_keys(adb):
     ]
 
 
-def test_key_sequence_checks_old_android_before_sending_any_keys(adb):
+def test_key_sequence_says_how_far_it_came_when_old_android_cannot_press_a_combination(adb):
     adb.on("getprop ro.build.version.sdk", stdout="30")
     payload = err("key", {"device": "SERIAL_A", "keys": ["TAB", "CTRL+C"]})
-    assert payload["error"] == "key_combination_unsupported" and payload["presses_sent"] == 0
-    assert adb.commands() == ["shell getprop ro.build.version.sdk"]
+    assert payload["error"] == "key_combination_unsupported" and payload["presses_sent"] == 1
+    assert not any("keycombination" in command for command in adb.commands())
 
 
 def test_pinch_uses_bounded_helper_with_exact_device_and_points(adb, monkeypatch):

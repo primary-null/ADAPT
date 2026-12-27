@@ -5,6 +5,7 @@ import android.app.UiAutomation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -29,7 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * so the helper can never leave a stale UiAutomation registration behind. It performs no input,
  * writes no files and changes no settings.
  *
- * Usage: app_process -Djava.class.path=JAR / org.adaptadb.ui.AdaptUiBridge dump TIMEOUT_MS MAX_NODES
+ * Usage: app_process -Djava.class.path=JAR / org.adaptadb.ui.AdaptUiBridge dump TIMEOUT_MS MAX_NODES [DISPLAY]
+ * https://developer.android.com/reference/android/app/UiAutomation#getWindowsOnAllDisplays()
  */
 public final class AdaptUiBridge {
     static final String MARKER = "ADAPT_UI_JSON ";
@@ -41,6 +43,7 @@ public final class AdaptUiBridge {
     static final int EXIT_NO_WINDOW = 4;
     static final int EXIT_TIMEOUT = 5;
     static final int EXIT_CONNECT = 6;
+    static final int EXIT_DISPLAY_UNSUPPORTED = 7;
     static final int MAX_DEPTH = 120;
     static final int MAX_VISITED = 6000;
     // UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES (API 24): keep the user's own
@@ -54,8 +57,8 @@ public final class AdaptUiBridge {
     private AdaptUiBridge() { }
 
     public static void main(String[] args) {
-        if (args.length != 3 || !"dump".equals(args[0])) {
-            finish(EXIT_USAGE, error("usage", "usage: dump TIMEOUT_MS MAX_NODES"));
+        if ((args.length != 3 && args.length != 4) || !"dump".equals(args[0])) {
+            finish(EXIT_USAGE, error("usage", "usage: dump TIMEOUT_MS MAX_NODES [DISPLAY]"));
             return;
         }
         final long timeoutMs;
@@ -69,6 +72,20 @@ public final class AdaptUiBridge {
         }
         if (timeoutMs < 1 || timeoutMs > 60000 || maxNodes < 1 || maxNodes > 5000) {
             finish(EXIT_USAGE, error("usage", "TIMEOUT_MS 1-60000, MAX_NODES 1-5000"));
+            return;
+        }
+        final int display;
+        try {
+            display = args.length == 4 ? Integer.parseInt(args[3]) : 0;
+            if (display < 0) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) {
+            finish(EXIT_USAGE, error("usage", "DISPLAY must be an integer from 0 to 2147483647"));
+            return;
+        }
+        if (display != 0 && Build.VERSION.SDK_INT < 30) {
+            finish(EXIT_DISPLAY_UNSUPPORTED, error("display_unsupported", "Reading a secondary display requires Android 11 or newer."));
             return;
         }
         startWatchdog(timeoutMs);
@@ -97,7 +114,7 @@ public final class AdaptUiBridge {
                         | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
                 ua.setServiceInfo(info);
             }
-            JSONObject result = read(ua, maxNodes);
+            JSONObject result = read(ua, maxNodes, display);
             result.put("elapsed_ms", (System.nanoTime() - started) / 1000000L);
             int code = result.getJSONArray("windows").length() == 0 ? EXIT_NO_WINDOW : EXIT_OK;
             if (code == EXIT_NO_WINDOW) {
@@ -294,7 +311,7 @@ public final class AdaptUiBridge {
         Win(AccessibilityWindowInfo info, AccessibilityNodeInfo root) { this.info = info; this.root = root; }
     }
 
-    private static JSONObject read(UiAutomation ua, int maxNodes) throws Exception {
+    private static JSONObject read(UiAutomation ua, int maxNodes, int display) throws Exception {
         List<Win> wins = new ArrayList<Win>();
         String mode = "windows";
         // Right after the client registers, the window list fills in over a few frames: it can be
@@ -305,24 +322,30 @@ public final class AdaptUiBridge {
                 Thread.sleep(100);
             }
             List<AccessibilityWindowInfo> windows = null;
-            try {
-                windows = ua.getWindows();
-            } catch (Throwable ignored) { }
+            if (display == 0) {
+                try {
+                    windows = ua.getWindows();
+                } catch (Throwable ignored) { }
+            } else {
+                windows = ua.getWindowsOnAllDisplays().get(display);
+            }
             List<Win> found = new ArrayList<Win>();
             boolean active = false;
+            boolean application = false;
             if (windows != null) {
                 for (AccessibilityWindowInfo w : windows) {
                     AccessibilityNodeInfo root = w.getRoot();
                     if (root != null) {
                         found.add(new Win(w, root));
                         active |= w.isActive();
+                        application |= display != 0 && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION;
                     }
                 }
             }
-            if (!found.isEmpty()) {
+            if (display != 0 || !found.isEmpty()) {
                 wins = found;
             }
-            if (active) {
+            if (active || application) {
                 break;
             }
         }
@@ -330,7 +353,10 @@ public final class AdaptUiBridge {
         for (Win w : wins) {
             haveActive |= w.info != null && w.info.isActive();
         }
-        if (!haveActive) {
+        Win displayActive = null;
+        if (!haveActive && display != 0) {
+            displayActive = chooseDisplayActive(wins);
+        } else if (!haveActive) {
             for (int attempt = 0; attempt < 5; attempt++) {
                 if (attempt > 0) {
                     Thread.sleep(100);
@@ -359,7 +385,7 @@ public final class AdaptUiBridge {
                 wj.put("id", win.info.getId());
                 wj.put("type", windowType(win.info.getType()));
                 wj.put("layer", win.info.getLayer());
-                wj.put("active", win.info.isActive());
+                wj.put("active", win == displayActive || win.info.isActive());
                 wj.put("focused", win.info.isFocused());
                 CharSequence title = win.info.getTitle();
                 wj.put("title", title == null ? "" : title.toString());
@@ -388,6 +414,20 @@ public final class AdaptUiBridge {
         out.put("scrollable", scrollable);
         out.put("truncated", truncated);
         return out;
+    }
+
+    private static Win chooseDisplayActive(List<Win> wins) {
+        // Android can make a window on another display active. The list is already in descending layer order.
+        Win application = null;
+        for (Win win : wins) {
+            if (win.info.isFocused()) {
+                return win;
+            }
+            if (application == null && win.info.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                application = win;
+            }
+        }
+        return application;
     }
 
     /** Pre-order walk; returns true when a cap stopped it. */

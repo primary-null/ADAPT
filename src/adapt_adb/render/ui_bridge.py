@@ -7,6 +7,8 @@ time limit. This module checks the packaged jar against its SHA-256 receipt, cop
 `/data/local/tmp` once per version (only when the session may write to the device), runs it
 through the caller's guarded adb runner, and maps its answer onto ADAPT's node list and
 `UiDumpError` reasons.
+
+Android UiAutomation API: https://developer.android.com/reference/android/app/UiAutomation
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from adapt_adb.render.ui_summary import (
     _CONTAINER_CLASSES,
     _TEXT_DECODE,
     UiDumpError,
+    _validate_display,
     add_inner_labels,
     find_automation_holder,
     make_tree,
@@ -41,14 +44,17 @@ HOST_GRACE_S = 7
 HELPER_NODE_CAP = 1500
 
 # Exit codes the helper uses (see AdaptUiBridge.java).
-EXIT_BUSY, EXIT_NO_WINDOW, EXIT_TIMEOUT = 3, 4, 5
-_ERROR_REASONS = {"busy": "automation_busy", "no_window": "no_window", "timeout": "timeout"}
-_EXIT_REASONS = {EXIT_BUSY: "automation_busy", EXIT_NO_WINDOW: "no_window", EXIT_TIMEOUT: "timeout"}
+EXIT_BUSY, EXIT_NO_WINDOW, EXIT_TIMEOUT, EXIT_DISPLAY_UNSUPPORTED = 3, 4, 5, 7
+_ERROR_REASONS = {"busy": "automation_busy", "no_window": "no_window", "timeout": "timeout",
+                  "display_unsupported": "display_unsupported"}
+_EXIT_REASONS = {EXIT_BUSY: "automation_busy", EXIT_NO_WINDOW: "no_window", EXIT_TIMEOUT: "timeout",
+                 EXIT_DISPLAY_UNSUPPORTED: "display_unsupported"}
 _MESSAGES = {
     "automation_busy": "Another UI automation client holds the phone's accessibility automation slot, "
                        "so ADAPT's screen reader could not register.",
     "no_window": "ADAPT's screen reader found no window to read: the screen is off or locked, or a transition was in progress.",
     "timeout": "ADAPT's screen reader did not finish in time; it unregistered itself and stopped.",
+    "display_unsupported": "Reading a secondary display requires Android 11 or newer.",
     "failed": "ADAPT's screen reader failed.",
 }
 # Window types whose nodes are read. System bars and the keyboard are left out unless they are
@@ -93,11 +99,13 @@ def ensure_helper(adb_path: Path, serial: str, runner: Any, bundle: HelperBundle
         raise UiDumpError("failed", str(exc), exit_code=exc.exit_code) from None
 
 
-def helper_argv(adb_path: Path, serial: str, bundle: HelperBundle, *, timeout_ms: int, node_cap: int) -> list[str]:
-    """`adb -s SERIAL shell app_process -Djava.class.path=JAR / ENTRY dump MS CAP`: one plain command,
+def helper_argv(adb_path: Path, serial: str, bundle: HelperBundle, *, timeout_ms: int, node_cap: int,
+                display: int | None = None) -> list[str]:
+    """`adb -s SERIAL shell app_process -Djava.class.path=JAR / ENTRY dump MS CAP [DISPLAY]`: one plain command,
     no environment assignment or shell syntax, so it passes the ordinary argv guard unchanged."""
+    display = _validate_display(display)
     return [str(adb_path), "-s", serial, "shell", "app_process", f"-Djava.class.path={bundle.remote_path}", "/",
-            ENTRY, "dump", str(int(timeout_ms)), str(int(node_cap))]
+            ENTRY, "dump", str(int(timeout_ms)), str(int(node_cap)), *([str(display)] if display else [])]
 
 
 def _payload(stdout: str) -> dict[str, Any] | None:
@@ -114,10 +122,11 @@ def _payload(stdout: str) -> dict[str, Any] | None:
 
 
 def run_helper(adb_path: Path, serial: str, runner: Any, bundle: HelperBundle, *,
-               timeout_ms: int = HELPER_TIMEOUT_MS, node_cap: int = HELPER_NODE_CAP) -> dict[str, Any]:
+               timeout_ms: int = HELPER_TIMEOUT_MS, node_cap: int = HELPER_NODE_CAP,
+               display: int | None = None) -> dict[str, Any]:
     """Run the helper and return its JSON; raise `UiDumpError` with a classified reason."""
     try:
-        proc = runner(helper_argv(adb_path, serial, bundle, timeout_ms=timeout_ms, node_cap=node_cap),
+        proc = runner(helper_argv(adb_path, serial, bundle, timeout_ms=timeout_ms, node_cap=node_cap, display=display),
                       capture_output=True, **_TEXT_DECODE, check=False,
                       timeout=timeout_ms / 1000 + HOST_GRACE_S)
     except subprocess.TimeoutExpired:
@@ -139,7 +148,10 @@ def run_helper(adb_path: Path, serial: str, runner: Any, bundle: HelperBundle, *
             # The jar vanished from /data/local/tmp (cleared by someone): check again next time.
             helper_jar.forget(serial, bundle)
     holder = find_automation_holder(adb_path, serial, runner) if reason == "automation_busy" else None
-    raise UiDumpError(reason, _MESSAGES.get(reason, _MESSAGES["failed"]), exit_code=proc.returncode, holder=holder)
+    message = _MESSAGES.get(reason, _MESSAGES["failed"])
+    if display and reason == "no_window":
+        message = "ADAPT's screen reader found no window on the requested display."
+    raise UiDumpError(reason, message, exit_code=proc.returncode, holder=holder)
 
 
 def _bounds(value: Any) -> tuple[int, int, int, int] | None:
@@ -222,8 +234,9 @@ def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False)
 
 def capture_with_helper(adb_path: Path, serial: str, runner: Any, *, max_nodes: int = 80,
                         bundle: HelperBundle | None = None, timeout_ms: int = HELPER_TIMEOUT_MS,
-                        tree: bool = False) -> dict[str, Any]:
+                        tree: bool = False, display: int | None = None) -> dict[str, Any]:
     """Verify, copy if needed, run and convert. Writes only the helper jar under /data/local/tmp."""
+    display = _validate_display(display)
     bundle = bundle or load_bundle()
     ensure_helper(adb_path, serial, runner, bundle)
-    return convert(run_helper(adb_path, serial, runner, bundle, timeout_ms=timeout_ms), max_nodes=max_nodes, tree=tree)
+    return convert(run_helper(adb_path, serial, runner, bundle, timeout_ms=timeout_ms, display=display), max_nodes=max_nodes, tree=tree)

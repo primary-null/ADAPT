@@ -58,6 +58,11 @@ def _error_text(stream: IO[bytes]) -> str | None:
 
 def launch(argv: list[str], adb: Path) -> int:
     """Start scrcpy, and return its process ID once it has outlived its start-up checks."""
+    return launch_process(argv, adb).pid
+
+
+def launch_process(argv: list[str], adb: Path) -> subprocess.Popen[bytes]:
+    """Keep the process handle when the caller also owns closing this window."""
     env = {**os.environ, "ADB": str(adb)}
     detach: dict[str, Any] = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {"start_new_session": True}
     with tempfile.TemporaryFile() as errors:
@@ -68,7 +73,7 @@ def launch(argv: list[str], adb: Path) -> int:
         try:
             code = child.wait(timeout=STARTUP_SECONDS)
         except subprocess.TimeoutExpired:
-            return child.pid
+            return child
         detail = _error_text(errors)
     raise tagged(DetectionError(f"scrcpy ended right after starting (exit {code})." + (f" It said: {detail}" if detail else "")),
                  "scrcpy.mirror_ended")

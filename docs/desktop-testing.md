@@ -36,6 +36,9 @@ ADAPT then measures the window. Android can refuse a place or choose another siz
 an app has a minimum width. The report tells you so: `requested_bounds` is what ADAPT asked for,
 `bounds` is what it measured, and `placed` is true only when the two agree.
 
+To try your own app at every window size, with pictures and test steps, use
+[`adapt desktop test`](desktop-test.md).
+
 ### Check where a window is
 
 ```text

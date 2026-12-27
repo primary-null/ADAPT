@@ -75,6 +75,7 @@ ADAPT 0.6.0 is an **alpha** release, published as a GitHub pre-release. It conta
 - `mirror` and `dex mirror` need scrcpy 2.0+; `desktop start` needs 3.1+. Process start is reported, not video or input health.
 - **MCP input tools (`tap`, `swipe`, `pinch`, `key`, `type`) use the default display unless `display` names another one.** `ui_summary`, `ui_tap_text`, `ui_wait` and `observe` read the default display only, and the steps of `run_steps` use only the default display.
 - The experimental helper runs as the Android shell user via `app_process`; it is not an APK, root or a Samsung binary, and cleanup after a crash is best-effort.
+- `desktop test` accepts flow steps that find controls by label. It refuses positions (`tap`, `swipe`, `pinch`), links and keys that act on the whole phone. It has not been tried on a Samsung device.
 - A virtual display (`desktop`) tests multi-window behavior only; decorations, focus and input vary by OEM.
 
 ## Native Windows receiver

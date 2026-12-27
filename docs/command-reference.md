@@ -1,6 +1,6 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **130 visible leaf commands in 20 groups** (the root plus 19 subcommand groups: 150 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **131 visible leaf commands in 20 groups** (the root plus 19 subcommand groups: 151 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
 This reference describes the current source. The next release adds `adapt detect attest`, `adapt detect shizuku`, `adapt ota inspect`, `adapt logs bug-report`, `adapt logs bug-summary`, `adapt flow journey`, `adapt app heap`, `memory-trial`, `backup-check`, `functions`, `function-run`, `disable` and `restore-disabled`, `adapt app memory-limit`, `adapt app links`, `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
@@ -1265,7 +1265,7 @@ adapt ota inspect https://example.com/update.zip -s SERIAL --json
 
 ## `adapt desktop`
 
-Generic Android desktop/virtual-display app testing, distinct from Samsung DeX. 4 commands.
+Generic Android desktop/virtual-display app testing, distinct from Samsung DeX. 8 commands.
 
 ### `adapt desktop inspect`
 
@@ -1324,6 +1324,31 @@ Measure where an app's window really is on the open desktop.
 
 ```text
 adapt desktop verify com.example.app --place left --json
+```
+
+### `adapt desktop test`
+
+Test your app at several window sizes and check that it keeps its place when resized.
+
+**Effects.** With `--yes`: opens a temporary desktop on the device, closes and reopens the app there at each size, runs the flow, saves pictures in a new folder on your computer, then stops the app and closes the desktop. Without it: a preview that does not contact the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact Android application ID. |
+| `output` | `--output` | path | yes |  | New folder on your computer for the pictures and report. |
+| `flow` | `--flow` | path | no |  | Run this flow inside the app at each size. |
+| `sizes` | `--sizes` | text | no | `left,right,center,full` | Choose `left`, `right`, `center` or `full`, separated by commas. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+| `yes` | `--yes` `-y` | flag | no | off | Run on the phone. Without it, only preview. |
+
+- Needs an unlocked phone that supports [`adapt desktop open`](#adapt-desktop-open), and Pillow for the pictures.
+- The flow finds controls by label. Steps that use positions, open links or act on the whole phone are refused.
+- Exit codes: 0 passed, previewed or to check by eye; 1 the app failed; 2 refused or incomplete; 130 cancelled. See [Test your app in resizable windows](desktop-test.md).
+
+```text
+adapt desktop test -s SERIAL --package com.example.app --output desktop-pictures
+adapt desktop test -s SERIAL --package com.example.app --flow edit.flow.json --sizes left,full --output edit-pictures --yes
 ```
 
 ### `adapt desktop open`

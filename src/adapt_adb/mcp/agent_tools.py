@@ -3,8 +3,9 @@ Developer Options profiles, runtime permissions and UI waits.
 
 Every device command here is an exact, allowlisted argv shape (`safety.AGENT_SHELL_SHAPES`)
 whose values passed a strict pattern first; a shape that does not match is refused before adb
-runs. The one exception is `scroll_to`, which sends the `swipe` tool's own command with
-coordinates ADAPT computed. Every tool is bounded in time and in output (`bound_payload`, about 20 KB). Nothing here
+runs. The exceptions send the `swipe` and `tap` tools' own commands: `scroll_to`, with
+coordinates ADAPT computed, and a tap on a named display (`display=`, for `adapt desktop test`,
+which no MCP schema offers). Every tool is bounded in time and in output (`bound_payload`, about 20 KB). Nothing here
 uses root or `kill-server`, clears data or uninstalls, and nothing chooses a device the caller
 did not name. Tools return payload dicts (an `error` key marks a failure) and do not raise
 project exceptions; the dispatcher turns an unexpected exception into its generic error.
@@ -632,9 +633,14 @@ def _validate_selector(text: Any, resource_id: Any) -> dict[str, Any] | None:
     return None
 
 
+def _on_display(display: int | None) -> dict[str, int]:
+    """The `display` argument, only when one was named: without it every call is the same as before."""
+    return {} if display is None else {"display": display}
+
+
 def _ui_read(adb_path: Path, serial: str, *, allow_device_file: bool, deadline: float | None = None, max_nodes: int = MAX_UI_NODES,
-             backend: str | None = None, geometry: bool = False, tree: bool = False) -> dict[str, Any]:
-    """One reading of the screen in the `ui_summary` shape, or the error payload."""
+             backend: str | None = None, geometry: bool = False, tree: bool = False, display: int | None = None) -> dict[str, Any]:
+    """One reading of the screen (or of `display`) in the `ui_summary` shape, or the error payload."""
     guarded = _t.guarded_runner(adb_path)
 
     def runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
@@ -650,7 +656,8 @@ def _ui_read(adb_path: Path, serial: str, *, allow_device_file: bool, deadline: 
     helper_ms = None if deadline is None else int((deadline - _MONOTONIC()) * 1000) - 1000
     try:
         return capture_ui_summary(adb_path, serial, max_nodes=max_nodes, runner=runner, allow_device_file=allow_device_file,
-                                  backend=backend, helper_timeout_ms=helper_ms, geometry=geometry, tree=tree)
+                                  backend=backend, helper_timeout_ms=helper_ms, geometry=geometry, tree=tree,
+                                  **_on_display(display))
     except UiDumpUnavailableError:
         return _error("ui_dump_failed", "The direct UI dump failed and the file-based fallback is disabled in read-only sessions.", "app.ui_dump_failed")
     except (safety.SafetyError, _t.UnsafeAdbServerError):
@@ -701,7 +708,7 @@ def _stale_ref(ref: str, message: str) -> dict[str, Any]:
 
 
 def _scroll_to(adb_path: Path, serial: str, read: dict[str, Any], text: str | None, resource_id: str | None,
-               match: str) -> tuple[dict[str, Any], dict[str, Any]]:
+               match: str, *, display: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """Scroll down until the element shows: (the last reading or an error payload, what was done).
 
     Stops at a match, after `MAX_SCROLLS` swipes, when a swipe changes nothing (the end of the
@@ -715,14 +722,17 @@ def _scroll_to(adb_path: Path, serial: str, read: dict[str, Any], text: str | No
     def look() -> dict[str, Any]:
         if _t.pause(SCROLL_PAUSE_SECONDS, _SLEEP):
             raise _t.CallCancelled()
-        return _ui_read(adb_path, serial, allow_device_file=True, backend=read.get("source"), geometry=True)
+        return _ui_read(adb_path, serial, allow_device_file=True, backend=read.get("source"), geometry=True, **_on_display(display))
 
     while report["scrolls"] < MAX_SCROLLS and _MONOTONIC() < limit:
         swipe = ui_select.scroll_swipe(read.get("geometry"))
         if swipe is None:
             report["scroll_ended"] = "nothing_to_scroll"
             break
-        proc = _t.send_swipe(adb_path, serial, swipe[:2], swipe[2:], SCROLL_SWIPE_MS)
+        gone = _t.display_error(adb_path, serial, display)
+        if gone is not None:
+            return gone, report
+        proc = _t.send_swipe(adb_path, serial, swipe[:2], swipe[2:], SCROLL_SWIPE_MS, display)
         if _failed(proc):
             return _error("adb_error", _t._adb_error_message(proc, "swipe failed")), report
         report["scrolls"] += 1
@@ -791,7 +801,8 @@ def _find_one(nodes: list[dict[str, Any]], serial: str, text: str | None, resour
 
 
 def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: str | None = None, index: int | None = None, *,
-                     match: str = "exact", ref: str | None = None, scroll_to: bool = False, near: str | None = None) -> dict[str, Any]:
+                     match: str = "exact", ref: str | None = None, scroll_to: bool = False, near: str | None = None,
+                     display: int | None = None) -> dict[str, Any]:
     """Read the screen, then tap the centre of the one element matching `text`, `resource_id` or `ref`."""
     if ref is None:
         bad = _validate_selector(text, resource_id) or _bad_near(near)
@@ -807,7 +818,8 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
     if isinstance(target, dict):
         return target
     adb_path, serial = target
-    read = _ui_read(adb_path, serial, allow_device_file=True, geometry=(scroll_to and ref is None) or near is not None, tree=near is not None)
+    read = _ui_read(adb_path, serial, allow_device_file=True, geometry=(scroll_to and ref is None) or near is not None, tree=near is not None,
+                    **_on_display(display))
     if "error" in read:
         return read
     scrolled: dict[str, Any] = {}
@@ -815,7 +827,7 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
         node, count = _find_by_ref(read, serial, ref), 1
     else:
         if scroll_to and not ui_select.select(read["nodes"], text, resource_id, match):
-            read, scrolled = _scroll_to(adb_path, serial, read, text, resource_id, match)
+            read, scrolled = _scroll_to(adb_path, serial, read, text, resource_id, match, display=display)
             if "error" in read:
                 return read
         node, count = _find_one(read["nodes"], serial, text, resource_id, index, match, scrolled, near, read.get("tree"),
@@ -825,7 +837,13 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
     x, y = node["center"]
     if not (0 <= x <= _t.MAX_COORDINATE and 0 <= y <= _t.MAX_COORDINATE):
         return _error("ui_no_match", "The matching element is off-screen; scroll it into view with swipe, then try again.", "app.ui_no_match")
-    proc = _shell(adb_path, serial, ["shell", "input", "tap", str(x), str(y)])
+    if display is None:
+        proc = _shell(adb_path, serial, ["shell", "input", "tap", str(x), str(y)])
+    else:
+        gone = _t.display_error(adb_path, serial, display)
+        if gone is not None:
+            return gone
+        proc = _t.run_adb(adb_path, _t.input_argv(display, "tap", str(x), str(y)), serial=serial)
     if isinstance(proc, dict):
         return proc
     if _failed(proc):
@@ -835,7 +853,8 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
 
 
 def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str | None = None, gone: bool = False,
-                 timeout_s: int = DEFAULT_UI_WAIT_SECONDS, *, match: str = "exact", near: str | None = None, allow_device_file: bool = True) -> dict[str, Any]:
+                 timeout_s: int = DEFAULT_UI_WAIT_SECONDS, *, match: str = "exact", near: str | None = None, allow_device_file: bool = True,
+                 display: int | None = None) -> dict[str, Any]:
     """Poll bounded UI dumps until an element appears (or, with `gone`, disappears), up to `timeout_s`."""
     bad = _validate_selector(text, resource_id) or _bad_near(near)
     if bad:
@@ -857,7 +876,8 @@ def tool_ui_wait(device: str | None, text: str | None = None, resource_id: str |
         began = _MONOTONIC()
         # The first look may need longer than a very short limit; every later one must fit in it.
         read = _ui_read(adb_path, serial, allow_device_file=allow_device_file, tree=near is not None, geometry=near is not None,
-                        deadline=max(deadline, started + MIN_FIRST_LOOK_SECONDS) if polls == 1 else deadline)
+                        deadline=max(deadline, started + MIN_FIRST_LOOK_SECONDS) if polls == 1 else deadline,
+                        **_on_display(display))
         if "error" in read:
             last_error = read
             if read.get("reason") == "automation_busy" and good == 0:

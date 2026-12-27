@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 
-from adapt_adb.render.ui_summary import UiDumpUnavailableError, capture_ui_summary, parse_ui_summary
+from adapt_adb.render.ui_summary import (
+    UiDumpError,
+    UiDumpUnavailableError,
+    capture_ui_summary,
+    classify_dump_output,
+    parse_ui_summary,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -131,6 +137,21 @@ def test_direct_dump_still_works_when_device_file_not_allowed() -> None:
     assert result["nodes"][0]["text"] == "Sign In"
 
 
+@pytest.mark.parametrize(("options", "message"), [
+    ({"allow_device_file": False, "backend": "helper"}, "permission to copy"),
+    ({"backend": "uiautomator"}, "reads only the default display"),
+    ({}, "reads only the default display"),  # the environment selects uiautomator
+])
+def test_secondary_display_requires_a_helper_session(options, message) -> None:
+    def fake_runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"Unexpected command: {argv}")
+
+    with pytest.raises(UiDumpError, match=message) as info:
+        capture_ui_summary(Path("adb"), "SERIAL", runner=fake_runner, display=4, **options)
+    assert info.value.reason == "display_unsupported"
+    assert info.value.failure_id == "app.ui_display_unsupported"
+
+
 def test_every_runner_call_decodes_utf8_and_non_ascii_survives() -> None:
     """UX-01: device XML is decoded as UTF-8 (not the host locale codec), invalid bytes replaced."""
     label = "Paramètres – 设置 – Ünïcødé"
@@ -140,7 +161,9 @@ def test_every_runner_call_decodes_utf8_and_non_ascii_survives() -> None:
     def fake_runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         seen_kwargs.append(dict(kwargs))
         # Decode exactly as subprocess would with the requested codec.
-        decode = lambda raw: raw.decode(kwargs["encoding"], kwargs["errors"])  # noqa: E731
+        def decode(raw: bytes) -> str:
+            return raw.decode(kwargs["encoding"], kwargs["errors"])
+
         if argv[-1] == "/dev/tty":
             return _proc(argv, stdout=decode(b"\xff"))  # undecodable byte, no hierarchy
         if argv[-2] == "cat":
@@ -173,8 +196,6 @@ def test_reversed_or_unterminated_hierarchy_raises(xml_text: str) -> None:
 
 
 # --- Classified dump failures (idle timeout, busy automation slot, no window) ---------------
-
-from adapt_adb.render.ui_summary import UiDumpError, classify_dump_output  # noqa: E402
 
 HOLDER_PS = (
     "ARGS\n"

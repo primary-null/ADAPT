@@ -1,6 +1,6 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **130 visible CLI leaf commands in 20 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **131 visible CLI leaf commands in 20 groups** and **40 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
 Counts, flags and examples are taken from the 0.6.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
@@ -9,7 +9,7 @@ Counts, flags and examples are taken from the 0.6.0 source. See the [command ref
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 19) | 150 / **130** / **20** |
+| Visible CLI entries / leaf commands / groups (root + 19) | 151 / **131** / **20** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **40** = 24 observation + 16 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
 | Catalog tools / goals | **17** / **6** (2 with automatic acquisition, 15 manual guidance) |
@@ -221,6 +221,8 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 `adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+, or a basic one on Android 16). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. Files dropped on it go to the phone's Download folder without replacing anything, and copied text is shared. `adapt files send|get|list` copies files both ways with a checksum. On Windows, a shelf beside the desktop (`adapt files shelf`) holds the phone's newest files, ready to drag into any program. `adapt desktop app` opens an app there as a window and places it left, right, full or center. *Observed* on an Android 16 Samsung tablet, a Pixel 8 Pro and a Pixel 7 Pro; windows on the Pixels only.
 
 **`adapt desktop inspect|plan|enable|start|open|app`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
+
+`adapt desktop test` opens your app on a temporary desktop as a window on the left, on the right, in the center and at full size. It takes a picture of the window at each size, runs your flow in it, looks for crashes, resizes the window while the app is running and closes the desktop. *Observed* on a Pixel 8 Pro and a Pixel 7 Pro. See [Test your app in resizable windows](desktop-test.md).
 
 `inspect` observes freeform/secondary-display features, two desktop settings and displays. `plan` previews `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content --mouse-bind=++b+`; `--audio` plays the sound on your computer instead. `enable` applies the `desktop-testing` profile with a snapshot. `start` (needs `--yes`, API 29-37, scrcpy 3.1+) launches one scrcpy process for a separate app display and leaves existing mirrors alone. A virtual display tests multi-window behavior; it **does not prove Samsung DeX** or desktop window decorations.
 

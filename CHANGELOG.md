@@ -22,6 +22,9 @@ GitHub release notes.
 - **`adapt app memory-limit` shows how much memory Android 17 allows an app before closing it,** how much it uses now, and
   whether that is why it closed last time.
 - **`adapt app links` shows whether links to an app's websites open in the app,** and why not.
+- **`adapt desktop test` tries your app in windows on the phone's desktop.** It opens the app at each window size, takes a
+  picture, runs your saved test steps inside the window, checks for crashes and checks that the app keeps its place when the
+  window changes size. Then it closes the desktop.
 - **`adapt detect inspect` shows the security patch level,** and says when it is older than a fix that matters for a locked
   phone. It also recognizes a kernel with KernelSU, APatch or Magisk built in.
 - **`adapt detect attest` asks the phone's secure hardware whether the bootloader is locked,** and checks the signed answer

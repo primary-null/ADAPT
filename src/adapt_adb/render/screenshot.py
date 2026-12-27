@@ -8,8 +8,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
-
 
 def scale_png_to_jpeg(
     png_bytes: bytes,
@@ -20,6 +18,9 @@ def scale_png_to_jpeg(
 
     Returns (jpeg_bytes, width, height, clamped_max_dimension).
     """
+    # Only the `mcp` extra installs Pillow, and other commands load this module too.
+    from PIL import Image
+
     clamped_max = max(256, min(int(max_dimension), 1280))
     clamped_quality = max(40, min(int(quality), 90))
 

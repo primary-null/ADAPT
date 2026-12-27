@@ -46,7 +46,7 @@
     {
       "path": "docs/showcase/index.html",
       "bytes": 75223,
-      "sha256": "4f7365d5567c54540f2e5a419a7928ea3b5260418d40097749736a501bc2b73a"
+      "sha256": "f618ce3bb5f0d0c428932cb68c66394d6067f316f30eb273ddfa95c6f273eec8"
     },
     {
       "path": "docs/showcase/README.md",
@@ -71,7 +71,7 @@
     {
       "path": "docs/assets/cli-android-versions.provenance.json",
       "bytes": 2648,
-      "sha256": "f39fedaf2e803aebce9b273d723f086d3ffe25882be6059355d9703ec7d53450"
+      "sha256": "a4b68483f7627134fd56b56c3318070a4c79cbbf37764269974ad8bc375bb7b2"
     }
   ]
 }

@@ -55,7 +55,7 @@
   },
   "source": {
     "tree": "src/adapt_adb/**/*.py",
-    "tree_sha256": "4db601be49e698e9753d07bd9a5371a7d0f3e752c11ed921d21ced8efc7291fb",
+    "tree_sha256": "d8eb8290c31fb710ccbe0eb4a8605a3bb1c1cd79958f208a4243da59dd77b1ad",
     "key_files": [
       {
         "path": "src/adapt_adb/android_support.py",

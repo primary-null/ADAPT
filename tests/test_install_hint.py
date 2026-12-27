@@ -45,6 +45,7 @@ def phones(monkeypatch, tmp_path):
 
     monkeypatch.setattr(mcp_tools, "resolve_adb", lambda: Path("/mock/adb"))
     monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("adapt_adb.doctor.preflight_adb_server", lambda *a, **k: None)
     return state
 
 

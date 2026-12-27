@@ -38,6 +38,7 @@ def phone(monkeypatch):
 
     monkeypatch.setattr(mcp_tools, "resolve_adb", lambda: Path("/mock/tool"))
     monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("adapt_adb.doctor.preflight_adb_server", lambda *a, **k: None)
     for module in (observe, agent_tools):
         monkeypatch.setattr(module, "_SLEEP", lambda _s: None)
     return state

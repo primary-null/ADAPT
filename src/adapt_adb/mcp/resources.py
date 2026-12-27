@@ -121,7 +121,7 @@ The loop is **observe, act once, observe again**.
 - Several switches or buttons with the same name? Add `near` with the label of the row you mean, for
   example `text: "Edit"`, `near: "Work"`. It works in `ui_tap_text`, `ui_wait` and `expect`.
 - On a full screen, `ui_summary` with `compact: true` or a `filter` is much shorter. To read small print
-  or check pixels, `screenshot` with `region` returns that part at full resolution.
+  or check pixels, `screenshot` with `region: [x1, y1, x2, y2]` returns that part at full resolution.
 - `key` sends Tab, arrows, function keys and, with `keys`, combinations such as `CTRL+C`. `pinch` zooms.
 - For steps you already know (a login you have done before, the way to one screen), send them in
   one `run_steps` call and give each step that changes the screen an `expect`. The run stops at the

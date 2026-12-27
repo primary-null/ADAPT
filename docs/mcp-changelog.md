@@ -62,7 +62,7 @@ Commit the code, the snapshot and this file together.
   label in the same row or card.
 - `ui_summary` accepts `compact` and `filter`. A clickable node without text carries the text inside it
   as `label`.
-- `screenshot` accepts `region`, which returns that part of the screen at full resolution.
+- `screenshot` accepts `region` (`[x1, y1, x2, y2]`), which returns that part of the screen at full resolution.
 - `observe` results carry `settled_by`: `ui` or `picture`. Screens that Android describes without any
   labels are judged by their picture.
 - `ui_wait` ends within `timeout_s` and takes its last look just before the time is up.

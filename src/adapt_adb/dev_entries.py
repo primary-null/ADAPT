@@ -176,6 +176,7 @@ PROPERTY_BY_NAME = {item.name: item for item in PROPERTIES}
 class CommandContext:
     package: str | None
     user: int
+    change: int | None = None                    # the number of one app compatibility change
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,9 @@ class CommandSpec:
     conflict_check: bool = True                  # False: reset is always safe to run
     restore_note: str = ""
     apply_note: str = ""
+    # For output about every app: it is parsed for one app only, and never quoted in an error.
+    parse_scoped: Callable[[list[str], CommandContext], Parsed | None] | None = None
+    left_over: str | None = None                 # what the applied state becomes when the app is uninstalled
 
 
 def _lines(text: str) -> list[str]:
@@ -398,6 +402,143 @@ def parse_airplane(outputs: list[str]) -> Parsed | None:
     return Parsed("enabled" if lines[0] == "1" else "disabled")
 
 
+# --- app compatibility changes (dumpsys platform_compat) -------------------
+#
+# One line for each change, in the form of CompatChange.toString() in AOSP. Its two maps name every
+# app that has an override, so only the asked app's entries are kept.
+
+MAX_CHANGE_ID = 2**63 - 1
+_CHANGE_LINE = re.compile(r"ChangeId\(([0-9]{1,19})((?:; [^;{}]+(?:\{[^{}]*\})?)*)\)")
+_CHANGE_FIELD = re.compile(r"; ([^;{}]+(?:\{[^{}]*\})?)")
+_CHANGE_NAME = re.compile(r"[A-Za-z0-9_$.]{1,200}")
+_OVERRIDE = re.compile(r"([A-Za-z0-9_.]+)=(true|false|\[-?[0-9]{1,19},-?[0-9]{1,19},(?:true|false)\])")
+_CHANGE_FIELDS = frozenset({
+    "name", "enableSinceTargetSdk", "enableAfterTargetSdk", "disabled", "loggingOnly", "noLogging", "overridable",
+    "packageOverrides", "rawOverrides", "enableIfFlag", "disabledByFlag"})
+
+
+@dataclass(frozen=True)
+class CompatChange:
+    """One change as the phone lists it, with one app's overrides."""
+
+    id: int
+    name: str | None = None
+    since: int | None = None                     # on for apps with this target version or a later one
+    disabled: bool = False                       # off for every app
+    logging_only: bool = False
+    flag_off: bool = False                       # an Android feature flag keeps it off
+    raw: str | None = None                       # the override that was asked for: true, false or [first,last,true]
+    evaluated: str | None = None                 # the override that counts now: true or false
+    understood: bool = True                      # False: the phone printed a rule that ADAPT does not know
+
+    @property
+    def state(self) -> str:
+        """none, on, waiting (kept by Android, but not counting now) or other."""
+        if self.raw is None and self.evaluated is None:
+            return "none"
+        if self.raw in {None, "true"} and self.evaluated == "true":  # Android 11 has no raw overrides
+            return "on"
+        return "waiting" if self.raw == "true" and self.evaluated is None else "other"
+
+
+@dataclass(frozen=True)
+class CompatList:
+    changes: dict[int, CompatChange]
+    unreadable: int                              # lines or repeated changes that could not be read
+    complete: bool                               # False: the answer was cut off, or is no list
+
+
+def _overrides(text: str | None, package: str) -> tuple[bool, str | None]:
+    """Whether the map is well formed, and this app's entry."""
+    if text is None:
+        return True, None
+    entries = _OVERRIDE.findall(text)
+    found = [value for name, value in entries if name == package]
+    return ", ".join(f"{name}={value}" for name, value in entries) == text and len(found) < 2, found[0] if found else None
+
+
+def _compat_change(line: str, package: str) -> CompatChange | None:
+    match = _CHANGE_LINE.fullmatch(line)
+    if match is None or int(match[1]) > MAX_CHANGE_ID:
+        return None
+    fields = [item.partition("=") for item in _CHANGE_FIELD.findall(match[2])]
+    values = {key: value for key, _, value in fields}
+    name = values.get("name")
+    maps = [values.get(key) for key in ("rawOverrides", "packageOverrides")]
+    if len(values) != len(fields) or (name is not None and not _CHANGE_NAME.fullmatch(name)):
+        return None
+    if any(item is not None and not (item.startswith("{") and item.endswith("}")) for item in maps):
+        return None
+    (raw_ok, raw), (evaluated_ok, evaluated) = (_overrides(item and item[1:-1], package) for item in maps)
+    if not raw_ok or not evaluated_ok:
+        return None
+    limits = [values[key] for key in ("enableSinceTargetSdk", "enableAfterTargetSdk") if key in values]
+    number = re.fullmatch(r"[0-9]{1,5}", limits[0]) if len(limits) == 1 else None
+    # Android 11 names the last target version without the change, later versions the first one with it.
+    since = int(number[0]) + ("enableAfterTargetSdk" in values) if number else None
+    return CompatChange(
+        int(match[1]), name, since, "disabled" in values, "loggingOnly" in values, "disabledByFlag" in values, raw, evaluated,
+        understood=not values.keys() - _CHANGE_FIELDS and bool(number or not limits))
+
+
+def parse_compat_changes(text: str, package: str) -> CompatList:
+    """The phone's changes, keeping no other app's name or override."""
+    lines = _lines(text)
+    changes: dict[int, CompatChange] = {}
+    repeated: set[int] = set()
+    unreadable = 0
+    last = None
+    for line in lines:
+        last = _compat_change(line, package)
+        if last is None:
+            unreadable += 1
+            # A line that names a change but cannot be read must not leave another line to speak for it.
+            if number := re.match(r"ChangeId\(([0-9]{1,19})\b", line):
+                repeated.add(int(number[1]))
+        elif last.id in changes:
+            unreadable += 1
+            repeated.add(last.id)
+        else:
+            changes[last.id] = last
+    unreadable += len(repeated & changes.keys())
+    for number_ in repeated:
+        changes.pop(number_, None)
+    return CompatList(changes, unreadable, last is not None and len(text) < MAX_READ_CHARS)
+
+
+def _parse_compat_change(outputs: list[str], ctx: CommandContext) -> Parsed | None:
+    found = parse_compat_changes(_first(outputs), _pkg(ctx))
+    change = found.changes.get(ctx.change) if found.complete and ctx.change is not None else None
+    return Parsed(change.state) if change else None
+
+
+def package_fields(text: str, package: str) -> list[str] | None:
+    """The direct fields of the one block about this app in `dumpsys package`, else None."""
+    # An updated preinstalled app is listed again there, with the factory version it replaced.
+    text = re.split(r"(?m)^Hidden system packages:\s*$", text, maxsplit=1)[0]
+    headers = list(re.finditer(r"(?m)^( *)Package \[" + re.escape(package) + r"\] \([^\r\n)]*\):\s*$", text))
+    if len(headers) != 1:
+        return None
+    indent = len(headers[0][1])
+    fields = []
+    for line in text[headers[0].end():].splitlines():
+        depth = len(line) - len(line.lstrip(" "))
+        if line.strip() and depth <= indent:
+            break
+        if depth == indent + 2:
+            fields.append(line.strip())
+    return fields
+
+
+def installed_users(text: str, package: str) -> int | None:
+    """For how many of the phone's users the app is installed; None when the phone did not say."""
+    fields = package_fields(text, package)
+    if fields is None:
+        return 0 if f"Unable to find package: {package}" in _lines(text) else None
+    found = [re.search(r" installed=(true|false)\b", line) for line in fields if re.match(r"User [0-9]{1,5}: ", line)]
+    return None if not found or None in found else sum(match[1] == "true" for match in found if match)
+
+
 def _user_args(ctx: CommandContext) -> Argv:
     return ["--user", str(ctx.user)]
 
@@ -518,7 +659,20 @@ COMMANDS: tuple[CommandSpec, ...] = (
         applied_rule=enum("enabled"),
     ),
 )
-COMMAND_BY_NAME = {item.name: item for item in COMMANDS}
+# One change for one app. It is not in COMMANDS because it needs the change's number, which only a
+# trial has. The reset takes away exactly this app's override of this change.
+COMPAT_CHANGE = CommandSpec(
+    "compat_change", "compatibility", "package", False,
+    read=lambda ctx: [["dumpsys", "platform_compat"]],
+    parse=lambda outputs: None,
+    parse_scoped=_parse_compat_change,
+    apply=lambda ctx, value: [["am", "compat", "enable", str(ctx.change), _pkg(ctx)]],
+    restore=lambda ctx, value: [["am", "compat", "enable" if value == "on" else "reset", str(ctx.change), _pkg(ctx)]],
+    original_rule=enum("none"),
+    applied_rule=enum("on"),
+    left_over="waiting",
+)
+COMMAND_BY_NAME = {item.name: item for item in (*COMMANDS, COMPAT_CHANGE)}
 
 
 def _set_debug_app(state: str) -> Argv:

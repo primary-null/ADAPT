@@ -44,6 +44,14 @@ def _device_leases_in_a_temporary_folder(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_phone_is_asked_whether_it_is_locked(monkeypatch):
+    """After a failed step ADAPT asks the phone whether it was locked. tests/test_screen_lock.py covers that."""
+    from adapt_adb import screen_lock
+
+    monkeypatch.setattr(screen_lock, "phone_state", lambda adb, serial: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_direct_windows_listener_answers(monkeypatch):
     """Tests describe the adb server through faked `netstat` and process queries. The direct
     Windows calls would describe the computer running the tests instead, so they give no answer

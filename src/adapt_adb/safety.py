@@ -618,6 +618,7 @@ _URI_WORD = f"'{_URI_BODY_PATTERN}{{1,{MAX_URI_LENGTH}}}'"
 _COORD = r"[0-9]{1,5}"
 _INSTRUMENT = ("shell", "am", "instrument", "-w", "-r")
 _START_VIEW = ("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d")
+_START_LAUNCHER = ("shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
 _RESOLVE = (
     "shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER",
@@ -635,14 +636,40 @@ def _shape(*tokens: str | re.Pattern[str]) -> tuple[re.Pattern[str], ...]:
 _PKG = re.compile(_PACKAGE_PATTERN)
 _COMPONENT = re.compile(f"{_PACKAGE_PATTERN}/{_CLASS_PATTERN}")
 _PERMISSION_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
+TRACE_FLOW_PATH = re.compile(r"/data/misc/perfetto-traces/adapt-flow-[a-f0-9]{32}\.pftrace")
 
 # name -> the exact tokens after `adb [-s SERIAL]`. A token that is a compiled pattern must match in full.
 AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
+    "trace_query": _shape("shell", "-T", "perfetto", "--query"),
+    "trace_start": _shape("shell", "-T", "perfetto", "--txt", "-c", "-", "-o", TRACE_FLOW_PATH),
+    "trace_dir": _shape("shell", "-T", "test", "-x", "/data/misc/perfetto-traces"),
+    "trace_absent": _shape("shell", "-T", "test", "!", "-e", TRACE_FLOW_PATH),
+    "trace_no_symlink": _shape("shell", "-T", "test", "!", "-L", TRACE_FLOW_PATH),
+    "trace_size": _shape("shell", "-T", "stat", "-c", "%s", TRACE_FLOW_PATH),
+    "trace_remove": _shape("shell", "-T", "rm", "-f", TRACE_FLOW_PATH),
+    "trace_serial": _shape("shell", "-T", "getprop", "ro.serialno"),
+    "trace_build": _shape("shell", "-T", "getprop", "ro.build.fingerprint"),
+    "trace_user": _shape("shell", "-T", "am", "get-current-user"),
+    "trace_uid": _shape("shell", "-T", "pm", "list", "packages", "-U", "--user", re.compile(r"[0-9]{1,5}"), _PKG),
+    "trace_package": _shape("shell", "-T", "dumpsys", "package", _PKG),
+    "trace_power": _shape("shell", "-T", "dumpsys", "power"),
+    "trace_policy": _shape("shell", "-T", "dumpsys", "window", "policy"),
+    "trace_animation": _shape("shell", "-T", "settings", "get", "global",
+                              re.compile(r"window_animation_scale|transition_animation_scale|animator_duration_scale")),
+    "trace_clock": _shape("shell", "-T", "cat", "/proc/uptime"),
+    "network_open": _shape("shell", "-T", "nc", "-w", "10", re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?"),
+                           re.compile(r"[1-9][0-9]{0,4}")),
     "launcher_resolve": _shape(*_RESOLVE, _PKG),
     "app_start": _shape("shell", "am", "start", "-n", _COMPONENT),
     "app_start_wait": _shape("shell", "am", "start", "-W", "-n", _COMPONENT),
+    "app_return": _shape("shell", "am", "start", "-f", "0x10200000", "-n", _COMPONENT),
+    "app_return_launcher": _shape(*_START_LAUNCHER, "-f", "0x10200000", "-n", _COMPONENT),
+    "app_return_launcher_package": _shape(*_START_LAUNCHER, "-f", "0x10200000", "-n", _COMPONENT, "-p", _PKG),
     "app_force_stop": _shape("shell", "am", "force-stop", _PKG),
+    "app_kill_background": _shape("shell", "am", "kill", "--user", re.compile(r"[0-9]{1,5}"), _PKG),
     "app_pid": _shape("shell", "pidof", _PKG),
+    "memory_process_stat": _shape("shell", "cat", re.compile(r"/proc/[1-9][0-9]{0,9}/stat")),
+    "memory_services": _shape("shell", "dumpsys", "activity", "services", _PKG),
     "activity_resumed": _shape("shell", "dumpsys", "activity", "activities"),
     "activity_exit_info": _shape("shell", "dumpsys", "activity", "exit-info", _PKG),
     "device_sdk": _shape("shell", "getprop", "ro.build.version.sdk"),
@@ -802,6 +829,7 @@ _DEV_SLOTS: dict[str, re.Pattern[str]] = {
     "nightmode": re.compile(r"yes|no|auto"),
     "bool": re.compile(r"true|false"),
     "enabledisable": re.compile(r"enable|disable"),
+    "change": re.compile(r"[1-9][0-9]{0,18}"),
 }
 
 # (shape id, device argv after `adb -s SERIAL`).  `<slot>` marks a variable word.
@@ -811,6 +839,7 @@ _DEV_SHAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("current-user", ("shell", "am", "get-current-user")),
     ("settings-get", ("shell", "settings", "get", "<table>", "<key>")),
     ("settings-get-user", ("shell", "settings", "--user", "<user>", "get", "<table>", "<key>")),
+    ("notes-overlay-read", ("shell", "cmd", "overlay", "list", "--user", "<user>", "com.android.role.notes.enabled")),
     ("settings-put", ("shell", "settings", "put", "<table>", "<key>", "<value>")),
     ("settings-put-user", ("shell", "settings", "--user", "<user>", "put", "<table>", "<key>", "<value>")),
     ("settings-delete", ("shell", "settings", "delete", "<table>", "<key>")),
@@ -846,6 +875,10 @@ _DEV_SHAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("page-size", ("shell", "getconf", "PAGE_SIZE")),
     ("features-read", ("shell", "pm", "list", "features")),
     ("device-policy-read", ("shell", "dumpsys", "device_policy")),
+    # One numbered compatibility change of one app; a change's name and the "-all" forms have no shape.
+    ("compat-read", ("shell", "dumpsys", "platform_compat")),
+    ("compat-enable", ("shell", "am", "compat", "enable", "<change>", "<pkg>")),
+    ("compat-reset", ("shell", "am", "compat", "reset", "<change>", "<pkg>")),
 )
 _DEV_SHAPE_IDS = frozenset(name for name, _ in _DEV_SHAPES)
 _DEV_WRITE_SHAPES = frozenset({
@@ -853,7 +886,7 @@ _DEV_WRITE_SHAPES = frozenset({
     "wm-density-reset", "battery-unplug", "battery-reset", "deviceidle-force", "deviceidle-unforce",
     "debug-app-set", "debug-app-set-wait", "debug-app-clear", "package-compile", "package-compile-reset",
     "uimode-set", "standby-bucket-set", "appops-set", "app-locales-set", "app-locales-clear", "netpolicy-set",
-    "airplane-set",
+    "airplane-set", "compat-enable", "compat-reset",
 })
 
 

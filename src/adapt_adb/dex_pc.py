@@ -22,6 +22,9 @@ from typing import Any
 import typer
 
 from adapt_adb import dev_options
+from adapt_adb import desktop_open as _desktop_open  # noqa: F401  (registers desktop open and dex open)
+from adapt_adb import desktop_verify as _desktop_verify  # noqa: F401  (registers desktop verify)
+from adapt_adb import desktop_windows as _desktop_windows  # noqa: F401  (registers desktop app)
 from adapt_adb import dex_receiver as _dex_receiver  # noqa: F401  (registers the receiver-* commands on dex_app)
 from adapt_adb.dex import (
     CLASSIFICATION_DISPLAY_FLAGS,

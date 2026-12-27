@@ -23,8 +23,9 @@ import subprocess
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, dataclass
+from dataclasses import replace as dataclass_replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -42,6 +43,8 @@ from adapt_adb.safety import match_dev_options_shell
 
 
 SCHEMA_VERSION = 2
+TRIAL_SCHEMA_VERSION = 3  # one control of TRIAL_PROFILES, written with several values in turn
+CHANGE_SCHEMA_VERSION = 4  # as 3, for one app compatibility change of one app
 LEGACY_SCHEMA_VERSION = 1
 ADB_TIMEOUT_SECONDS = 10
 MAX_SNAPSHOT_BYTES = 1_000_000
@@ -101,8 +104,18 @@ _V1_TOP_KEYS = {
     "settings", "errors", "conflicts",
 }
 _V2_TOP_KEYS = _V1_TOP_KEYS | {"package", "options", "api_level", "transport"}
+_V4_TOP_KEYS = _V2_TOP_KEYS | {"change_id"}
 _V1_ENTRY_KEYS = {"name", "table", "key", "user", "original", "applied_value", "changed", "attempted", "applied", "state"}
 _V2_ENTRY_KEYS = _V1_ENTRY_KEYS | {"kind", "scope"}
+_V3_ENTRY_KEYS = _V2_ENTRY_KEYS | {"previous_value"}
+_CHANGE_PROFILES = {prof.CHANGE_PROFILE.name: prof.CHANGE_PROFILE}
+# For each snapshot version: its fields, the fields of a setting, and the profiles it may name.
+_SCHEMAS = {
+    LEGACY_SCHEMA_VERSION: (_V1_TOP_KEYS, _V1_ENTRY_KEYS, prof.PROFILE_BY_NAME),
+    SCHEMA_VERSION: (_V2_TOP_KEYS, _V2_ENTRY_KEYS, prof.PROFILE_BY_NAME),
+    TRIAL_SCHEMA_VERSION: (_V2_TOP_KEYS, _V3_ENTRY_KEYS, prof.TRIAL_PROFILE_BY_NAME),
+    CHANGE_SCHEMA_VERSION: (_V4_TOP_KEYS, _V3_ENTRY_KEYS, _CHANGE_PROFILES),
+}
 
 
 @dataclass(frozen=True)
@@ -178,7 +191,7 @@ def _resolve_adb_path(adb_path: Path | str | None) -> Path:
     return Path(resolved)
 
 
-def _run_process(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+def _run_process(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         args,
         capture_output=True,
@@ -188,10 +201,10 @@ def _run_process(args: list[str], timeout: int) -> subprocess.CompletedProcess[s
     )
 
 
-def _run_adb(adb_path: Path, serial: str, device_args: list[str]) -> str:
+def _run_adb(adb_path: Path, serial: str, device_args: list[str], *, timeout: float = ADB_TIMEOUT_SECONDS) -> str:
     command = [str(adb_path), "-s", _validate_serial(serial), *device_args]
     try:
-        result = _run_process(command, ADB_TIMEOUT_SECONDS)
+        result = _run_process(command, timeout)
     except subprocess.TimeoutExpired as exc:
         raise AdbCommandError("timeout", "adb command timed out.") from exc
     except FileNotFoundError as exc:
@@ -210,19 +223,27 @@ def _run_adb(adb_path: Path, serial: str, device_args: list[str]) -> str:
     return stdout.strip()
 
 
-def _run_checked(adb_path: Path, serial: str, device_args: list[str]) -> str:
+def _run_checked(
+    adb_path: Path, serial: str, device_args: list[str], *, timeout: float = ADB_TIMEOUT_SECONDS
+) -> str:
     """Run a device command only when it matches an allowlisted argv shape."""
     if match_dev_options_shell(device_args) is None:
         raise DevOptionsError("untrusted_operation", "Device command is not an allowlisted shape.")
-    return _run_adb(adb_path, serial, device_args)
+    return _run_adb(adb_path, serial, device_args, timeout=timeout)
 
 
-def _reader(adb: Path, serial: str):
+def _reader(adb: Path, serial: str, *, deadline: float | None = None):
     """A never-raising reader for the detection and catalog modules: (ok, text or failure kind)."""
 
     def read(args: list[str]) -> tuple[bool, str]:
         try:
-            return True, _run_checked(adb, serial, args)[: ent.MAX_READ_CHARS]
+            timeout = ADB_TIMEOUT_SECONDS
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False, "time_budget_reached"
+                timeout = min(timeout, remaining)
+            return True, _run_checked(adb, serial, args, timeout=timeout)[: ent.MAX_READ_CHARS]
         except UnicodeDecodeError:
             return False, "malformed_value"
         except DevOptionsError as exc:
@@ -312,8 +333,9 @@ def _read_command(adb_path: Path, serial: str, spec: ent.CommandSpec, ctx: ent.C
         try:
             outputs.append(_run_checked(adb_path, serial, ["shell", *argv])[: ent.MAX_READ_CHARS])
         except AdbCommandError as exc:
-            return {"status": exc.kind, "value": None, "detail": str(exc)}
-    parsed = spec.parse(outputs)
+            detail = "the phone did not answer as expected" if spec.parse_scoped else str(exc)
+            return {"status": exc.kind, "value": None, "detail": detail}
+    parsed = spec.parse_scoped(outputs, ctx) if spec.parse_scoped else spec.parse(outputs)
     if parsed is None:
         return {"status": "malformed", "value": None, "detail": "the command output was not in the expected form"}
     return {"status": "observed", "value": parsed.value, "detail": None, "extras": parsed.extras}
@@ -340,6 +362,8 @@ class _Handler:
     verify_restore = True
     conflict_check = True
     restore_note = ""
+    trial: ent.ValueRule | None = None  # the values a several-value trial may write
+    left_over: str | None = None  # what the applied value becomes when the app is uninstalled
 
     def __init__(self, adb: Path, serial: str, user: int):
         self.adb, self.serial, self.user = adb, serial, user
@@ -441,11 +465,12 @@ class _PropertyHandler(_Handler):
 class _CommandHandler(_Handler):
     kind = "command"
 
-    def __init__(self, adb: Path, serial: str, user: int, spec: ent.CommandSpec, package: str | None):
+    def __init__(self, adb: Path, serial: str, user: int, spec: ent.CommandSpec, package: str | None, change: int | None = None):
         super().__init__(adb, serial, user)
         self.spec = spec
-        self.ctx = ent.CommandContext(package=package, user=user)
-        self.label = self.read_label = spec.name
+        self.ctx = ent.CommandContext(package=package, user=user, change=change)
+        self.label = self.read_label = spec.name if change is None else f"compatibility change {change}"
+        self.left_over = spec.left_over
         self.exact_restore = spec.exact_restore
         self.verify_restore = spec.verify_restore
         self.conflict_check = spec.conflict_check
@@ -468,6 +493,9 @@ class _CommandHandler(_Handler):
             _run_checked(self.adb, self.serial, ["shell", *argv])
 
     def write(self, value: str) -> None:
+        if self.trial is not None and self.trial.accepts(value):
+            self._run(self.spec.restore(self.ctx, value))  # the restore command takes every state, "default" too
+            return
         if not self.spec.applied_rule.accepts(value):
             raise DevOptionsError("malformed_value", "Command value is not allowlisted.")
         self._run(self.spec.apply(self.ctx, value))
@@ -487,15 +515,28 @@ class _CommandHandler(_Handler):
 
 
 def _handler_for(
-    adb: Path, serial: str, user: int, kind: str, name: str, package: str | None
+    adb: Path, serial: str, user: int, kind: str, name: str, package: str | None, change: int | None = None
 ) -> _Handler:
     if kind == "setting" and name in _SETTING_BY_NAME:
         return _SettingHandler(adb, serial, user, _SETTING_BY_NAME[name])
     if kind == "property" and name in ent.PROPERTY_BY_NAME:
         return _PropertyHandler(adb, serial, user, ent.PROPERTY_BY_NAME[name])
     if kind == "command" and name in ent.COMMAND_BY_NAME:
-        return _CommandHandler(adb, serial, user, ent.COMMAND_BY_NAME[name], package)
+        return _CommandHandler(adb, serial, user, ent.COMMAND_BY_NAME[name], package, change)
     raise DevOptionsError("untrusted_setting", "Entry is not allowlisted.", failure_id="devopts.snapshot_untrusted")
+
+
+def _loaded_catalog() -> dict[str, Any]:
+    catalog = dev_catalog.load_catalog()
+    if catalog.get("ok") is False:
+        raise DevOptionsError("catalog_unavailable", catalog["message"])
+    return catalog
+
+
+def _known_api(api: int | None) -> int:
+    if api is None:
+        raise DevOptionsError("api_unavailable", "The phone's reported API level could not be read.")
+    return api
 
 
 def _read_identity(adb_path: Path, serial: str) -> DeviceIdentity:
@@ -540,8 +581,8 @@ def _catalog_reads(adb: Path, serial: str, identity: DeviceIdentity, detection: 
     """Read every catalog entry that has an allowlisted read command for this device, within a time budget."""
     api, oem = detection.get("api_level"), detection.get("oem")
     plan = dev_catalog.plan_reads(api, oem, identity.android_user)
-    read = _reader(adb, serial)
     deadline = time.monotonic() + CATALOG_READ_SECONDS
+    read = _reader(adb, serial, deadline=deadline)
     results: list[dict[str, Any]] = []
     for item in plan:
         if item["skipped"] is not None:
@@ -557,9 +598,13 @@ def _catalog_reads(adb: Path, serial: str, identity: DeviceIdentity, detection: 
             if not ok:
                 failed = text
                 break
+            if not text or (argv[0] == "settings" and text == "null"):
+                failed = "empty" if not text else "absent"
+                break
             texts.append(text)
         if failed is not None:
-            results.append({"id": item["id"], "status": "error", "reason": failed, "value": None})
+            status = "not_read" if failed in {"time_budget_reached", "empty", "absent"} else "error"
+            results.append({"id": item["id"], "status": status, "reason": failed, "value": None})
         else:
             results.append({"id": item["id"], "status": "observed", "reason": None, "value": dev_catalog.bound_value(texts)})
     counts = {name: sum(1 for r in results if r["status"] == name) for name in ("observed", "error", "skipped", "not_read")}
@@ -837,6 +882,21 @@ def _device_lock(identity: DeviceIdentity) -> Iterator[None]:
         handle.close()
 
 
+def _transaction_lock(identity: DeviceIdentity, locked_for: DeviceIdentity | None) -> AbstractContextManager[None]:
+    """The phone's lock, or nothing when the caller already holds it for exactly this phone.
+
+    The lock is not re-entrant. A caller that keeps it over several transactions says so with
+    ``locked_for``; a phone, build or user other than that one is refused.
+    """
+    if locked_for is None:
+        return _device_lock(identity)
+    if identity != locked_for:
+        raise DevOptionsError(
+            "identity_mismatch", "The phone, its Android build or its current user is not the one this run started with."
+        )
+    return nullcontext()
+
+
 # --------------------------------------------------------------------------
 # Apply
 # --------------------------------------------------------------------------
@@ -846,9 +906,12 @@ def _handler_for_entry(
     adb: Path, serial: str, entry: dict[str, Any], document: dict[str, Any]
 ) -> _Handler:
     user = document["device"]["android_user"]
-    return _handler_for(
-        adb, serial, user, entry.get("kind", "setting"), entry["name"], document.get("package")
+    handler = _handler_for(
+        adb, serial, user, entry.get("kind", "setting"), entry["name"], document.get("package"), document.get("change_id")
     )
+    if document["schema_version"] in (TRIAL_SCHEMA_VERSION, CHANGE_SCHEMA_VERSION):
+        handler.trial = _SCHEMAS[document["schema_version"]][2][document["profile"]].steps[0].trial
+    return handler
 
 
 def _rollback_apply(
@@ -982,7 +1045,8 @@ def _build_entry(handler: _Handler, step: prof.StepSpec, identity: DeviceIdentit
     present, original = handler.original(observation)
     applied = _planned_value(step, original, observation.get("extras", {}), api, package)
     rule = (
-        handler.spec.rule if handler.kind == "setting"
+        step.trial if step.trial is not None
+        else handler.spec.rule if handler.kind == "setting"
         else handler.spec.applied if handler.kind == "property"
         else handler.spec.applied_rule
     )
@@ -1014,6 +1078,16 @@ def _build_entry(handler: _Handler, step: prof.StepSpec, identity: DeviceIdentit
     }
 
 
+def _plan_entries(
+    steps: list[prof.StepSpec], adb: Path, serial: str, identity: DeviceIdentity, package: str | None, api: int | None
+) -> list[dict[str, Any]]:
+    """Read each step's original value and the value a profile would write; changes nothing."""
+    return [
+        _build_entry(_handler_for(adb, serial, identity.android_user, step.kind, step.entry, package), step, identity, package, api)
+        for step in steps
+    ]
+
+
 @operation("Applying test profile")
 def apply_profile(
     profile: str,
@@ -1023,12 +1097,13 @@ def apply_profile(
     adb_path: Path | str | None = None,
     package: str | None = None,
     options: list[str] | tuple[str, ...] | None = None,
+    locked_for: DeviceIdentity | None = None,
 ) -> dict[str, Any]:
     """Apply one bounded profile after exclusively creating its recovery snapshot.
 
     ``package`` scopes the per-app steps of profiles that take one; ``options``
     selects the optional steps a profile lists.  Both are validated and recorded
-    in the snapshot.
+    in the snapshot.  ``locked_for`` names the phone whose lock the caller holds.
     """
     spec = prof.PROFILE_BY_NAME.get(profile) if isinstance(profile, str) else None
     if spec is None:
@@ -1055,11 +1130,8 @@ def apply_profile(
             f"No step of {spec.name} applies at API {api} with the chosen options, so nothing was changed.",
         )
     identity = _read_identity(adb, serial)
-    with _device_lock(identity):
-        entries: list[dict[str, Any]] = []
-        for step in steps:
-            handler = _handler_for(adb, serial, identity.android_user, step.kind, step.entry, pkg)
-            entries.append(_build_entry(handler, step, identity, pkg, api))
+    with _transaction_lock(identity, locked_for):
+        entries = _plan_entries(steps, adb, serial, identity, pkg, api)
         now = _utc_now()
         document: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -1153,7 +1225,113 @@ def apply_profile(
 
 
 # --------------------------------------------------------------------------
-# Snapshot validation (schema 1 and 2)
+# Several values of one control, under one snapshot
+# --------------------------------------------------------------------------
+
+
+def _trial_control(
+    profile: str, adb: Path, serial: str, user: int, package: str | None = None, change: int | None = None
+) -> tuple[prof.StepSpec, _Handler]:
+    step = (_CHANGE_PROFILES if change is not None else prof.TRIAL_PROFILE_BY_NAME)[profile].steps[0]
+    handler = _handler_for(adb, serial, user, step.kind, step.entry, package, change)
+    handler.trial = step.trial
+    return step, handler
+
+
+def _trial_original(step: prof.StepSpec, handler: _Handler, observation: dict[str, Any]) -> tuple[bool, str | None]:
+    present, value = handler.original(observation)
+    if step.originals is not None and not step.originals.accepts(value):
+        raise DevOptionsError(
+            "unsupported_state", f"The current state of {step.entry} ({value}) is not one this trial can change, so nothing was changed.")
+    return present, value
+
+
+def read_trial(profile: str, serial: str, identity: DeviceIdentity, *, adb_path: Path) -> dict[str, Any]:
+    """The control's original as a snapshot records it, plus what else the read told. Changes nothing.
+
+    Refuses an original that cannot be put back exactly.
+    """
+    step, handler = _trial_control(profile, adb_path, serial, identity.android_user)
+    observation = handler.read()
+    present, value = _trial_original(step, handler, observation)
+    return {"present": present, "value": value, "extras": observation.get("extras", {})}
+
+
+def trial_value_holds(
+    profile: str, value: str, serial: str, identity: DeviceIdentity, *, adb_path: Path,
+    package: str | None = None, change: int | None = None,
+) -> bool | None:
+    """Whether the phone still holds the trial's value; None when it could not be read."""
+    _, handler = _trial_control(profile, adb_path, serial, identity.android_user, package, change)
+    observed = handler.read()
+    if observed["status"] not in {"observed", "missing"}:
+        return None
+    return handler.matches_applied(observed, value)
+
+
+def write_trial_value(
+    profile: str, value: str, serial: str, snapshot: Path, *, first: bool, adb_path: Path, locked_for: DeviceIdentity,
+    package: str | None = None, change: int | None = None,
+) -> None:
+    """Write one value of a trial and read it back.
+
+    The first call saves the original in a new snapshot. Later calls keep that original and record
+    both the new value and the one it replaces, so a cut-off write can still be put back. Nothing
+    is rolled back here: the caller restores once, at the end. ``package`` and ``change`` name the
+    app and the number of an app compatibility change.
+    """
+    if _read_identity(adb_path, serial) != locked_for:
+        raise DevOptionsError(
+            "identity_mismatch", "The phone, its Android build or its current user is not the one this run started with.")
+    step, handler = _trial_control(profile, adb_path, serial, locked_for.android_user, package, change)
+    if step.trial is None or not step.trial.accepts(value):
+        raise DevOptionsError("malformed_value", f"The value planned for {handler.label} is outside the allowed set.")
+    if first:
+        entry = _build_entry(handler, dataclass_replace(step, value=value), locked_for, package, None)
+        _trial_original(step, handler, {"status": "observed" if entry["original"]["present"] else "missing", "value": entry["original"]["value"]})
+        now = _utc_now()
+        document: dict[str, Any] = {
+            "schema_version": TRIAL_SCHEMA_VERSION, "created_at": now, "updated_at": now, "profile": profile,
+            "status": "prepared", "target_serial": serial, "device": asdict(locked_for), "package": package, "options": [],
+            "api_level": None, "transport": _transport(serial), "settings": [{**entry, "previous_value": None}],
+            "errors": [], "conflicts": [],
+        }
+        if change is not None:
+            document.update(schema_version=CHANGE_SCHEMA_VERSION, change_id=change)
+        _create_snapshot(snapshot, document)
+        entry = document["settings"][0]
+    else:
+        document = _load_snapshot(snapshot)
+        entry = document["settings"][0]
+        if document["profile"] != profile or DeviceIdentity(**document["device"]) != locked_for:
+            raise DevOptionsError("identity_mismatch", "The snapshot does not belong to this trial.")
+        if not entry["applied"] or not handler.matches_applied(handler.read(), entry["applied_value"]):
+            raise DevOptionsError("rollback_conflict", f"{handler.label} no longer holds the value ADAPT wrote.",
+                                  failure_id="devopts.restore_conflict")
+        entry.update(previous_value=entry["applied_value"], applied_value=value)
+    document["status"] = "applying"
+    entry.update(attempted=True, applied=False, state="pending")
+    _save_snapshot(snapshot, document)
+    handler.write(value)
+    if not handler.matches_applied(handler.read(), value):
+        raise DevOptionsError("readback_failed", f"Apply readback failed for {handler.label}.")
+    document["status"] = "applied"
+    entry.update(applied=True, state="applied")
+    _save_snapshot(snapshot, document)
+
+
+def _holds_ours(handler: _Handler, observed: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Whether the phone holds the value ADAPT wrote or, after a cut-off write, the one before it."""
+    if handler.matches_applied(observed, entry["applied_value"]):
+        return True
+    if handler.left_over is not None and observed["value"] == handler.left_over:
+        return True
+    previous = entry.get("previous_value")
+    return previous is not None and not entry["applied"] and handler.matches_applied(observed, previous)
+
+
+# --------------------------------------------------------------------------
+# Snapshot validation (schema 1 to 4)
 # --------------------------------------------------------------------------
 
 
@@ -1306,6 +1484,13 @@ def _validate_entry(
         raise DevOptionsError("malformed_snapshot", "Snapshot setting user is invalid.")
     if entry.get("scope") != scope:
         raise DevOptionsError("malformed_snapshot", "Snapshot setting scope is invalid.")
+    if step.trial is not None:
+        rule = step.trial
+        previous = entry["previous_value"]
+        if step.originals is not None and not step.originals.accepts(value):
+            raise DevOptionsError("malformed_snapshot", "Snapshot original value is invalid.")
+        if previous is not None and not rule.accepts(previous):
+            raise DevOptionsError("untrusted_value", "Snapshot earlier value is not allowlisted.")
     applied = entry["applied_value"]
     fixed_ok = step.value is None or applied == step.value
     if not isinstance(applied, str) or not rule.accepts(applied) or not fixed_ok or not derived_ok:
@@ -1321,13 +1506,15 @@ def _validate_entry(
 
 
 def _validate_snapshot(document: Any) -> dict[str, Any]:
-    if not isinstance(document, dict) or set(document) not in (_V1_TOP_KEYS, _V2_TOP_KEYS):
+    if not isinstance(document, dict) or set(document) not in (_V1_TOP_KEYS, _V2_TOP_KEYS, _V4_TOP_KEYS):
         raise DevOptionsError("malformed_snapshot", "Snapshot fields are invalid.")
     version = document["schema_version"]
-    keys = _V1_TOP_KEYS if version == LEGACY_SCHEMA_VERSION else _V2_TOP_KEYS if version == SCHEMA_VERSION else None
-    if keys is None or set(document) != keys or type(version) is not int:
+    if type(version) is not int or version not in _SCHEMAS or set(document) != _SCHEMAS[version][0]:
         raise DevOptionsError("malformed_snapshot", "Unsupported snapshot schema.")
-    profile = prof.PROFILE_BY_NAME.get(document["profile"]) if isinstance(document["profile"], str) else None
+    keys, entry_keys, known = _SCHEMAS[version]
+    if version == CHANGE_SCHEMA_VERSION and not (type(document["change_id"]) is int and 0 < document["change_id"] <= ent.MAX_CHANGE_ID):
+        raise DevOptionsError("malformed_snapshot", "Snapshot change number is invalid.")
+    profile = known.get(document["profile"]) if isinstance(document["profile"], str) else None
     if profile is None or document["status"] not in _SNAPSHOT_STATUSES:
         raise DevOptionsError("malformed_snapshot", "Snapshot profile or status is invalid.")
     if version == LEGACY_SCHEMA_VERSION and profile.name not in prof.LEGACY_PROFILE_NAMES:
@@ -1342,7 +1529,6 @@ def _validate_snapshot(document: Any) -> dict[str, Any]:
     if not isinstance(entries, list) or len(entries) != len(steps):
         raise DevOptionsError("malformed_snapshot", "Snapshot settings are invalid.")
     by_name = {step.entry: step for step in steps}
-    entry_keys = _V1_ENTRY_KEYS if version == LEGACY_SCHEMA_VERSION else _V2_ENTRY_KEYS
     seen: set[str] = set()
     for entry in entries:
         name = entry.get("name") if isinstance(entry, dict) else None
@@ -1360,6 +1546,18 @@ def _validate_snapshot(document: Any) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
+def _change_app_installed(adb: Path, serial: str, document: dict[str, Any]) -> bool | None:
+    """For a compatibility change: whether its app is still on the phone. None when unknown or not asked."""
+    if document["schema_version"] != CHANGE_SCHEMA_VERSION:
+        return None
+    try:
+        text = _run_checked(adb, serial, ["shell", "dumpsys", "package", document["package"]])
+    except DevOptionsError:
+        return None
+    users = ent.installed_users(text, document["package"])
+    return None if users is None else users > 0
+
+
 @operation("Restoring test profile")
 def restore_snapshot(
     serial: str,
@@ -1367,13 +1565,15 @@ def restore_snapshot(
     *,
     adb_path: Path | str | None = None,
     accept_uncertain: bool = False,
+    locked_for: DeviceIdentity | None = None,
 ) -> dict[str, Any]:
     """Restore a snapshot only when identity and expected applied values still match.
 
     ``accept_uncertain`` lets an entry whose write was attempted but never
     acknowledged (for example after a host crash) be restored when the device
-    currently holds exactly the value ADAPT intended to write.  Schema 1 and
-    schema 2 snapshots are both accepted.
+    currently holds exactly the value ADAPT intended to write, or the trial
+    value it replaces.  Schema 1 to 4 snapshots are accepted.  ``locked_for`` names the phone whose
+    lock the caller holds.
     """
     serial = _validate_serial(serial)
     path = Path(snapshot)
@@ -1386,7 +1586,7 @@ def restore_snapshot(
             "identity_mismatch", "Snapshot device/build/user identity does not match the target."
         )
 
-    with _device_lock(current_identity):
+    with _transaction_lock(current_identity, locked_for):
         # Another restore can complete while this invocation waits for identity
         # probes. Revalidate the durable transaction after acquiring its lock.
         document = _load_snapshot(path)
@@ -1400,7 +1600,7 @@ def restore_snapshot(
             handler = _handler_for_entry(adb, serial, entry, document)
             observed = handler.read()
             uncertain = entry["attempted"] and not entry["applied"]
-            holds_applied = handler.matches_applied(observed, entry["applied_value"])
+            holds_applied = _holds_ours(handler, observed, entry)
             if handler.matches_original(observed, entry["original"]):
                 entry.update(applied=False, attempted=False, state="already_restored")
             elif holds_applied and (entry["applied"] or accept_uncertain):
@@ -1457,7 +1657,7 @@ def restore_snapshot(
                     entry.update(applied=False, attempted=False, state="already_restored")
                     _save_snapshot(path, document)
                     continue
-                if not handler.matches_applied(observed, entry["applied_value"]):
+                if not _holds_ours(handler, observed, entry):
                     if observed["status"] == "observed":
                         reason = f"{handler.label}: changed during restore; left untouched"
                     else:
@@ -1509,6 +1709,12 @@ def restore_snapshot(
                     document["errors"].append(str(rollback_exc))
             document["status"] = "restore_failed"
             _save_snapshot(path, document)
+            if document["schema_version"] == CHANGE_SCHEMA_VERSION:
+                gone = " The app is no longer installed." if _change_app_installed(adb, serial, document) is False else ""
+                raise DevOptionsError(
+                    "restore_failed", f"The change could not be taken back.{gone} The snapshot was kept. Details: {' '.join(str(exc).split())[:120]}",
+                    document, failure_id="app.compat_not_restored",
+                ) from exc
             auto_blocker = _samsung_auto_blocker(adb, serial)
             raise DevOptionsError(
                 "restore_failed",
@@ -1548,6 +1754,9 @@ def restore_snapshot(
 
         document["status"] = "restored"
         _save_snapshot(path, document)
+        app_installed = _change_app_installed(adb, serial, document)
+        if app_installed is False:
+            extra += " The app is no longer installed, and no override of this change is left for it."
         return {
             "ok": True,
             "command": "dev-options restore",
@@ -1556,6 +1765,7 @@ def restore_snapshot(
             "restored": restored_names,
             "accepted_uncertain": accepted_names,
             "approximate_restore": approximate,
+            **({"app_installed": app_installed} if app_installed is not None else {}),
             "note": "Readback matched the snapshot; the snapshot was retained as recovery evidence." + extra,
         }
 
@@ -1619,7 +1829,7 @@ def _render_inspection(report: dict[str, Any]) -> str:
         counts = reads["counts"]
         lines.append(
             f"Catalog reads: {counts['observed']} observed, {counts['error']} failed, "
-            f"{counts['skipped']} without an allowlisted read, {counts['not_read']} not read (time budget)."
+            f"{counts['skipped']} without an allowlisted read, {counts['not_read']} without a value."
         )
         for item in reads["entries"]:
             if item["status"] == "observed":
@@ -1651,13 +1861,16 @@ def _render_profiles(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _emit_error(exc: DevOptionsError, *, json_output: bool = False, command: str = "dev-options") -> None:
+def _emit_error(
+    exc: DevOptionsError, *, json_output: bool = False, command: str = "dev-options",
+    report: dict[str, Any] | None = None,
+) -> None:
     # The first line and the JSON keys are unchanged; failure guidance is added after
     # them (stderr in human mode, an additive `failure` key in JSON mode).
     failure_id = classify(exc, area="dev_options")
     context = FailureContext.from_runtime(command=command)
     if json_output:
-        payload = {"ok": False, "error": exc.kind, "message": str(exc)}
+        payload = {**(report or {}), "ok": False, "error": exc.kind, "message": str(exc)}
         typer.echo(json.dumps(attach_failure(payload, failure_id, context)))
     else:
         typer.echo(f"Error: {exc}", err=True)

@@ -40,6 +40,29 @@ def test_invalid_launch_parameters_fail_before_device_work(kwargs):
         desktop.start(**values, yes=True)
 
 
+def test_mouse_buttons_behave_like_a_desktop_unless_view_only():
+    argv = desktop.plan("phone", "com.example.app")["argv"]
+    assert "--mouse-bind=++b+" in argv and "--no-control" not in argv
+    argv = desktop.plan("phone", "com.example.app", view_only=True)["argv"]
+    assert "--no-control" in argv and not any(arg.startswith("--mouse-bind") for arg in argv)
+
+
+@pytest.mark.parametrize("flags, silent", [([], True), (["--audio"], False)])
+def test_sound_stays_on_the_phone_unless_asked(flags, silent):
+    result = CliRunner().invoke(app, ["desktop", "plan", "-s", "phone", "--app", "com.example.app", *flags, "--json"])
+    report = json.loads(result.stdout)
+    assert ("--no-audio" in report["argv"]) is silent and report["audio"] is not silent
+
+
+def test_audio_reaches_the_started_process(monkeypatch):
+    calls = []
+    monkeypatch.setattr(desktop, "resolve_scrcpy", lambda: Path("chosen-scrcpy"))
+    monkeypatch.setattr(desktop, "probe", lambda args: {"status": "observed", "value": "37" if "getprop" in args else "scrcpy 5.1"})
+    monkeypatch.setattr(desktop.subprocess, "Popen", lambda args, **kwargs: calls.append(args) or SimpleNamespace(pid=101))
+    desktop.start("phone", "com.example.app", yes=True, audio=True)
+    assert "--no-audio" not in calls[0]
+
+
 def test_confirmation_before_any_probe(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "resolve_adb", forbid)
     with pytest.raises(desktop.DetectionError, match="--yes"):

@@ -1,8 +1,8 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **94 visible leaf commands in 17 groups** (the root plus 16 subcommand groups: 110 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **111 visible leaf commands in 18 groups** (the root plus 17 subcommand groups: 129 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.5.2. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes 0.6.0, which added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
@@ -254,7 +254,7 @@ adapt setup --sha256 HEX_DIGEST --json
 - The install location is uv's own answer (`uv tool dir`, `uv tool dir --bin`), so `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` apply. uv must be on `PATH`; ADAPT never pip-installs into uv's tool folder.
 - Running ADAPT: processes whose program is the `adapt` shim or lives in the tool environment, or a Python whose script is one of those (Windows: `Get-CimInstance Win32_Process`; Linux: `/proc`; macOS: `ps`). This command, its parents and its children are left out. Each is reported with its pid, command (`adapt mcp ...`) and the two programs above it, such as the AI client. A program that only mentions the folder never matches.
 - With running ADAPT processes and no `--stop-servers`, it refuses (exit 2) and names them. With `--stop-servers` it checks each pid again, stops children before parents and waits up to 15 s; any left running stop the upgrade (exit 1) before anything else changes.
-- Steps: move the tool environment aside (a rename that fails, changing nothing, if a file is still in use); `uv tool install --force --reinstall-package adapt-adb SPEC`; check `adapt --version` and `python -c "import adapt_adb, adapt_adb.cli"` (plus `mcp` with that extra); delete the old environment, or on failure put it and the shim back and check the old one again.
+- Steps: move the `adapt` command and then its tool environment aside (if a file stays in use for 20 seconds, both go back and nothing has changed); `uv tool install --force --reinstall-package adapt-adb SPEC`; check `adapt --version` and `python -c "import adapt_adb, adapt_adb.cli"` (plus `mcp` with that extra); delete the old environment, or on failure put it and the shim back and check the old one again.
 - On Windows, when it runs from the install it replaces, a helper (a copy of `upgrade.py` run by the base Python with `-I`) does the steps after this command has exited, because the running `adapt.exe` locks the install. The command exits 0 once the helper has started; the helper prints its result in the same terminal after the prompt returns and writes `upgrade.log` and `result.json` in a temporary folder it names. On Linux and macOS it runs in the foreground.
 - The result names the previous version and how to go back (`adapt upgrade --from ...` or `--version ...`, and the equivalent `uv tool install` command). If both the new and the old install fail their checks, it keeps the old environment and prints the recovery command.
 - Exit codes: `0` upgraded, planned (`--dry-run`) or handed to the helper; `1` the install, its checks or stopping servers failed; `2` refused (running servers, no uv, a bad `--from` or `--version`).
@@ -476,6 +476,25 @@ adapt dev-options inspect -s SERIAL --json
 adapt dev-options inspect -s SERIAL --all
 ```
 
+### `adapt dev-options explain-device`
+
+See the Developer options that apply to one device: each stored value and how it can be changed.
+
+**Effects.** Reads the device. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target serial. |
+| `section` | `--section` | text | no |  | Only sections containing this text, ignoring case. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Each option is `set`, `not set`, `empty`, `denied`, `unreadable`, `timed out` or `not readable by ADAPT`. Names of apps, accounts, networks and devices are hidden.
+- A stored value does not prove that the option has an effect. See [Developer options](dev-options.md#explain-the-catalog-for-a-phone).
+
+```text
+adapt dev-options explain-device -s SERIAL --section Input
+```
+
 ### `adapt dev-options profiles`
 
 List every profile and whether this device is eligible, from read-only facts.
@@ -552,7 +571,7 @@ List the curated Developer Options catalog (offline, no device).
 | `layer` | `--layer` | text | no |  | `aosp`, `pixel`, `samsung` or `adb_control`. Exit 2 for any other value. |
 | `api` | `--api` | integer | no |  | Only entries present at this Android API level. |
 
-- 176 entries: read-only, reversible shell changes (some used by a profile), "do this on the device" entries and never-automate entries, each with sources and a confidence. Nothing in it was run on a device by ADAPT.
+- 216 entries: read-only, reversible shell changes (some used by a profile), "do this on the device" entries and never-automate entries, each with sources and a confidence. Nothing in it was run on a device by ADAPT.
 
 ```text
 adapt dev-options catalog --layer samsung --api 34
@@ -574,6 +593,84 @@ Read the page size and show how to test 16 KB pages safely (changes nothing).
 
 ```text
 adapt dev-options pixel-16kb-check -s SERIAL --json
+```
+
+## `adapt files`
+
+Copy files between your computer and a phone, without replacing anything. A taken name becomes `name (1)`. Every copy is compared by size and SHA-256 before it is kept.
+
+### `adapt files get`
+
+Copy files from the phone to your computer: by name, or the newest ones.
+
+**Effects.** Writes the copied files on your computer. Changes nothing on the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `names` | argument | text | no | newest file | Names in the phone's Download folder. |
+| `latest` | `--latest` | integer | no | 0 | Copy this many of the newest downloads, photos and screenshots. |
+| `to` | `--to` | path | no | `Downloads\ADAPT` | Folder on your computer. |
+| `show` | `--show` | flag | no | off | Open the folder with the file selected, ready to drag. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Windows marks the files as downloaded, and ADAPT never opens them.
+
+```text
+adapt files get
+adapt files get report.pdf
+adapt files get --latest 3 --show
+```
+
+### `adapt files list`
+
+List the files in the phone's Download folder, newest first.
+
+**Effects.** Reads the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+### `adapt files send`
+
+Copy files from your computer to the phone's Download folder.
+
+**Effects.** Writes the copied files on the device.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `paths` | argument | path | yes |  | Files on your computer. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- One copy is limited to 100 files and 4 GB. Put a folder in a ZIP file first.
+
+```text
+adapt files send photo.jpg report.pdf
+```
+
+### `adapt files shelf`
+
+Open the shelf: the phone's newest files in a small window, ready to drag to your computer. Windows only.
+
+**Effects.** Opens a window on your computer that reads the device. Copying from it writes files on your computer; dropping files on it writes them to the phone's Download folder.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several phones are connected. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- It stands beside the phone's open desktop and closes with it. Without a desktop it is a window of its own.
+- It lists the newest 100 downloads and the newest 100 photos and screenshots, and updates by itself.
+- A file that reached the Download folder in the last 24 hours is listed by when it arrived, even if its own date is older.
+- A dragged file is copied when you let go of it, then checked by size and SHA-256. Windows marks it as downloaded.
+- File Explorer copies in the background. Other programs can stand still until a large file has arrived; for those, copy it to your computer first.
+- The shelf only copies. It cannot move, change or delete anything on the phone.
+
+```text
+adapt files shelf
 ```
 
 ## `adapt tools`
@@ -734,6 +831,31 @@ List currently observed logical display IDs and metadata.
 
 ```text
 adapt dex list-displays -s SERIAL
+```
+
+### `adapt dex open`
+
+Open a Samsung phone's or tablet's DeX desktop in a window, with sound, mouse and keyboard.
+
+**Effects.** Launches one scrcpy process that creates a virtual display on the device. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `phone` | argument | text | no |  | Part of the phone's name or model. Needed only when several fit. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target from adapt devices. |
+| `size` | `--size` | text | no | `auto` | `auto` (fits your screen), `1080p`, `1440p`, `4k` or `WIDTHxHEIGHT`. |
+| `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
+| `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
+| `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `files` | `--shelf` `--no-shelf` | flag | no | on | Show the phone's newest files beside the desktop (Windows). |
+| `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The same as [`adapt desktop open`](#adapt-desktop-open), for Samsung devices only.
+
+```text
+adapt dex open
+adapt dex open s25 --size 4k --fullscreen
 ```
 
 ### `adapt dex plan-dual-mirror`
@@ -1096,6 +1218,79 @@ Observe desktop settings, advertised features and current displays.
 adapt desktop inspect -s SERIAL --json
 ```
 
+### `adapt desktop app`
+
+Open an app as a window on the open desktop, or move its window: left, right, full or center.
+
+**Effects.** Opens an app on the device. `--restart` closes the app first. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | argument | text | yes |  | Package name, or a part of it that fits one app: `chrome`, `youtube`. |
+| `place` | `--place` | text | no | `center` | `left`, `right`, `full` or `center`. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several desktops are open. |
+| `restart` | `--restart` | flag | no | off | Close the app first. Needed when an open app fills the desktop. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Works on a desktop opened with [`adapt desktop open`](#adapt-desktop-open) or `adapt desktop start`.
+- On Android 16, an app that is already running stays full screen. `--restart` makes it a window; save your work in the app first.
+
+```text
+adapt desktop app youtube --place left
+adapt desktop app chrome --place right
+```
+
+### `adapt desktop verify`
+
+Measure where an app's window really is on the open desktop.
+
+**Effects.** Reads the device. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | argument | text | yes |  | Package name, or a part of it that fits one app: `chrome`, `youtube`. |
+| `place` | `--place` | text | no |  | Compare with `left`, `right`, `full` or `center`. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target. Needed only when several desktops are open. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- With `--place`, a difference of up to 4 pixels counts as `matched`.
+- The exit code is 0 for `measured` and `matched`, otherwise 2. [Every status is explained here](desktop-testing.md#check-where-a-window-is).
+
+```text
+adapt desktop verify com.example.app --place left --json
+```
+
+### `adapt desktop open`
+
+Open a Samsung or Pixel device's own desktop in a window, with sound, mouse and keyboard.
+
+**Effects.** Launches one scrcpy process that creates a virtual display on the device. Changes no device setting.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `phone` | argument | text | no |  | Part of the phone's name or model. Needed only when several fit. |
+| `serial` | `--serial` `-s` | text | no |  | Exact ADB target from adapt devices. |
+| `size` | `--size` | text | no | `auto` | `auto` (fits your screen), `1080p`, `1440p`, `4k` or `WIDTHxHEIGHT`. |
+| `dpi` | `--dpi` | integer | no | 160, or 240 at `4k` | Text and icon size: higher is bigger. |
+| `sound` | `--sound` `--no-sound` | flag | no | on | Play the phone's sound on your computer. |
+| `fullscreen` | `--fullscreen` | flag | no | off | Fill the screen. Alt+F leaves full screen. |
+| `files` | `--shelf` `--no-shelf` | flag | no | on | Show the phone's newest files beside the desktop (Windows). |
+| `dry_run` | `--dry-run` | flag | no | off | Show what would open; open nothing. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Samsung devices show DeX and need One UI 8 or newer. Pixels show Android's desktop and need Android 16 or newer with freeform windows on in Developer options. On Android 16 the desktop is basic: windows have no title bar, so open and place them with [`adapt desktop app`](#adapt-desktop-app).
+- Needs debugging by cable or Wi-Fi, an unlocked device, and scrcpy 3.1+ for Samsung or 5.1+ for Pixel. From scrcpy 5.2 it adds `--vd-desktop-mode`.
+- Opens only when exactly one device fits; otherwise it lists them. A device connected by cable and Wi-Fi counts once, and the cable is used.
+- `auto` keeps the shape of your main screen, up to 2560 pixels wide.
+- The picture is sent as H.265 at 24 Mbit/s, or 40 at `4k`; over Wi-Fi at 16, or 24 at `4k`.
+- Closing the window ends the desktop and removes the virtual display. scrcpy installs an APK file dropped on the window. Other dropped files go to the phone's Download folder; a taken name becomes `name (1)`.
+- On Windows the [shelf](#adapt-files-shelf) opens beside the desktop.
+
+```text
+adapt desktop open
+adapt desktop open pixel --size 4k --fullscreen
+```
+
 ### `adapt desktop plan`
 
 Offline preview of a separate app display; no device access or writes.
@@ -1109,9 +1304,12 @@ Offline preview of a separate app display; no device access or writes.
 | `size` | `--size` | text | no | `1920x1080` | Display size `WIDTHxHEIGHT`; each side 320-4096 pixels. |
 | `dpi` | `--dpi` | integer | no | `160` | Display density, 80-640. |
 | `view_only` | `--view-only` | flag | no | off | Pass `--no-control` to scrcpy so the mirror cannot send input. |
+| `audio` | `--audio` | flag | no | off | Play the phone's sound on your computer instead of the phone. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
 - Plans `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content`.
+- `--audio` leaves out `--no-audio` and needs Android 11 or newer.
+- Right-click, middle-click and the forward button reach the app, and the mouse's back button goes back (`--mouse-bind=++b+`). `--view-only` sends nothing.
 
 ```text
 adapt desktop plan -s SERIAL --app com.example.app --size 1920x1080 --dpi 160 --json
@@ -1130,6 +1328,7 @@ Start one confirmed app/display session; leave existing mirrors open.
 | `size` | `--size` | text | no | `1920x1080` | Display size `WIDTHxHEIGHT`; each side 320-4096 pixels. |
 | `dpi` | `--dpi` | integer | no | `160` | Display density, 80-640. |
 | `view_only` | `--view-only` | flag | no | off | Pass `--no-control` to scrcpy so the mirror cannot send input. |
+| `audio` | `--audio` | flag | no | off | Play the phone's sound on your computer instead of the phone. |
 | `yes` | `--yes` | flag | no | off | Required: launches one scrcpy process creating a virtual display. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
@@ -1358,6 +1557,139 @@ adapt app perf -s SERIAL --package com.example.app
 adapt app perf -s SERIAL --package com.example.app --cold-start --json
 ```
 
+### `adapt app memory-trend`
+
+Sample an app's memory several times and see whether it keeps growing.
+
+**Effects.** Reads the device. With `--flow --yes` it also runs that flow on the device before each sample.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target serial. |
+| `package` | `--package` | text | yes |  | Exact package name. The app must be running. |
+| `flow` | `--flow` | path | no |  | A flow file for the same app, run before each sample. |
+| `cycles` | `--cycles` | integer | no | 5 | Number of samples, 4 to 20. The first is a warm-up. |
+| `interval` | `--interval` | integer | no | 5 | Seconds between samples without a flow, 1 to 60. |
+| `yes` | `--yes` | flag | no | off | Approve running the flow on the device. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The verdict is `growing` when the total rises by more than 10 MiB and most steps rise, `steady` when it stays within 5 MiB, and `unclear` otherwise. A restart or an unreadable sample also gives `unclear`.
+- Growth is a clue, not proof of a leak.
+
+```text
+adapt app memory-trend -s SERIAL --package com.example.app --cycles 8
+```
+
+### `adapt app native-check`
+
+Check whether your app's native code is aligned for phones with 16 KB memory pages.
+
+**Effects.** Reads the APK files on your computer. With `-s` it also reads the device's page size. Changes nothing.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `apks` | argument | text | yes |  | The base APK and any split APKs of one build. |
+| `serial` | `--serial` `-s` | text | no |  | Also read this device's memory page size. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- The verdict is `ready`, `not_ready`, `no_native_code` or `incomplete`. Exit code 0 means `ready` or `no_native_code`, 1 means `not_ready` and 2 means `incomplete` or refused.
+- The checks follow Google's [16 KB page size guide](https://developer.android.com/guide/practices/page-sizes). 32-bit libraries are not affected.
+- A pass does not show that your app works on 16 KB pages, because code can still assume 4096-byte pages.
+
+```text
+adapt app native-check base.apk split_config.arm64_v8a.apk
+```
+
+### `adapt app trace-flow`
+
+See which step of a flow is slow: late frames and what the main thread was doing.
+
+**Effects.** Without `--yes` it only checks. With `--yes` it records a short trace on the phone while it runs the flow, then removes the trace from the phone.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact phone serial. |
+| `package` | `--package` | text | yes |  | Exact Android application ID. |
+| `flow` | `--flow` | path | yes |  | Disposable flow file for your app. |
+| `seconds` | `--seconds` | integer | no | 10 | Capture duration in seconds, from 3 to 30. |
+| `output` | `--output` | path | no |  | Keep the raw trace at a new local path. |
+| `yes` | `--yes` | flag | no | off | Approve capturing and running the flow on your phone. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report. |
+
+- Exit code 0 means measured or checked, 1 means a result is unknown, 2 means refused and 130 means cancelled.
+- Needs `trace_processor_shell` on your computer. A kept trace can contain other apps' process names. See [Trace one app journey](trace-flow.md).
+
+```text
+adapt app trace-flow -s SERIAL --package com.example.app --flow scroll.flow.json --seconds 10 --yes
+```
+
+### `adapt app network-trial`
+
+Run a flow at normal speed and on a slow connection, and measure that it really was slow.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow twice, limits all downloads on the phone during the second run, removes the limit, downloads up to about 5 MB for measuring and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact serial of a phone on a USB cable. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file to run twice, for example one that loads a page. |
+| `measure_url` | `--measure-url` | text | yes |  | An `http://` file of at least 400 kB that the phone can open. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original value for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Test your app on a slow connection](network-trial.md).
+
+```text
+adapt app network-trial -s SERIAL --package com.example.app --flow load.flow.json --measure-url http://files.example.com/test.bin --snapshot net.json --yes
+```
+
+### `adapt app resilience`
+
+Check whether half-finished work survives leaving your app, and Android closing it in the background.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow, presses HOME and returns to your app. If the text is still there, it does so again and ends your app's background process before returning. It changes no setting and clears no app data.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file that leaves a half-finished screen, such as a draft. |
+| `expect_text` | `--expect-text` | text | yes |  | The whole text of one element that must still be there. |
+| `expect_id` | `--expect-id` | text | no |  | Resource ID of the element that must show the text. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed or blocked; 2 refused or nothing proven; 130 cancelled. See [Check that half-finished work survives](app-resilience.md).
+
+```text
+adapt app resilience -s SERIAL --package com.example.app --flow draft.flow.json --expect-text "Dear diary" --yes
+```
+
+### `adapt app compat`
+
+Show which Android changes reach your app at its next target version, or try one on a test build.
+
+**Effects.** Without `--change` it only reads. With `--change` but without `--yes` it only shows the plan. With `--change` and `--yes` it runs the flow twice, turns on one change for your app during the second run, removes it again and creates the snapshot file. Android closes your app each time the change is turned on or off.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. |
+| `target` | `--target` | integer | no |  | Target version to compare with. Without it, the one after your app's own. |
+| `change` | `--change` | text | no |  | Number of one change to try, from the list. |
+| `flow` | `--flow` | path | no |  | With --change: the flow file to run without and with the change. |
+| `snapshot` | `--snapshot` | path | no |  | With --change: new file that keeps the original state for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | With --change: run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 listed, passed or previewed; 1 failed, blocked or not restored; 2 refused or nothing proven; 130 cancelled. See [Check your app against the next Android target version](app-compat.md).
+
+```text
+adapt app compat -s SERIAL --package com.example.app
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.
@@ -1402,6 +1734,29 @@ adapt flow check login.flow.json --json
 ```text
 adapt flow run login.flow.json -s SERIAL
 adapt flow run login.flow.json -s SERIAL --var NAME=VALUE --yes --json
+```
+
+### `adapt flow matrix`
+
+Run a flow at several values of one display setting, then put the setting back.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow once for each value, changes one setting and restores it, and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `file` | (argument) | path | yes |  | The `.flow.json` file to run once for each value. |
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `axis` | `--axis` | text | yes |  | The one setting to change: `font-size`, `animator`, `dark-mode` or `width`. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original value for recovery. |
+| `values` | `--values` | text | no |  | Values to try, separated by commas, at most six. Without it, a short fixed list. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Try a flow at several display settings](flow-matrix.md).
+
+```text
+adapt flow matrix form.flow.json -s SERIAL --package com.example.app --axis font-size --values 0.85,1.3 --snapshot run.json --yes
 ```
 
 ## `adapt logs`
@@ -1538,7 +1893,7 @@ adapt debug plan -s SERIAL --package com.example.app --wait --json
 
 ## `adapt rapid`
 
-The Rapid ADAPT planning option. 1 command.
+The Rapid ADAPT option: a test plan, and a test run that undoes itself. 2 commands.
 
 ### `adapt rapid plan`
 
@@ -1559,6 +1914,28 @@ Preview the rapid test loop, with exact target and explicit recovery commands.
 ```text
 adapt rapid plan -s SERIAL --package com.example.app --session-dir test-session --json
 adapt rapid plan -s SERIAL --package com.example.app --fast-ui
+```
+
+### `adapt rapid run`
+
+Run a flow, change one setting, run the flow again and put the setting back.
+
+**Effects.** Without `--yes` it only shows the plan. With `--yes` it runs the flow twice on the phone, changes one setting and restores it, and creates the snapshot file.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. The flow must name the same one. |
+| `flow` | `--flow` | path | yes |  | The flow file to run twice. It must not need variables. |
+| `trial` | `--trial` | text | yes |  | The one thing to change: `touches` or `animations-off`. |
+| `snapshot` | `--snapshot` | path | yes |  | New file that keeps the original values for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | Run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 passed or previewed; 1 failed, blocked or not restored; 2 nothing proven; 130 cancelled. See [Rapid ADAPT](rapid-adapt.md).
+
+```text
+adapt rapid run -s SERIAL --package com.example.app --flow draft.flow.json --trial touches --snapshot run.json --yes
 ```
 
 ## `adapt tailscale`

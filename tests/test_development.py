@@ -83,6 +83,15 @@ def test_missing_ambiguous_or_nested_package_flags_are_not_guessed(dump):
     assert dev.parse_package_dump(dump, PACKAGE)["debuggable"] is None
 
 
+@pytest.mark.parametrize("flags, package_flags, expected", [
+    ("[ DEBUGGABLE HAS_CODE ]", "[ DEBUGGABLE HAS_CODE ]", True), ("[ HAS_CODE ]", "[ HAS_CODE ]", False),
+    ("[ DEBUGGABLE HAS_CODE ]", "[ HAS_CODE ]", None),
+])
+def test_flags_listed_twice_must_agree(flags, package_flags, expected):
+    dump = f"Packages:\n  Package [{PACKAGE}] (1a):\n    versionCode=1 minSdk=31\n    flags={flags}\n    privateFlags=[ ]\n    pkgFlags={package_flags}\n"
+    assert dev.parse_package_dump(dump, PACKAGE)["debuggable"] is expected
+
+
 def test_exact_package_is_not_confused_with_filter_substring(session):
     session.listing = "package:com.example.app.premium uid:1010124"
     report = dev.validate_app("exact target", PACKAGE)

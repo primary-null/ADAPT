@@ -1,9 +1,9 @@
 {
   "counts": {
     "functional_areas": 20,
-    "visible_cli_entries": 111,
-    "visible_leaf_commands": 94,
-    "visible_groups_including_root": 17,
+    "visible_cli_entries": 129,
+    "visible_leaf_commands": 111,
+    "visible_groups_including_root": 18,
     "hidden_aliases": 2,
     "mcp_tools": 39,
     "mcp_read_only_tools": 24,
@@ -14,15 +14,15 @@
     "manual_catalog_entries": 14,
     "developer_profiles": 14,
     "inspected_settings": 13,
-    "authored_help_topics": 92,
+    "authored_help_topics": 108,
     "configured_api_baselines": 10,
     "physical_phones_with_saved_evidence": 2,
-    "python_tests": 4200,
-    "python_test_files": 106,
+    "python_tests": 5090,
+    "python_test_files": 121,
     "native_tests": 166,
-    "failure_guides": 334
+    "failure_guides": 397
   },
-  "counts_basis": "Counts describe 0.5.2. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
+  "counts_basis": "Counts describe 0.6.0. python_tests is the pytest collection count. native_tests counts #[test] functions in native/windows-receiver/src. failure_guides counts the guides adapt explain --list shows (GUIDES in failure_guide.py, including 34 native receiver reason codes and 19 native receiver command outcomes). physical_phones_with_saved_evidence counts the two phones of the first pre-release record; docs/validation.md lists the later device sessions. No count is a pass rate. counts_0_1_1 holds the 0.1.1 values of the counts that differ.",
   "counts_0_1_1": {
     "configured_api_baselines": 9,
     "python_tests": 917,
@@ -237,14 +237,15 @@
     {
       "id": "11",
       "area": "Recoverable developer profiles",
-      "entry": "adapt dev-options inspect/profiles/apply/restore/catalog/pixel-16kb-check",
-      "capability": "13 inspected settings across Global, System, and Secure tables plus read-only maker-layer detection (Pixel, Samsung One UI, other); 14 profiles (fast-ui, touches, desktop-testing, stay-awake, layout-debug, lifecycle-stress, performance-capture, battery-doze, rtl-large-font, accessibility-display, input-visualization, network-degraded, background-restricted, debugger-attach) over settings, debug.* properties and command pairs with conflict-aware schema 2 snapshots (schema 1 still restores); a profile listing with per-device eligibility; an offline 176-entry catalog; a page-size check.",
+      "entry": "adapt dev-options inspect/explain-device/profiles/apply/restore/catalog/pixel-16kb-check",
+      "capability": "13 inspected settings across Global, System, and Secure tables plus read-only maker-layer detection (Pixel, Samsung One UI, other); 14 profiles (fast-ui, touches, desktop-testing, stay-awake, layout-debug, lifecycle-stress, performance-capture, battery-doze, rtl-large-font, accessibility-display, input-visualization, network-degraded, background-restricted, debugger-attach) over settings, debug.* properties and command pairs with conflict-aware schema 2 snapshots (schema 1 still restores); a profile listing with per-device eligibility; an offline 216-entry catalog; a page-size check.",
       "maturity": "Live / partial",
       "evidence": "Live stay-awake inspection on the API 33 and API 37 phones on pre-release builds; with 0.1.1 on 2026-11-14, one touches apply and restore on an API 33 phone read back as expected; snapshot creation, atomic write, and rollback tested in tests/test_dev_options.py; the 14 profiles, property and command-pair entries, detection, the catalog and the page-size check are offline-tested only (tests/test_dev_options_v2.py, test_dev_profiles.py, test_dev_detect.py, test_dev_catalog.py, test_safety_dev_options.py).",
       "boundary": "Mutates only allowlisted keys, properties and commands; no raw Binder calls and no SystemProperties poke; network-cutting profiles are refused over wireless adb. Restores only if current device value matches snapshot target or original; flags external conflicts. Only one apply and restore cycle that changed a value is recorded (touches, API 33); other profiles, rollback and conflicts are offline-tested only.",
       "mapped_cli_commands": [
         "adapt dev-options apply",
         "adapt dev-options inspect",
+        "adapt dev-options explain-device",
         "adapt dev-options restore",
         "adapt dev-options profiles",
         "adapt dev-options catalog",
@@ -276,8 +277,15 @@
         "adapt input text",
         "adapt app crash",
         "adapt app perf",
+        "adapt app memory-trend",
+        "adapt app native-check",
+        "adapt app trace-flow",
+        "adapt app network-trial",
+        "adapt app resilience",
+        "adapt app compat",
         "adapt flow check",
-        "adapt flow run"
+        "adapt flow run",
+        "adapt flow matrix"
       ],
       "mapped_mcp_tools": [
         "app_validate",
@@ -325,10 +333,17 @@
       "evidence": "Virtual display planning, parameter validation, and scrcpy command construction tested in tests/test_desktop.py. desktop inspect read values with 0.1.1 on three Samsung devices on 2026-11-14.",
       "boundary": "Virtual displays test Android multi-window app behavior; they do not prove Samsung DeX or desktop window manager decorations.",
       "mapped_cli_commands": [
+        "adapt desktop app",
         "adapt desktop enable",
         "adapt desktop inspect",
+        "adapt desktop open",
         "adapt desktop plan",
         "adapt desktop start",
+        "adapt desktop verify",
+        "adapt files get",
+        "adapt files list",
+        "adapt files send",
+        "adapt files shelf",
         "adapt mirror",
         "adapt record"
       ],
@@ -352,6 +367,7 @@
         "adapt dex inspect",
         "adapt dex list-displays",
         "adapt dex mirror",
+        "adapt dex open",
         "adapt dex pc-attach",
         "adapt dex pc-plan",
         "adapt dex pc-probe",
@@ -439,13 +455,14 @@
     {
       "id": "18",
       "area": "Rapid ADAPT",
-      "entry": "adapt rapid plan",
-      "capability": "Structured plan generation for the focused testing cycle: check -> prepare -> reproduce -> capture -> restore.",
-      "maturity": "Guidance / planning",
-      "evidence": "Plan validation and JSON schema structure tested in tests/test_development.py.",
-      "boundary": "Explain-only plan. Generates commands but executes none; not an automated journey runner or session rollback supervisor.",
+      "entry": "adapt rapid plan; adapt rapid run",
+      "capability": "A plan for the focused testing cycle: check -> prepare -> reproduce -> capture -> restore. rapid run runs one flow with and without a setting, reports what differed and puts the original value back.",
+      "maturity": "Guidance / planning; rapid run observed on Android 16 and 17",
+      "evidence": "Plan validation and JSON schema structure tested in tests/test_development.py; rapid run in tests/test_trial_run.py.",
+      "boundary": "rapid plan executes nothing. rapid run changes one of two settings (touches or animations-off); restoring it does not undo what the flow did in the app, and one run of each does not prove a cause.",
       "mapped_cli_commands": [
-        "adapt rapid plan"
+        "adapt rapid plan",
+        "adapt rapid run"
       ],
       "mapped_mcp_tools": [],
       "generic_examples": [

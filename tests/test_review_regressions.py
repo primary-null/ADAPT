@@ -153,6 +153,22 @@ def test_f4_f6_pair_code_is_stdin_only_and_success_is_textual(monkeypatch: pytes
 
 
 @pytest.mark.parametrize(
+    ("answer", "expected"),
+    [("Successfully paired to 192.0.2.1:37123 [guid=x]\n", 0), ("Failed: Unable to start pairing client.\n", 1)],
+)
+def test_pairing_answer_can_share_the_prompt_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: str, expected: int
+) -> None:
+    monkeypatch.setattr(cli_mod, "preflight_adb_server", lambda *a, **k: None)
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0, "Enter pairing code: " + answer, "")
+    )
+    assert run_pair_command(Path("adb"), "192.0.2.1:37123", "123456") == expected
+    captured = capsys.readouterr()
+    assert ("wireless.pair_failed" in captured.out + captured.err) is bool(expected)
+
+
+@pytest.mark.parametrize(
     ("stdout", "returncode", "expected"),
     [
         ("connected to 192.0.2.1:5555\n", 0, 0),

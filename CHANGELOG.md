@@ -4,6 +4,55 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.6.0
+
+### Added
+
+- **`adapt desktop open` opens your phone's own desktop on your computer,** with sound, mouse and keyboard, sized
+  for your screen: DeX on Samsung with One UI 8 or newer, and Android's desktop on Pixel with Android 17 or newer.
+  Pixels with Android 16 get a basic desktop: a taskbar, and windows without title bars.
+  It works over a cable or Wi-Fi debugging. `adapt dex open` does the same for Samsung devices only.
+- **`adapt desktop app` opens an app as a window on that desktop** and places it left, right, full or center.
+- **Files and text move between your computer and the phone.** Files dropped on the desktop window go to the phone's
+  Download folder, never replace one there, and show up in the gallery. `adapt files send`, `adapt files get` and
+  `adapt files list` do the same without the window, and check every copy.
+- **A shelf beside the desktop holds the phone's newest files** (Windows). Drag photos, screenshots and downloads
+  from it into any folder or program, or drop files on it to send them. It opens with `adapt desktop open` and
+  `adapt dex open`; `adapt files shelf` opens it on its own.
+- **`adapt desktop start --audio` plays the phone's sound on your computer.**
+- **`adapt desktop verify` measures where an app's window is on the open desktop,** and tells you when it is not where
+  you asked for it.
+- **`adapt dev-options explain-device` shows the Developer options that apply to your phone,** each stored value, and
+  how it can be changed. Personal values are hidden. The catalog now covers Android 17 and One UI 9.
+- **`adapt app memory-trend` shows whether an app's memory keeps growing,** also while a flow runs again and again.
+- **`adapt app native-check` checks whether your app's native libraries are ready for phones with 16 KB memory pages.**
+- **`adapt rapid run` runs a flow with and without one setting,** shows what differed, and puts the setting back, also
+  when the flow fails or you press Ctrl+C.
+- **`adapt app trace-flow` shows which step of a flow is slow:** late frames, whose fault Android says they were, and
+  what your app's main thread was doing.
+- **`adapt flow matrix` runs a flow at several font sizes, screen widths, animation speeds or themes,** shows where it
+  stops working, and puts your setting back.
+- **`adapt app network-trial` runs a flow at normal speed and again on a slow connection,** measures that the
+  connection really was slow, and removes the limit.
+- **`adapt app resilience` checks whether half-finished work survives** leaving your app, and Android closing it in
+  the background.
+- **`adapt app compat` shows which Android behavior changes reach your app at its next target version,** and tries
+  one of them on a test build.
+
+### Changed
+
+- **The mouse works like a desktop mouse in `adapt desktop start`.** Right-click opens menus, and the back button
+  goes back instead of showing recent apps.
+
+### Fixed
+
+- **ADAPT reads the version of preinstalled apps that were updated,** such as Chrome, instead of calling it unknown.
+- **ADAPT says when a flow stopped because the phone was locked** or its screen was off.
+- **ADAPT recognises debug builds** on Android versions that list an app's flags twice.
+- **`adapt upgrade` no longer breaks when another program uses ADAPT at the same moment.** It waits for short
+  commands to finish and keeps new ones from starting halfway through.
+- **`adapt pair` no longer reports a failure after the phone has paired.**
+
 ## 0.5.2
 
 ### Added

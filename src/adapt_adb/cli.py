@@ -16,6 +16,14 @@ from typing import Any
 import typer
 
 from adapt_adb import app_uninstall  # noqa: F401  (registers `app uninstall`)
+from adapt_adb import dev_explain  # noqa: F401  (registers `dev-options explain-device`)
+from adapt_adb import memory_trend  # noqa: F401  (registers `app memory-trend`)
+from adapt_adb import native_check  # noqa: F401  (registers `app native-check`)
+from adapt_adb import flow_matrix  # noqa: F401  (registers `flow matrix`)
+from adapt_adb import network_trial  # noqa: F401  (registers `app network-trial`)
+from adapt_adb import app_compat  # noqa: F401  (registers `app compat`)
+from adapt_adb import resilience  # noqa: F401  (registers `app resilience`)
+from adapt_adb import trace_flow  # noqa: F401  (registers `app trace-flow`)
 from adapt_adb.adb import (
     AdbProbeError,
     download_and_extract_platform_tools,
@@ -34,6 +42,7 @@ from adapt_adb.android_support import android_app
 from adapt_adb.dex_pc import dex_app
 from adapt_adb.device_state import detect_app
 from adapt_adb.desktop import desktop_app
+from adapt_adb.phone_files import files_app
 from adapt_adb.mirror import mirror_command
 from adapt_adb.ssh_worker import ssh_app
 from adapt_adb.development import app_app, debug_app
@@ -260,7 +269,8 @@ def wireless_result_ok(operation: str, proc: subprocess.CompletedProcess[str]) -
     if proc.returncode != 0:
         return False
     lines = [
-        line.strip().lower()
+        # The pairing prompt has no newline, so the answer can share its line.
+        line.strip().lower().removeprefix("enter pairing code: ")
         for line in f"{proc.stdout or ''}\n{proc.stderr or ''}".splitlines()
         if line.strip()
     ]
@@ -706,6 +716,7 @@ app.add_typer(android_app, name="android", callback=group_tip)
 app.add_typer(dex_app, name="dex", callback=group_tip)
 app.add_typer(detect_app, name="detect", callback=group_tip)
 app.add_typer(desktop_app, name="desktop", callback=group_tip)
+app.add_typer(files_app, name="files", callback=group_tip)
 app.add_typer(ssh_app, name="ssh", callback=group_tip)
 app_app.command("crash")(crash_command)
 app_app.command("perf")(perf_command)

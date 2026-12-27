@@ -74,6 +74,8 @@ def parse_package_dump(text: str, package: str) -> dict[str, Any]:
     """Only direct fields in one exact Package block may establish flags."""
     result = {"status": "unknown", "version_code": None, "version_name": None,
               "debuggable": None, "profileable_by_shell": None}
+    # An updated preinstalled app is listed again there, with the factory version it replaced.
+    text = re.split(r"(?m)^Hidden system packages:\s*$", text, maxsplit=1)[0]
     headers = list(re.finditer(r"(?m)^( *)Package \[" + re.escape(package) + r"\] \([^\r\n)]*\):\s*$", text))
     if len(headers) != 1:
         return result
@@ -94,8 +96,10 @@ def parse_package_dump(text: str, package: str) -> dict[str, Any]:
         result["version_code"] = int(versions[0])
     if len(names) == 1 and names[0].strip() not in {"", "null"}:
         result["version_name"] = names[0].strip()
-    if len(flags) == 1:
-        result["debuggable"] = "DEBUGGABLE" in flags[0].split()
+    # Newer Android prints both `flags` and `pkgFlags`; they count only when they agree.
+    debuggable = {"DEBUGGABLE" in item.split() for item in flags}
+    if len(debuggable) == 1:
+        result["debuggable"] = debuggable.pop()
     if len(private) == 1:
         result["profileable_by_shell"] = bool({"PROFILEABLE_BY_SHELL", "PRIVATE_FLAG_PROFILEABLE_BY_SHELL"} & set(private[0].split()))
     result["status"] = "observed" if result["version_code"] is not None and result["debuggable"] is not None else "partial"

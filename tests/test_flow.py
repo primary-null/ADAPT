@@ -75,6 +75,21 @@ def test_mcp_tool_modules_and_cli_flow_work_without_optional_mcp_sdk(monkeypatch
     assert set(cli_flow.STEP_TOOL_MAP) == set(flow.ALLOWED_STEP_TOOLS)
 
 
+def test_every_command_loads_in_an_installation_without_the_mcp_extra() -> None:
+    code = (
+        "import sys\n"
+        "for name in ('PIL', 'mcp', 'anyio', 'pydantic', 'starlette', 'httpx'): sys.modules[name] = None\n"
+        "from adapt_adb import cli_flow\n"
+        "from adapt_adb.cli import app\n"
+        "from adapt_adb.mcp import agent_tools, tools\n"
+        "from adapt_adb.flow import ALLOWED_STEP_TOOLS\n"
+        "assert set(cli_flow.STEP_TOOL_MAP) == set(ALLOWED_STEP_TOOLS)\n"
+        "app(['--help'])\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
 def test_all_eleven_allowed_tools_run_and_record_durations() -> None:
     clock = FakeClock()
     calls: list[tuple[str, dict[str, Any]]] = []

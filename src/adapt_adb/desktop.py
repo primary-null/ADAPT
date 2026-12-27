@@ -22,6 +22,9 @@ from adapt_adb.progress import operation
 
 desktop_app = typer.Typer(help="Inspect desktop eligibility, enable recoverable test settings, and open a separate app display.")
 PROFILE = "desktop-testing"
+# scrcpy turns right-click into Back and the mouse's back button into recent apps. A desktop needs
+# right-click, middle-click and forward sent as they are, and the back button to go back.
+MOUSE_BINDING = "--mouse-bind=++b+"
 
 
 def _adb(serial: str) -> Path:
@@ -55,24 +58,27 @@ def inspect_device(serial: str) -> dict[str, Any]:
             "mutations": [], "note": "Android version, features or written settings alone cannot prove an OEM desktop shell, physical video output or functioning freeform windows."}
 
 
-def plan(serial: str, app: str, *, size: str = "1920x1080", dpi: int = 160, view_only: bool = False) -> dict[str, Any]:
-    serial = validate_target(serial)
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app):
-        raise tagged(DetectionError("--app must be an exact Android package name, not a command or component."), "app.package_invalid")
+def check_geometry(size: str, dpi: int) -> None:
     match = re.fullmatch(r"([0-9]{3,4})x([0-9]{3,4})", size)
     if not match or not all(320 <= int(v) <= 4096 for v in match.groups()) or type(dpi) is not int or not 80 <= dpi <= 640:
         raise tagged(DetectionError("Use a 320–4096 pixel size (WIDTHxHEIGHT) and DPI 80–640."), "desktop.geometry_invalid")
-    argv = ["scrcpy", "-s", serial, f"--new-display={size}/{dpi}", f"--start-app={app}", "--no-audio", "--no-vd-destroy-content", "--window-title", "ADAPT Desktop Test"]
-    if view_only:
-        argv.append("--no-control")
-    return {"schema_version": 1, "status": "planned", "serial": serial, "app": app, "size": size, "dpi": dpi, "argv": argv,
+
+
+def plan(serial: str, app: str, *, size: str = "1920x1080", dpi: int = 160, view_only: bool = False, audio: bool = False) -> dict[str, Any]:
+    serial = validate_target(serial)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app):
+        raise tagged(DetectionError("--app must be an exact Android package name, not a command or component."), "app.package_invalid")
+    check_geometry(size, dpi)
+    argv = ["scrcpy", "-s", serial, f"--new-display={size}/{dpi}", f"--start-app={app}", *([] if audio else ["--no-audio"]), "--no-vd-destroy-content", "--window-title", "ADAPT Desktop Test"]
+    argv.append("--no-control" if view_only else MOUSE_BINDING)
+    return {"schema_version": 1, "status": "planned", "serial": serial, "app": app, "size": size, "dpi": dpi, "audio": audio, "argv": argv,
             "desktop_shell": "not_verified", "samsung_dex": "not_inferred", "device_access": False,
             "note": "Creates a separate app test display when started; desktop decorations are OEM-dependent. On normal close scrcpy removes its display and requests moving its apps to the main display."}
 
 
 @operation("Starting desktop test display")
-def start(serial: str, app: str, *, yes: bool = False, size: str = "1920x1080", dpi: int = 160, view_only: bool = False) -> dict[str, Any]:
-    report = plan(serial, app, size=size, dpi=dpi, view_only=view_only)
+def start(serial: str, app: str, *, yes: bool = False, size: str = "1920x1080", dpi: int = 160, view_only: bool = False, audio: bool = False) -> dict[str, Any]:
+    report = plan(serial, app, size=size, dpi=dpi, view_only=view_only, audio=audio)
     if not yes:
         raise tagged(DetectionError("Starting the app/display requires explicit --yes. Review desktop plan first."), "desktop.confirmation_required")
     adb = _adb(serial)
@@ -162,15 +168,15 @@ def inspect_command(serial: str = typer.Option(..., "--serial", "-s"), json_outp
 
 
 @desktop_app.command("plan")
-def plan_command(serial: str = typer.Option(..., "--serial", "-s"), app: str = typer.Option(..., "--app"), size: str = typer.Option("1920x1080", "--size"), dpi: int = typer.Option(160, "--dpi"), view_only: bool = typer.Option(False, "--view-only"), json_output: bool = typer.Option(False, "--json")):
+def plan_command(serial: str = typer.Option(..., "--serial", "-s"), app: str = typer.Option(..., "--app"), size: str = typer.Option("1920x1080", "--size"), dpi: int = typer.Option(160, "--dpi"), view_only: bool = typer.Option(False, "--view-only"), audio: bool = typer.Option(False, "--audio", help="Play the phone's sound on your computer instead of the phone."), json_output: bool = typer.Option(False, "--json")):
     """Offline preview of a separate app display; no device access or writes."""
-    _emit(plan, json_output, serial=serial, app=app, size=size, dpi=dpi, view_only=view_only)
+    _emit(plan, json_output, serial=serial, app=app, size=size, dpi=dpi, view_only=view_only, audio=audio)
 
 
 @desktop_app.command("start")
-def start_command(serial: str = typer.Option(..., "--serial", "-s"), app: str = typer.Option(..., "--app"), size: str = typer.Option("1920x1080", "--size"), dpi: int = typer.Option(160, "--dpi"), view_only: bool = typer.Option(False, "--view-only"), yes: bool = typer.Option(False, "--yes"), json_output: bool = typer.Option(False, "--json")):
+def start_command(serial: str = typer.Option(..., "--serial", "-s"), app: str = typer.Option(..., "--app"), size: str = typer.Option("1920x1080", "--size"), dpi: int = typer.Option(160, "--dpi"), view_only: bool = typer.Option(False, "--view-only"), audio: bool = typer.Option(False, "--audio", help="Play the phone's sound on your computer instead of the phone."), yes: bool = typer.Option(False, "--yes"), json_output: bool = typer.Option(False, "--json")):
     """Start one confirmed app/display session; leave existing mirrors open."""
-    _emit(start, json_output, serial=serial, app=app, size=size, dpi=dpi, view_only=view_only, yes=yes)
+    _emit(start, json_output, serial=serial, app=app, size=size, dpi=dpi, view_only=view_only, audio=audio, yes=yes)
 
 
 @desktop_app.command("enable")

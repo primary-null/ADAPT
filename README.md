@@ -32,7 +32,7 @@ ADAPT wraps Google's official Platform-Tools (`adb`) in a command-line toolkit a
 Install **Python 3.11 or newer** and [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then:
 
 ```text
-pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.5.2/adapt_adb-0.5.2-py3-none-any.whl"
+pipx install "https://github.com/primary-null/ADAPT/releases/download/v0.6.0/adapt_adb-0.6.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```
@@ -40,10 +40,10 @@ adapt --help
 For the MCP server, install with the `mcp` extra instead:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.5.2/adapt_adb-0.5.2-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.6.0/adapt_adb-0.6.0-py3-none-any.whl"
 ```
 
-ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.5.2) and [Release process](docs/releasing.md).
+ADAPT is not on PyPI; use the release URL. Checksums, attestations and update steps are in the [release notes](https://github.com/primary-null/ADAPT/releases/tag/v0.6.0) and [Release process](docs/releasing.md).
 
 What changed in each version is in the [changelog](CHANGELOG.md). To upgrade, close any AI client that is running `adapt mcp`, then run the same command with `pipx install --force`.
 
@@ -59,7 +59,7 @@ python -m pip install -e ".[mcp]"
 
 ### Upgrading
 
-`adapt --version` prints `adapt 0.5.2` for a release; a build from a checkout adds its commit, for example `adapt 0.5.2 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
+`adapt --version` prints `adapt 0.6.0` for a release; a build from a checkout adds its commit, for example `adapt 0.6.0 (dev, commit abc1234, dirty, built 2026-12-01 from ~/src/ADAPT)`. *(since 0.3.0)*
 
 If you installed ADAPT with [uv](https://docs.astral.sh/uv/) (`uv tool install "adapt-adb[mcp] @ PATH_OR_RELEASE_URL"`), upgrade with `adapt upgrade` rather than running `uv tool install --force` again. While an AI client has ADAPT's MCP server running, `uv tool install --force` can fail half-way on Windows and leave no working `adapt`. `adapt upgrade` names the running servers and the apps that started them, and refuses unless you close them or add `--stop-servers`. If the new build fails its checks, it puts the old install back. *(since 0.3.0)*
 
@@ -125,7 +125,7 @@ No device handy? Try `adapt help-me --all`, `adapt tools list` or `adapt explain
 | Tools | `tools`, `guide` |
 | AI and help | `agent`, `mcp`, `help-me`, `explain`, `tips`, `console` |
 
-94 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
+101 visible commands in all. [Features](docs/features.md) describes each area; the [Command reference](docs/command-reference.md) lists every flag.
 
 ## For AI agents
 
@@ -175,6 +175,18 @@ ADAPT is **alpha**: commands and output can change between releases, and no devi
 - **`adapt adb` is a guarded passthrough, not a sandbox.** It blocks a short list of destructive commands and runs everything else as typed.
 
 Test records are in [Validation](docs/validation.md), and every known limit is in [Known limitations](docs/known-limitations.md).
+
+## Your phone's desktop in a window
+
+```bash
+adapt desktop open
+```
+
+This opens your phone's own desktop on your computer, with sound, mouse and keyboard, sized for your screen: DeX on Samsung, Android's desktop on Pixel. It needs a Samsung phone or tablet with One UI 8 or newer, or a Pixel with Android 16 or newer (Android 17 for windows with title bars), connected for debugging by cable or Wi-Fi, and [scrcpy](https://github.com/Genymobile/scrcpy) (`adapt tools install scrcpy`). With more than one device, add part of its name: `adapt desktop open s25`.
+
+To put apps side by side, use `adapt desktop app youtube --place left` and `adapt desktop app chrome --place right`.
+
+On Windows, a shelf beside the desktop holds the phone's newest photos and downloads: drag them into any folder on your computer. Drag files onto the desktop or the shelf to send them to the phone, and copy and paste text both ways.
 
 ## Wireless Samsung DeX on your computer (beta)
 

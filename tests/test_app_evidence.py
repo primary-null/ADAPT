@@ -299,3 +299,20 @@ def test_acting_commands_need_a_named_phone(app: typer.Typer, argv: list[str]) -
     result = CliRunner().invoke(app, argv)
     assert result.exit_code == 2
     assert json.loads(result.stdout)["failure"]["id"] == "device.explicit_required"
+
+
+def test_meminfo_private_dirty_detail_table():
+    from adapt_adb.app_evidence import parse_meminfo
+
+    text = """** MEMINFO in pid 123 [com.example.app] **
+                   Pss  Private  Private  SwapPss
+                 Total    Dirty    Clean    Dirty
+        TOTAL    10000     2345     3000       0
+ App Summary
+           Java Heap: 1000
+         Native Heap: 2000
+            Graphics: 3000
+           TOTAL PSS: 10000
+"""
+    assert parse_meminfo(text, "com.example.app")["private_dirty_kb"] == 2345
+    assert parse_meminfo(text.replace("2345", "bad"), "com.example.app")["private_dirty_kb"] is None

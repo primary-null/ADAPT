@@ -1,5 +1,87 @@
 # Android desktop and multi-display app testing
 
+## Open the phone's own desktop
+
+```text
+adapt desktop open
+adapt desktop open pixel
+adapt desktop open s25 --size 4k --fullscreen
+```
+
+This opens the desktop your phone shows on an external screen, in a window on your
+computer, with sound, mouse and keyboard. No monitor or adapter is needed.
+
+| Device | Desktop | Needs |
+|---|---|---|
+| Samsung | DeX | One UI 8 or newer, scrcpy 3.1+ |
+| Pixel | Android's desktop | Android 17 or newer, freeform windows on in Developer options, scrcpy 5.1+ |
+| Pixel | Taskbar, and windows without title bars | Android 16, freeform windows on in Developer options, scrcpy 5.1+ |
+
+The phone must be unlocked and connected for debugging, by cable or Wi-Fi. No phone
+setting changes, and closing the window ends the desktop. If a Pixel shows no taskbar,
+turn on desktop experience features in Developer options and restart it.
+
+### Open and place windows
+
+```text
+adapt desktop app youtube --place left
+adapt desktop app chrome --place right
+```
+
+This opens an app as a window on the desktop, or moves its window: `left`, `right`, `full`
+or `center`. On Android 16, an app that is already running stays full screen. Add
+`--restart` to make it a window; this closes the app first, so save your work in it.
+
+ADAPT then measures the window. Android can refuse a place or choose another size, for example when
+an app has a minimum width. The report tells you so: `requested_bounds` is what ADAPT asked for,
+`bounds` is what it measured, and `placed` is true only when the two agree.
+
+### Check where a window is
+
+```text
+adapt desktop verify youtube
+adapt desktop verify com.example.app --place left --json
+```
+
+This reads where the app's window really is. It does not open, move, resize or focus anything. It
+shows the window's size in pixels and dp, whether it lies inside the display, whether it covers the
+status bar or the taskbar, and which display has the keyboard, if the phone says so. If the app is
+open twice on the desktop, the top window is measured.
+
+With `--place`, ADAPT compares the window with that place and allows a difference of 4 pixels:
+
+| Status | Meaning |
+|---|---|
+| `measured` | No place was given. This is where the window is. |
+| `matched` | The window is in that place. |
+| `clamped` | The position is right, but the window has another size. |
+| `elsewhere` | The window is somewhere else. |
+| `fullscreen` | The app fills the display and is not a window. |
+| `wrong_display` | The app is open on the phone's own screen or another display. |
+| `unsettled` | Two measurements half a second apart differ, so the window is still moving. |
+| `unknown` | The phone's answer does not establish where the window is. |
+
+The exit code is 0 for `measured` and `matched`, and 2 for everything else, so a script can stop when
+a window is not where it should be. The check covers the window's place, not what the app shows in it.
+
+### Move files and text
+
+- **To the phone:** drag files from your computer onto the window. They go to the phone's
+  Download folder, and nothing there is replaced. An APK file is installed instead.
+- **To your computer:** on Windows, a shelf opens beside the desktop with the phone's newest downloads,
+  photos and screenshots. Drag them into any folder or program, or choose files and copy them to
+  `Downloads\ADAPT`. When there is no room beside the desktop, for example in full screen, a small
+  handle on its right edge opens the shelf.
+- **Text:** copy on one side and paste on the other, with Ctrl+C and Ctrl+V.
+
+The shelf only copies: it cannot move, change or delete anything on the phone. You can also drop files
+on it to send them. If you close it, `adapt files shelf` opens it again; `--no-shelf` opens a desktop
+without it.
+
+`adapt files send`, `adapt files get` and `adapt files shelf` also work without the desktop.
+
+## Test an app in a separate display
+
 ```text
 adapt desktop inspect -s SERIAL --json
 adapt desktop plan -s SERIAL --app com.example.app --size 1920x1080 --dpi 160
@@ -21,7 +103,9 @@ transport, restart ADB or invoke root. The required package avoids depending on
 a secondary-display launcher. Some apps refuse or redirect secondary launches.
 
 `--view-only` disables control but still launches the app/display after consent.
-Audio is disabled. On normal close, scrcpy removes its display; the
+`--audio` plays the phone's sound on your computer instead of the phone (Android 11 or
+newer). Right-click opens menus and the mouse's back button goes back.
+Without it, sound stays on the phone. On normal close, scrcpy removes its display; the
 `--no-vd-destroy-content` flag requests moving apps back to the phone. This flag
 is available in 3.1+, though basic virtual displays appeared in 3.0. Process
 creation reports `process_started` and stream health `not_verified`, not proven

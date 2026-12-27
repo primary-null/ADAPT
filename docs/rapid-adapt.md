@@ -3,7 +3,12 @@
 Rapid ADAPT is an option inside the ADAPT application, reached with `adapt rapid`.
 It uses the same package, launcher, tools and recovery system as the rest of ADAPT.
 
-This option groups the short development test loop: **check → prepare → reproduce
+It has two commands. `adapt rapid plan` prints the steps of a test loop for you to run.
+`adapt rapid run` runs one flow with and without a setting, and puts the setting back.
+
+## Plan a test loop
+
+The plan groups the short development test loop: **check → prepare → reproduce
 → capture → restore**. It is a curated command plan, not an automatic batch runner.
 It contacts no device, creates no files and executes no planned commands.
 
@@ -29,6 +34,66 @@ recovery record.
 Samsung/vendor verbose logging, full bug reports, debugger selection, desktop
 activation and tool installation stay in deeper diagnostics. They are not
 automatically enabled by Rapid ADAPT or Give Me Everything.
+
+## Compare a flow with and without a setting
+
+```text
+adapt flow check draft.flow.json
+adapt rapid run -s SERIAL --package com.example.app --flow draft.flow.json --trial touches --snapshot run.json --yes
+adapt rapid run -s SERIAL --package com.example.app --flow draft.flow.json --trial animations-off --snapshot run2.json --yes --json
+```
+
+The command runs your [flow](flows.md), changes one thing, runs the same flow again
+and puts the original value back. Without `--yes` it only shows
+what it would do and does not contact the phone. Use a test screen: a flow's taps and typing are real, and restoring the setting does not undo them.
+
+| Trial | What changes |
+|---|---|
+| `touches` | Show touches is turned on. |
+| `animations-off` | The window, transition and animator scales are set to 0. Each one gets its own original back. |
+
+The flow must name the same app in its `package` field and must not need variables.
+Start it with `app_stop` and `app_launch`, so both runs begin on the same screen.
+Each run may take up to 120 seconds.
+
+**Before anything changes**, ADAPT checks the phone, its Android build and current user,
+the installed app and its version, the flow file and the snapshot path. It stops if the
+snapshot file exists or its folder cannot be written, if another ADAPT command or AI
+session is using the phone, or if an earlier ADAPT change is still waiting to be restored.
+That includes a `stay-awake` profile: restore it first. ADAPT finds the snapshots of its
+AI tools and those in the same folder as `--snapshot`, not ones you saved elsewhere.
+
+**The original value**, including "not set", is saved to the snapshot file before the
+first write. It is put back and read again when the flow passes, fails or runs out of
+time, and when you press Ctrl+C. Ctrl+C waits while a setting is being written or restored.
+
+| Result | Meaning | Exit code |
+|---|---|---|
+| `preview` | You did not pass `--yes`, so nothing was run. | 0 |
+| `passed` | Both runs passed, no new crash of your app was found, and the original is back. | 0 |
+| `failed` | The second run failed or your app crashed in it. The original is back. | 1 |
+| `blocked` | The first run did not pass, or the change could not be made. There was no comparison. | 1 |
+| `restore_conflict` | Something else changed the setting, so ADAPT left that value alone. | 1 |
+| `not_restored` | ADAPT could not confirm the original value on the phone. | 1 |
+| `unchanged` | The phone already had the trial value. The flow was not run. | 2 |
+| `inconclusive` | Both runs passed, but a check is missing, such as the crash records. | 2 |
+| `refused` | A check failed before the first run. | 2 |
+| `cancelled` | You pressed Ctrl+C. The report says whether a setting had to be put back. | 130 |
+
+After `restore_conflict` and `not_restored` the report shows the exact recovery command,
+and the snapshot file is kept. If the phone disconnected, connect the same phone and run it.
+ADAPT does not wait for the phone and does not try another one. The same command works when
+the test was cut off, for example because you closed the terminal window:
+
+```text
+adapt dev-options restore -s SERIAL --snapshot run.json --accept-uncertain
+```
+
+After a conflict, set the listed value by hand to its original or to the trial value first.
+
+One run of each shows only whether the results differed. It does not prove that the
+setting caused it. Run the trial again to see whether the difference repeats.
+This command is offline-tested only; it has not been run on a device yet.
 
 ## Stay awake for USB testing
 
@@ -59,7 +124,7 @@ restrictions. Sources: [Developer options](https://developer.android.com/studio/
 
 Ten more recoverable profiles cover the common test goals. Each uses the same
 guarded snapshot, readback and restore as stay-awake, and each one you apply is a
-step you run yourself: Rapid ADAPT still prints commands and executes none.
+step you run yourself: `adapt rapid plan` prints commands and executes none.
 
 ```text
 adapt dev-options profiles -s SERIAL

@@ -1,26 +1,26 @@
 # Features
 
-ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **94 visible CLI leaf commands in 17 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.5.2; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
+ADAPT (Android Device Agent Provisioning Toolkit) is an alpha toolkit of **20 functional areas** exposed through **111 visible CLI leaf commands in 18 groups** and **39 MCP tools**. This guide says what each area does, which commands and tools implement it, what it deliberately does not do, and how much evidence stands behind it. It describes 0.6.0; changes are marked with the release that introduced them. 0.1.1 has 64 visible leaf commands and 59 authored help topics.
 
-Counts, flags and examples are taken from the 0.5.2 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
+Counts, flags and examples are taken from the 0.6.0 source. See the [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the tool schemas, [architecture](architecture.md) for topology diagrams and [known limitations](known-limitations.md) for open gaps. `docs/feature-inventory.json` holds the machine-readable inventory behind the counts.
 
 ## At a glance
 
 | What | Count |
 |---|---|
 | Functional areas | 20 |
-| Visible CLI entries / leaf commands / groups (root + 16) | 111 / **94** / **17** |
+| Visible CLI entries / leaf commands / groups (root + 17) | 129 / **111** / **18** |
 | Hidden compatibility aliases | 2 (`home`, `give-me-everything`) |
 | MCP tools | **39** = 24 observation + 15 mutating; `--read-only --device` exposes 23 (15 bound to the allowed devices, 7 host-level or offline, plus `test_status`) |
 | Catalog tools / goals | **16** / **6** (2 with automatic acquisition, 14 manual guidance) |
 | Developer Options profiles / inspected settings | **14** / **13** |
-| Authored help topics | **92** |
+| Authored help topics | **108** |
 | Android baselines in the offline matrix | 10 (API 29-37 = Android 10-17, including 12L, plus API 38 = Android 18 beta, for planning only) |
 | Samsung devices with recorded observations | Pre-release builds: 2 phones (API 33 and API 37). 2026-11-14: an API 33 phone, an API 37 phone and an API 36 tablet, with released 0.1.1 and native receiver sessions with each. All from a Windows 11 host |
-| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.5.2: 4,200 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
-| Failure guides (`adapt explain --list`) | **334** in 0.5.2, including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
+| Offline tests | 0.1.1: 917 Python tests in 33 modules (all passed on Windows, Python 3.13) and 20 native `#[test]` functions. 0.6.0: 5,090 collected Python tests and 166 native `#[test]` functions. See [validation](validation.md) for recorded device observations. CI runs both suites on every push to `main` and every pull request. Not a pass rate |
+| Failure guides (`adapt explain --list`) | **397** in 0.6.0, including 34 native receiver reason codes and 19 native receiver command outcomes; none in 0.1.1 |
 
-ADAPT 0.5.2 gives the wireless DeX receiver a living sky while it waits and a new settings menu. 0.5.1 fixed wireless DeX sound, picture recovery and status reporting. 0.5.0 made wireless Samsung DeX beta and added `adapt dex receiver-check`. 0.4.1 made the native receiver ask before a new phone connects and `adapt upgrade` check a release before installing it. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and `adapt flow`, and MCP actions that return the new screen. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
+ADAPT 0.6.0 opens your phone's own desktop on your computer with `adapt desktop open`, moves files and text between the two, and adds commands that test an app under other settings, on a slow connection and after Android closed it. 0.5.2 gave the wireless DeX receiver a living sky while it waits and a new settings menu. 0.5.1 fixed wireless DeX sound, picture recovery and status reporting. 0.5.0 made wireless Samsung DeX beta and added `adapt dex receiver-check`. 0.4.1 made the native receiver ask before a new phone connects and `adapt upgrade` check a release before installing it. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and `adapt flow`, and MCP actions that return the new screen. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. ADAPT 0.3.0 added `adapt upgrade`, `adapt stats` and `adapt input text` to 0.2.0. 0.2.0 added `adapt explain`, the `adapt agent` commands and the four `dex receiver-*` commands to 0.1.1. It also adds the `dev-options profiles`, `catalog` and `pixel-16kb-check` commands (a help topic each), and ten Developer Options profiles.
 
 ### Evidence levels used below
 
@@ -142,7 +142,7 @@ adapt everything --yes --device SERIAL --json
 
 ## 11. Recoverable developer profiles
 
-**`adapt dev-options inspect|profiles|apply|restore|catalog|pixel-16kb-check`** | MCP `developer_options_inspect` | *Observed*: inspection on pre-release builds (the stay-awake settings on both phones) and with 0.1.1 on three devices; one `apply --profile touches` and `restore` with 0.1.1 on an Android 13 phone (`show_touches` 0, then 1, then 0). The ten newer profiles, the property and command-pair entries, device detection, the catalog and the page-size check are new *since 0.2.0*. Three of those profiles (`input-visualization`, `layout-debug`, `lifecycle-stress`) were applied and restored on one Android 13 phone; the other seven are offline-tested only. The read output formats were written from AOSP source reading, not captured from a phone
+**`adapt dev-options inspect|explain-device|profiles|apply|restore|catalog|pixel-16kb-check`** | MCP `developer_options_inspect` | *Observed*: inspection on pre-release builds (the stay-awake settings on both phones) and with 0.1.1 on three devices; one `apply --profile touches` and `restore` with 0.1.1 on an Android 13 phone (`show_touches` 0, then 1, then 0). The ten newer profiles, the property and command-pair entries, device detection, the catalog and the page-size check are new *since 0.2.0*. Three of those profiles (`input-visualization`, `layout-debug`, `lifecycle-stress`) were applied and restored on one Android 13 phone; the other seven are offline-tested only. The read output formats were written from AOSP source reading, not captured from a phone
 
 13 inspected settings and 14 profiles. Three mechanisms share one snapshot model: Settings Provider keys (numeric, enum or pattern rules), `debug.*` properties (restored with `setprop`, or emptied when unset) and command pairs with strict read parsers (`wm density`, `cmd battery`, Doze, night mode, debug app, compile, standby bucket, app ops, app locales, Data Saver, airplane mode). **Property changes take effect when the app restarts**; ADAPT uses no raw Binder calls and no SystemProperties poke.
 
@@ -153,7 +153,7 @@ adapt everything --yes --device SERIAL --json
 | `stay-awake` | ORs the **USB bit (2)** into `stay_on_while_plugged_in`, **preserving AC/wireless bits** | Needs USB power; does not unlock or override device policy; readback is not proof of wakefulness; refuses unknown values |
 | `desktop-testing` | `enable_freeform_support` = 1, `force_desktop_mode_on_external_displays` = 1 | API 29-37 only; may need a manual reboot; OEM may ignore |
 | `layout-debug` | `debug.layout` = true, `debug_view_attributes` = 1 | API 29-37; app restart and an effect check |
-| `lifecycle-stress` | Don't keep activities, show background ANRs, first-crash dialog | Settings only (`am kill` and rotation are your steps); whether the shell write takes effect without a reboot is not verified |
+| `lifecycle-stress` | Don't keep activities, show background ANRs, first-crash dialog | Settings only (`am kill` and rotation are your steps); on Android 17 Don't keep activities had no effect right after the write; use `adapt app resilience` to test an app that Android closed |
 | `performance-capture` | `cmd package compile -m speed-profile -f PKG`, USB stay-awake | Needs `--package`; **restore is approximate** (`compile --reset`) |
 | `battery-doze` | `cmd battery unplug`, Doze `force-idle`, standby bucket `rare` with `--package` | USB only (refused over wireless adb); **restore is approximate** for Doze |
 | `rtl-large-font` | `debug.force_rtl` (property and setting), `font_scale`, `wm density`, per-app locale `ar` with `--package` (Android 13+) | App restart and an effect check; Samsung may clamp the font scale |
@@ -163,7 +163,7 @@ adapt everything --yes --device SERIAL --json
 | `background-restricted` | App op `RUN_ANY_IN_BACKGROUND` = ignore, Data Saver on | Needs `--package`; **restore is approximate** for the app op |
 | `debugger-attach` | `am set-debug-app -w --persistent PKG` | Needs `--package` and a debuggable app; without a restore the app waits for a debugger at every launch |
 
-`profiles` lists each profile with its API range, maker layer, package need and whether this phone is eligible and why not (it contacts the phone and reads only). `inspect` also returns read-only detection: Pixel, Samsung or other from the maker and brand, the One UI version (a property **Samsung does not document**), the Pixel build id and SoC, build type, page size, form factor hints, whether a device administrator is present, and the transport. Samsung **Auto Blocker** (One UI 6 and later) can block USB commands: when a write fails on such a phone the failure guidance says to check Settings > Security and privacy > Auto Blocker; ADAPT never changes it. `catalog` is an offline, curated 176-entry guide (read-only, reversible, "do this on the device" and never-automate entries, each with sources and confidence); `inspect --all` reads the entries that have an allowlisted read. `pixel-16kb-check` reads the page size and points to the emulator image or the Pixel toggle, which needs an unlocked bootloader and wipes the device; ADAPT never changes it. A stored value is not proof of effect: the apply result names the profiles that need an effect check (a screenshot or a lifecycle log line) and says where restore is approximate.
+`profiles` lists each profile with its API range, maker layer, package need and whether this phone is eligible and why not (it contacts the phone and reads only). `inspect` also returns read-only detection: Pixel, Samsung or other from the maker and brand, the One UI version (a property **Samsung does not document**), the Pixel build id and SoC, build type, page size, form factor hints, whether a device administrator is present, and the transport. Samsung **Auto Blocker** (One UI 6 and later) can block USB commands: when a write fails on such a phone the failure guidance says to check Settings > Security and privacy > Auto Blocker; ADAPT never changes it. `catalog` is an offline, curated 216-entry guide (read-only, reversible, "do this on the device" and never-automate entries, each with sources and confidence); `inspect --all` reads the entries that have an allowlisted read. `pixel-16kb-check` reads the page size and points to the emulator image or the Pixel toggle, which needs an unlocked bootloader and wipes the device; ADAPT never changes it. A stored value is not proof of effect: the apply result names the profiles that need an effect check (a screenshot or a lifecycle log line) and says where restore is approximate.
 
 | Inspected (13) | Table / key |
 |---|---|
@@ -189,7 +189,7 @@ adapt everything --yes --device SERIAL --json
 
 `app crash` *(since 0.4.0)* reports an app's last crash or freeze with its exception, stack and first app frame. `app perf` *(since 0.4.0)* reports frame times and memory, and `--cold-start` measures how long the app takes to open ([details](app-evidence.md)).
 
-`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)).
+`adapt flow check|run` *(since 0.4.0)* replays up to 20 saved steps on the phones you name: open an app, tap by label, type, wait for a screen ([details](flows.md)). `adapt flow matrix` runs one at several font sizes, screen widths, animation speeds or themes and puts your setting back ([details](flow-matrix.md)). `adapt app network-trial` runs one again on a slow connection and measures that it really was slow ([details](network-trial.md)). `adapt app resilience` checks whether what a flow left half-finished is still there after leaving the app, and after Android closes it in the background ([details](app-resilience.md)). `adapt app compat` lists the Android behavior changes that turn on when your app raises its target version, and tries one on a test build ([details](app-compat.md)).
 
 **`adapt input text` (since 0.3.0)** | MCP `type` | *Offline-tested*
 
@@ -211,16 +211,19 @@ Exports (`--output`) create new 0600 files and never overwrite. Logs may contain
 
 `adapt record` *(since 0.4.0)* records one device's screen to a new MP4 file for up to 60 seconds ([details](app-evidence.md#adapt-record)).
 
-**`adapt desktop inspect|plan|enable|start`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
+`adapt desktop open` opens a phone's own desktop in a window on your computer: DeX on Samsung (One UI 8+), Android's desktop on Pixel (Android 17+, or a basic one on Android 16). It is sized for your screen, plays the phone's sound on your computer and changes no phone setting. Files dropped on it go to the phone's Download folder without replacing anything, and copied text is shared. `adapt files send|get|list` copies files both ways with a checksum. On Windows, a shelf beside the desktop (`adapt files shelf`) holds the phone's newest files, ready to drag into any program. `adapt desktop app` opens an app there as a window and places it left, right, full or center. *Observed* on an Android 16 Samsung tablet, a Pixel 8 Pro and a Pixel 7 Pro; windows on the Pixels only.
 
-`inspect` observes freeform/secondary-display features, two desktop settings and displays. `plan` previews `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content`. `enable` applies the `desktop-testing` profile with a snapshot. `start` (needs `--yes`, API 29-37, scrcpy 3.1+) launches one scrcpy process for a separate app display and leaves existing mirrors alone. A virtual display tests multi-window behavior; it **does not prove Samsung DeX** or desktop window decorations.
+**`adapt desktop inspect|plan|enable|start|open|app`** | *Offline-tested*; `inspect` *observed* with 0.1.1 on three Samsung devices (2026-11-14)
+
+`inspect` observes freeform/secondary-display features, two desktop settings and displays. `plan` previews `scrcpy --new-display=SIZE/DPI --start-app=PACKAGE --no-audio --no-vd-destroy-content --mouse-bind=++b+`; `--audio` plays the sound on your computer instead. `enable` applies the `desktop-testing` profile with a snapshot. `start` (needs `--yes`, API 29-37, scrcpy 3.1+) launches one scrcpy process for a separate app display and leaves existing mirrors alone. A virtual display tests multi-window behavior; it **does not prove Samsung DeX** or desktop window decorations.
 
 ## 15. Samsung DeX and the PC bridge
 
-**`adapt dex ...` (17 commands)** | MCP `dex_inspect`, `dex_displays` | *Beta*: DeX detection, `pc-probe`, `pc-attach` and the native receiver's picture, mouse and keyboard. *Experimental*: `pc-start` and the receiver's sound; *Observed* on pre-release builds on the API 33 phone (display inspection, dual mirroring and a receiver-started session; not ADAPT's own activation) and with 0.1.1 on three devices (`inspect`, `list-displays`, `pc-probe`); pre-0.2.0 `inspect` confirmed DeX from display flags on an Android 17 phone and an Android 16 tablet, one wireless session each
+**`adapt dex ...` (18 commands)** | MCP `dex_inspect`, `dex_displays` | *Beta*: DeX detection, `pc-probe`, `pc-attach` and the native receiver's picture, mouse and keyboard. *Experimental*: `pc-start` and the receiver's sound; *Observed* on pre-release builds on the API 33 phone (display inspection, dual mirroring and a receiver-started session; not ADAPT's own activation) and with 0.1.1 on three devices (`inspect`, `list-displays`, `pc-probe`); pre-0.2.0 `inspect` confirmed DeX from display flags on an Android 17 phone and an Android 16 tablet, one wireless session each
 
 | Command | Role |
 |---|---|
+| `open` | Open the DeX desktop of a One UI 8+ phone or tablet in a window, over a cable or Wi-Fi debugging, with sound; sized for your screen |
 | `inspect`, `list-displays` | Read DeX/desktop-mode evidence and logical displays. Display IDs are runtime values |
 | `receiver-plan`, `receiver-check`, `receiver-status`, `receiver-start`, `receiver-stop` | Explain both PC receiver routes; check that your computer is ready; read, start and gracefully stop a native receiver you built (see below) |
 | `plan-dual-mirror`, `mirror` | Plan or launch two scrcpy windows (display 0 and a confirmed DeX display); API 33-37, scrcpy 2.0+ |
@@ -258,9 +261,11 @@ Binds to one unique online peer's numeric tailnet address; no DNS fallback, scan
 
 ## 18. Rapid ADAPT
 
-**`adapt rapid plan`** | *Planning*
+**`adapt rapid plan`, `adapt rapid run`** | *Planning*; `rapid run` *Observed* on Android 16 and 17
 
-Prints the **check -> prepare -> reproduce -> capture -> restore** loop as exact commands (capability and option inspection, optional app validation, `stay-awake` and optional `fast-ui` with their snapshots, one deliberate journey, focused log capture, explicit restores). It is **rapid integrated planning, not an auto-runner**: it executes nothing, creates no files, and does not supervise or roll back a session.
+`rapid plan` prints the **check -> prepare -> reproduce -> capture -> restore** loop as exact commands (capability and option inspection, optional app validation, `stay-awake` and optional `fast-ui` with their snapshots, one deliberate journey, focused log capture, explicit restores). It executes nothing and creates no files.
+
+`rapid run` runs your flow, changes one setting (`touches` or `animations-off`), runs the flow again, reports what differed and puts the original value back, also when the flow fails or you press Ctrl+C ([details](rapid-adapt.md)).
 
 ## 19. AI and MCP access
 

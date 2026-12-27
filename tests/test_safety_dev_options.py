@@ -34,6 +34,7 @@ ACCEPTED = {
     "package-dump": ["shell", "dumpsys", "package", PKG],
     "package-compile": ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", PKG],
     "package-compile-reset": ["shell", "cmd", "package", "compile", "--reset", PKG],
+    "notes-overlay-read": ["shell", "cmd", "overlay", "list", "--user", "10", "com.android.role.notes.enabled"],
     "uimode-read": ["shell", "cmd", "uimode", "night"],
     "uimode-set": ["shell", "cmd", "uimode", "night", "yes"],
     "standby-bucket-read": ["shell", "am", "get-standby-bucket", "--user", "10", PKG],
@@ -49,6 +50,9 @@ ACCEPTED = {
     "page-size": ["shell", "getconf", "PAGE_SIZE"],
     "features-read": ["shell", "pm", "list", "features"],
     "device-policy-read": ["shell", "dumpsys", "device_policy"],
+    "compat-read": ["shell", "dumpsys", "platform_compat"],
+    "compat-enable": ["shell", "am", "compat", "enable", "135634846", PKG],
+    "compat-reset": ["shell", "am", "compat", "reset", "135634846", PKG],
 }
 
 REFUSED = [
@@ -96,6 +100,17 @@ REFUSED = [
     ["shell", "pm", "list", "packages"],
     ["shell", "dumpsys", "package"],
     ["shell", "dumpsys", "activity"],
+    ["shell", "dumpsys", "platform_compat", "all"],
+    ["shell", "am", "compat", "reset-all", PKG],
+    ["shell", "am", "compat", "enable-all", "37", PKG],
+    ["shell", "am", "compat", "disable", "135634846", PKG],
+    ["shell", "am", "compat", "enable", "--no-kill", "135634846", PKG],
+    ["shell", "am", "compat", "enable", "SOME_CHANGE", PKG],
+    ["shell", "am", "compat", "enable", "0", PKG],
+    ["shell", "am", "compat", "enable", "-1", PKG],
+    ["shell", "am", "compat", "enable", "135634846"],
+    ["shell", "am", "compat", "reset", "135634846", "com.example.app;id"],
+    ["shell", "am", "compat", "reset", "135634846", "android"],
     ["exec-out", "getprop", "ro.build.type"],
     ["install", "app.apk"],
 ]

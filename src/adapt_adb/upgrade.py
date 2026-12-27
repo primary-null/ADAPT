@@ -12,10 +12,11 @@ Why it works this way (Windows, found by testing a scratch `uv tool install`):
 So the upgrade refuses while other ADAPT processes run (or stops exactly those with
 `--stop-servers`), and when it runs from the install it replaces, it hands the work to a helper:
 a copy of this file run by the base Python (outside the tool folder) with `-I`, which imports only
-the standard library. The helper waits until this command has exited, then moves the whole
-environment aside (an atomic rename: it fails, changing nothing, if anything still holds a file),
-runs `uv tool install`, checks the new install and either deletes the old one or moves it back.
-Either the old or the new version works afterwards, never neither.
+the standard library. The helper waits until this command has exited, then moves the shim aside
+first, so no other program can start ADAPT halfway through, and then the whole environment (an
+atomic rename). Commands that are just finishing get a few seconds; if a file is still held after
+that, everything goes back and nothing has changed. It then runs `uv tool install`, checks the new
+install and either deletes the old one or moves it back.
 
 On Linux and macOS open files do not block a rename or delete, so the same steps run in the
 foreground. Running servers are still refused by default: they would keep running old code.
@@ -59,6 +60,8 @@ VERIFY_TIMEOUT_S = 60
 OWN_EXIT_TIMEOUT_S = 60
 STOP_TIMEOUT_S = 15
 KILL_TIMEOUT_S = 5
+IN_USE_TIMEOUT_S = 20  # other sessions' short commands finish within this time
+PARKED_SUFFIX = ".adapt-old"
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 _VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$")
@@ -781,7 +784,7 @@ def render_plan(plan: dict[str, Any]) -> list[str]:
     if plan["mode"] == "handoff":
         steps.append("A helper outside the tool folder waits for this command to exit (it holds the shim open).")
     if plan["installed"]["exists"]:
-        steps.append(f"Move the current install aside to {plan['backup_dir']} (fails, changing nothing, if a file is still in use).")
+        steps.append(f"Move the current install aside to {plan['backup_dir']} (changes nothing if a file stays in use).")
     steps.append(render_command(plan["install_command"]))
     steps += ["Check: " + render_command(c) for c in plan["verify_commands"]]
     if plan["installed"]["exists"]:
@@ -826,26 +829,57 @@ def verify_install(plan: dict[str, Any], run: Runner) -> tuple[bool, str, list[s
     return not problems, version_line, problems
 
 
-def _restore(plan: dict[str, Any], backup_env: Path, backup_shims: Path, emit: Emit, run: Runner) -> bool:
-    env_dir = Path(plan["env_dir"])
-    if env_dir.exists():
-        shutil.rmtree(env_dir, ignore_errors=True)
-    if env_dir.exists():
-        emit(f"Could not delete the failed new install at {env_dir}.")
-        return False
-    try:
-        os.replace(backup_env, env_dir)
-    except OSError as exc:
-        emit(f"Could not move the previous install back: {exc}")
-        return False
+def _when_free(action: Callable[[], Any]) -> None:
+    """Run a file operation, retrying while another program briefly holds the file."""
+    deadline = time.monotonic() + IN_USE_TIMEOUT_S
+    while True:
+        try:
+            action()
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.2)
+
+
+def _parked(shim: str) -> Path:
+    return Path(shim + PARKED_SUFFIX)
+
+
+def _park_shims(plan: dict[str, Any]) -> None:
+    """Move the command aside, so nothing can start ADAPT until the upgrade is over."""
     for shim in plan["shims"]:
-        saved = backup_shims / Path(shim).name
-        if saved.is_file():
-            try:
-                shutil.copy2(saved, shim)
-            except OSError as exc:
-                emit(f"Could not put back {shim}: {exc}")
-                return False
+        if Path(shim).is_file():
+            _when_free(lambda shim=shim: os.replace(shim, _parked(shim)))
+
+
+def _unpark_shims(plan: dict[str, Any]) -> None:
+    for shim in plan["shims"]:
+        if _parked(shim).is_file():
+            _when_free(lambda shim=shim: os.replace(_parked(shim), shim))
+
+
+def _drop_parked(plan: dict[str, Any]) -> None:
+    for shim in plan["shims"]:
+        try:
+            _parked(shim).unlink(missing_ok=True)
+        except OSError:
+            pass  # a program still has it open; the next upgrade replaces it
+
+
+def _restore(plan: dict[str, Any], backup_env: Path, emit: Emit, run: Runner) -> bool:
+    env_dir = Path(plan["env_dir"])
+    try:
+        # The new command goes first, so nothing starts the failed install while it is removed.
+        for shim in plan["shims"]:
+            _when_free(lambda shim=shim: Path(shim).unlink(missing_ok=True))
+        if env_dir.exists():
+            _when_free(lambda: shutil.rmtree(env_dir))
+        _when_free(lambda: os.replace(backup_env, env_dir))
+        _unpark_shims(plan)
+    except OSError as exc:
+        emit(f"Could not put the previous install back: {exc}")
+        return False
     ok, line, problems = verify_install({**plan, "verify_commands": plan["verify_commands"][:1]}, run)
     if ok:
         emit(f"The previous install is back and works: {line}")
@@ -870,7 +904,7 @@ def execute_plan(plan: dict[str, Any], *, emit: Emit, run: Runner = subprocess.r
             return result
     env_dir = Path(plan["env_dir"])
     backup = Path(plan["backup_dir"])
-    backup_env, backup_shims = backup / PACKAGE, backup / "shims"
+    backup_env = backup / PACKAGE
     had_install = env_dir.is_dir()
     if had_install:
         try:
@@ -881,13 +915,13 @@ def execute_plan(plan: dict[str, Any], *, emit: Emit, run: Runner = subprocess.r
             result["reason"] = "backup_unavailable"
             return result
         try:
-            # The rename comes last, so a failure before it leaves the install where it is.
-            backup_shims.mkdir()
-            for shim in plan["shims"]:
-                if Path(shim).is_file():
-                    shutil.copy2(shim, backup_shims / Path(shim).name)
-            os.replace(env_dir, backup_env)
+            _park_shims(plan)
+            _when_free(lambda: os.replace(env_dir, backup_env))
         except OSError as exc:
+            try:
+                _unpark_shims(plan)
+            except OSError as shim_exc:
+                emit(f"Could not put the adapt command back ({shim_exc}). Rename {_parked(plan['shims'][0])} to {plan['shims'][0]}.")
             shutil.rmtree(backup, ignore_errors=True)
             emit(f"The current install is still in use, so nothing was changed ({exc}).")
             emit("Close the apps that run ADAPT (or use --stop-servers) and run adapt upgrade again.")
@@ -901,6 +935,7 @@ def execute_plan(plan: dict[str, Any], *, emit: Emit, run: Runner = subprocess.r
     ok, line, problems = (False, "", [f"uv exited {code}", *_tail(out)]) if code != 0 else verify_install(plan, run)
     if ok:
         shutil.rmtree(backup, ignore_errors=True)
+        _drop_parked(plan)
         emit(f"Upgraded: {line}  (was {plan['installed']['summary']})")
         rollback = plan.get("rollback") or {}
         if rollback.get("adapt") or rollback.get("uv"):
@@ -917,7 +952,7 @@ def execute_plan(plan: dict[str, Any], *, emit: Emit, run: Runner = subprocess.r
     if not had_install:
         emit(f"There was no previous install to put back. To retry: {render_command(plan['install_command'])}")
         return result
-    if _restore(plan, backup_env, backup_shims, emit, run):
+    if _restore(plan, backup_env, emit, run):
         shutil.rmtree(backup, ignore_errors=True)
         result.update(status="restored")
         emit("Nothing changed in the end. Fix the problem above and run adapt upgrade again.")

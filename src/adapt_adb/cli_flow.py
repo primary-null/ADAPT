@@ -15,6 +15,7 @@ from typing import Any
 
 import typer
 
+from adapt_adb import screen_lock
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
@@ -259,6 +260,14 @@ def check_flow_file(path: Path) -> dict[str, Any]:
     }
 
 
+def _explain_locked(outcome: dict[str, Any], target: str) -> dict[str, Any]:
+    """Say so when a step failed because the phone was locked."""
+    if outcome["status"] != "failed":
+        return outcome
+    adb = _mcp_tools().resolve_adb()
+    return screen_lock.explain(outcome, adb, target) if adb is not None else outcome
+
+
 def execute_flow(
     path: Path,
     *,
@@ -309,6 +318,8 @@ def execute_flow(
             timeout_s=timeout_s,
             secrets=secrets,
         )
+        if call is call_step_tool:
+            outcome = _explain_locked(outcome, target)
         results.append(outcome)
 
     passed_devices = [r["device"] for r in results if r["status"] == "passed"]

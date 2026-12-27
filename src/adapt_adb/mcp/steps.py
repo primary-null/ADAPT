@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from adapt_adb import flow
+from adapt_adb import flow, screen_lock
 from adapt_adb.failure_report import tag_payload
 from adapt_adb.mcp import agent_tools
 from adapt_adb.mcp import tools as _t
@@ -38,8 +38,9 @@ def _entry(raw: dict[str, Any], result: dict[str, Any] | None) -> dict[str, Any]
 def _failed_message(raw: dict[str, Any], report: dict[str, Any]) -> str:
     number, total = raw["index"] + 1, report["steps_total"]
     if raw.get("expect_met") is False:
+        locked = report.get("phone_state")
         text = f"Step {number} of {total} ({raw['tool']}) was done, but " + (
-            "the screen it expects did not appear." if raw["error"] == "expect_not_met"
+            f"the screen it expects did not appear.{' ' + screen_lock.REASONS[locked] if locked else ''}" if raw["error"] == "expect_not_met"
             else f"the screen it expects could not be checked: {report['reason']}")
         done = number
     else:
@@ -61,7 +62,7 @@ def tool_run_steps(
     target = agent_tools._target(device)
     if isinstance(target, dict):
         return target
-    _adb_path, serial = target
+    adb_path, serial = target
     answers: list[dict[str, Any]] = []
 
     def call(tool: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -73,6 +74,7 @@ def tool_run_steps(
     plain = [{**step, "args": {k: v for k, v in step["args"].items() if k != "device"}} for step in steps]
     report = flow.run_steps(plain, call, device=serial, timeout_s=timeout_s,
                             clock=agent_tools._MONOTONIC, cancelled=_t.call_cancelled)
+    report = screen_lock.explain(report, adb_path, serial)
     if report["status"] == "cancelled":
         raise _t.CallCancelled()
     results = iter([a["payload"] for a in answers if a["tool"] in _TOOLS_WITH_RESULT])

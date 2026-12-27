@@ -749,7 +749,7 @@ def parse_meminfo(text: str, package: str | None = None) -> dict[str, Any]:
     if package is not None:
         _validate_package(package)
 
-    metric_keys = ("total_pss_kb", "java_heap_kb", "native_heap_kb", "graphics_kb")
+    metric_keys = ("total_pss_kb", "java_heap_kb", "native_heap_kb", "graphics_kb", "private_dirty_kb")
     empty_metrics: dict[str, Any] = {k: None for k in metric_keys}
 
     section, pid, err_reason = _select_process_section(text or "", _MEM_SECTION_RE, package)
@@ -774,6 +774,24 @@ def parse_meminfo(text: str, package: str | None = None) -> dict[str, Any]:
             "missing_reasons": {k: reason for k in metric_keys},
         }
 
+    # The detailed table labels its first two columns Pss Total and Private Dirty.
+    # Only accept that known header and a single numeric TOTAL row before App Summary.
+    detailed = section[:summary_match.start()]
+    dirty = None
+    dirty_reason = "missing_line"
+    if re.search(r"(?m)^\s*Pss\s+Private\s+Private\s+", detailed) and re.search(
+        r"(?m)^\s*Total\s+Dirty\s+Clean\s+", detailed
+    ):
+        totals = re.findall(r"(?m)^\s*TOTAL\s+([^\r\n]+)$", detailed)
+        if len(totals) == 1:
+            fields = totals[0].split()
+            if len(fields) >= 3 and all(re.fullmatch(r"[0-9]{1,12}", x) for x in fields):
+                dirty, dirty_reason = int(fields[1]), None
+            else:
+                dirty_reason = "malformed_line"
+        elif len(totals) > 1:
+            dirty_reason = "duplicate_line"
+
     after_summary = section[summary_match.end():]
     end_match = re.search(
         r"^\s*(?:Objects|Native Allocations|SQL|DATABASES|Asset Allocations)\s*$",
@@ -784,6 +802,9 @@ def parse_meminfo(text: str, package: str | None = None) -> dict[str, Any]:
 
     values: dict[str, Any] = dict(empty_metrics)
     missing: dict[str, str] = {}
+    values["private_dirty_kb"] = dirty
+    if dirty_reason:
+        missing["private_dirty_kb"] = dirty_reason
     seen: set[str] = set()
 
     # In AOSP's App Summary table, Pss(KB) sits within 1..15 spaces of `:`, while an omitted

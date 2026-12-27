@@ -36,6 +36,8 @@ GitHub release notes.
   connection really was slow, and removes the limit.
 - **`adapt app resilience` checks whether half-finished work survives** leaving your app, and Android closing it in
   the background.
+- **`adapt app compat` shows which Android behavior changes reach your app at its next target version,** and tries
+  one of them on a test build.
 
 ### Changed
 
@@ -45,6 +47,7 @@ GitHub release notes.
 ### Fixed
 
 - **ADAPT reads the version of preinstalled apps that were updated,** such as Chrome, instead of calling it unknown.
+- **ADAPT recognises debug builds** on Android versions that list an app's flags twice.
 - **`adapt upgrade` no longer breaks when another program uses ADAPT at the same moment.** It waits for short
   commands to finish and keeps new ones from starting halfway through.
 - **`adapt pair` no longer reports a failure after the phone has paired.**

@@ -829,6 +829,7 @@ _DEV_SLOTS: dict[str, re.Pattern[str]] = {
     "nightmode": re.compile(r"yes|no|auto"),
     "bool": re.compile(r"true|false"),
     "enabledisable": re.compile(r"enable|disable"),
+    "change": re.compile(r"[1-9][0-9]{0,18}"),
 }
 
 # (shape id, device argv after `adb -s SERIAL`).  `<slot>` marks a variable word.
@@ -874,6 +875,10 @@ _DEV_SHAPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("page-size", ("shell", "getconf", "PAGE_SIZE")),
     ("features-read", ("shell", "pm", "list", "features")),
     ("device-policy-read", ("shell", "dumpsys", "device_policy")),
+    # One numbered compatibility change of one app; a change's name and the "-all" forms have no shape.
+    ("compat-read", ("shell", "dumpsys", "platform_compat")),
+    ("compat-enable", ("shell", "am", "compat", "enable", "<change>", "<pkg>")),
+    ("compat-reset", ("shell", "am", "compat", "reset", "<change>", "<pkg>")),
 )
 _DEV_SHAPE_IDS = frozenset(name for name, _ in _DEV_SHAPES)
 _DEV_WRITE_SHAPES = frozenset({
@@ -881,7 +886,7 @@ _DEV_WRITE_SHAPES = frozenset({
     "wm-density-reset", "battery-unplug", "battery-reset", "deviceidle-force", "deviceidle-unforce",
     "debug-app-set", "debug-app-set-wait", "debug-app-clear", "package-compile", "package-compile-reset",
     "uimode-set", "standby-bucket-set", "appops-set", "app-locales-set", "app-locales-clear", "netpolicy-set",
-    "airplane-set",
+    "airplane-set", "compat-enable", "compat-reset",
 })
 
 

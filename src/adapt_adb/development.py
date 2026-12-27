@@ -96,8 +96,10 @@ def parse_package_dump(text: str, package: str) -> dict[str, Any]:
         result["version_code"] = int(versions[0])
     if len(names) == 1 and names[0].strip() not in {"", "null"}:
         result["version_name"] = names[0].strip()
-    if len(flags) == 1:
-        result["debuggable"] = "DEBUGGABLE" in flags[0].split()
+    # Newer Android prints both `flags` and `pkgFlags`; they count only when they agree.
+    debuggable = {"DEBUGGABLE" in item.split() for item in flags}
+    if len(debuggable) == 1:
+        result["debuggable"] = debuggable.pop()
     if len(private) == 1:
         result["profileable_by_shell"] = bool({"PROFILEABLE_BY_SHELL", "PRIVATE_FLAG_PROFILEABLE_BY_SHELL"} & set(private[0].split()))
     result["status"] = "observed" if result["version_code"] is not None and result["debuggable"] is not None else "partial"

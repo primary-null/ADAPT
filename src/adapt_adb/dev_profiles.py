@@ -203,6 +203,11 @@ TRIAL_PROFILES: tuple[ProfileSpec, ...] = (
 )
 TRIAL_PROFILE_BY_NAME = {item.name: item for item in TRIAL_PROFILES}
 
+# One app compatibility change for one app. Its snapshot also keeps the change's number.
+CHANGE_PROFILE = ProfileSpec("trial-compat-change", "Try one app compatibility change.",
+                             (_c("compat_change", package=True, trial=enum("on"), originals=enum("none")),),
+                             api_gate=False, max_api=None, package="required")
+
 
 def _check_registry() -> None:
     names = [item.name for item in PROFILES]

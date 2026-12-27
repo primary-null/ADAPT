@@ -1667,6 +1667,29 @@ Check whether half-finished work survives leaving your app, and Android closing 
 adapt app resilience -s SERIAL --package com.example.app --flow draft.flow.json --expect-text "Dear diary" --yes
 ```
 
+### `adapt app compat`
+
+Show which Android changes reach your app at its next target version, or try one on a test build.
+
+**Effects.** Without `--change` it only reads. With `--change` but without `--yes` it only shows the plan. With `--change` and `--yes` it runs the flow twice, turns on one change for your app during the second run, removes it again and creates the snapshot file. Android closes your app each time the change is turned on or off.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact ADB target from `adapt devices`. |
+| `package` | `--package` | text | yes |  | Your app's exact application ID. |
+| `target` | `--target` | integer | no |  | Target version to compare with. Without it, the one after your app's own. |
+| `change` | `--change` | text | no |  | Number of one change to try, from the list. |
+| `flow` | `--flow` | path | no |  | With --change: the flow file to run without and with the change. |
+| `snapshot` | `--snapshot` | path | no |  | With --change: new file that keeps the original state for recovery. |
+| `yes` | `--yes` `-y` | flag | no | off | With --change: run it on the phone. Without it, only preview. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON report on stdout. |
+
+- Exit codes: 0 listed, passed or previewed; 1 failed, blocked or not restored; 2 refused or nothing proven; 130 cancelled. See [Check your app against the next Android target version](app-compat.md).
+
+```text
+adapt app compat -s SERIAL --package com.example.app
+```
+
 ## `adapt flow`
 
 Check, preview and replay saved steps on phones you name.

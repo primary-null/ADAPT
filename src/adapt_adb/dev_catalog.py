@@ -134,6 +134,8 @@ def _read_part(read_cmd: str | None, user: int) -> tuple[list[str], str | None]:
     tokens = [str(user) if token == "USER" else token for token in tokens]
     if any(token in ("PKG", "SERIAL") for token in tokens):
         return [], "needs_package"
+    if tokens == ["dumpsys", "platform_compat"]:  # names other installed apps; `app compat` keeps only the asked one
+        return [], "needs_package"
     if tokens[:3] in (["settings", "get", "secure"], ["settings", "get", "system"]):
         return [], "no_allowlisted_read"
     shape = match_dev_options_shell(["shell", *tokens])

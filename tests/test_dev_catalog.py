@@ -197,6 +197,15 @@ def test_plan_reads_only_plans_allowlisted_read_shapes():
     ]
 
 
+def test_the_change_list_that_names_other_apps_is_never_read():
+    for api in (30, 36, 37):
+        for oem in ("pixel", "samsung", "other"):
+            plan = dev_catalog.plan_reads(api, oem, 0)
+            item = next(item for item in plan if item["id"] == "aosp.app_compat_changes")
+            assert item["argvs"] == [] and item["skipped"] == "needs_package"
+            assert not any("platform_compat" in token for entry in plan for argv in entry["argvs"] for token in argv)
+
+
 def test_plan_reads_filters_by_layer_and_api():
     other = {item["id"] for item in dev_catalog.plan_reads(36, "other", 0)}
     samsung = {item["id"] for item in dev_catalog.plan_reads(36, "samsung", 0)}

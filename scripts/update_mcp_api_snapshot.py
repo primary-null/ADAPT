@@ -84,6 +84,8 @@ STRING_ARGUMENTS = {
 # Extra arguments per tool, beyond its required ones, so a call can get past its own checks.
 EXTRA_ARGUMENTS: dict[str, dict[str, Any]] = {
     "help": {"topic": "errors"},
+    "key": {"key": "BACK"},
+    "pinch": {"x": 500, "y": 500, "start_distance": 100, "end_distance": 300},
     "ui_tap_text": {"text": "OK"},
     "ui_wait": {"text": "OK", "timeout_s": 1},
     "test_run": {"timeout_s": 1},

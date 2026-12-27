@@ -150,7 +150,44 @@ def _helper_geometry(windows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"screen": _union(boxes), "window": active, "scrollables": []}
 
 
-def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = False) -> dict[str, Any]:
+MAX_INNER_LABEL_CHARS = 80
+
+
+def make_tree(ids: list[int], parents: list[int], scrollable: list[int]) -> dict[str, Any]:
+    """Which element holds which: `ids` belongs to the nodes, `parents[i]` holds element i (-1: a window's root)."""
+    return {"ids": ids, "parents": parents, "scrollable": scrollable}
+
+
+def ancestors(tree: dict[str, Any], element: int) -> list[int]:
+    """`element` and everything that holds it, innermost first."""
+    chain: list[int] = []
+    parents = tree["parents"]
+    while 0 <= element < len(parents) and len(chain) <= len(parents):
+        chain.append(element)
+        element = parents[element]
+    return chain
+
+
+def add_inner_labels(nodes: list[dict[str, Any]], tree: dict[str, Any]) -> None:
+    """Give a clickable node without its own text a `label`: the texts inside it, in screen order."""
+    clickable = {element: node for node, element in zip(nodes, tree["ids"]) if node["clickable"]}
+    unnamed = {element for element, node in clickable.items() if not (node["text"] or node["content_desc"])}
+    if not unnamed:
+        return
+    inside: dict[int, list[str]] = {}
+    for node, element in zip(nodes, tree["ids"]):
+        label = node["text"] or node["content_desc"]
+        if not label or element in clickable:
+            continue
+        holder = next((a for a in ancestors(tree, element)[1:] if a in clickable), None)
+        if holder in unnamed and label not in inside.setdefault(holder, []):
+            inside[holder].append(label)
+    for element, labels in inside.items():
+        text = " | ".join(labels)
+        clickable[element]["label"] = text if len(text) <= MAX_INNER_LABEL_CHARS else text[:MAX_INNER_LABEL_CHARS - 1] + "\u2026"
+
+
+def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = False, tree: bool = False) -> dict[str, Any]:
     """Parse uiautomator XML dump into compact interactive node objects.
 
     Drops invisible, zero-size, and non-interactive container nodes.
@@ -166,7 +203,7 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
         xml_slice = xml_text.strip()
 
     if not xml_slice:
-        return {"nodes": [], "geometry": _helper_geometry([])} if geometry else {"nodes": []}
+        return {"nodes": [], **({"geometry": _helper_geometry([])} if geometry else {}), **({"tree": make_tree([], [], [])} if tree else {})}
 
     try:
         root = ET.fromstring(xml_slice)
@@ -174,7 +211,14 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
         raise ValueError(f"Failed to parse uiautomator XML: {exc}") from exc
 
     nodes: list[dict[str, Any]] = []
-    for elem in root.iter("node"):
+    elements = list(root.iter("node"))
+    position = {elem: number for number, elem in enumerate(elements)}
+    parents = [-1] * len(elements)
+    for number, elem in enumerate(elements):
+        for child in elem.findall("node"):
+            parents[position[child]] = number
+    holding = make_tree([], parents, [n for n, e in enumerate(elements) if e.attrib.get("scrollable", "false").lower() == "true"])
+    for number, elem in enumerate(elements):
         if len(nodes) >= max_nodes:
             break
 
@@ -205,6 +249,7 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
         if not is_interactive and cls_name in _CONTAINER_CLASSES:
             continue
 
+        holding["ids"].append(number)
         center_x = (x1 + x2) // 2
         center_y = (y1 + y2) // 2
 
@@ -220,7 +265,8 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
             }
         )
 
-    return {"nodes": nodes, "geometry": _xml_geometry(root)} if geometry else {"nodes": nodes}
+    add_inner_labels(nodes, holding)
+    return {"nodes": nodes, **({"geometry": _xml_geometry(root)} if geometry else {}), **({"tree": holding} if tree else {})}
 
 
 def capture_ui_summary(
@@ -233,6 +279,7 @@ def capture_ui_summary(
     backend: str | None = None,
     helper_timeout_ms: int | None = None,
     geometry: bool = False,
+    tree: bool = False,
 ) -> dict[str, Any]:
     """Read the current screen of device `serial` and return a compact JSON summary.
 
@@ -251,7 +298,8 @@ def capture_ui_summary(
     slot); `helper` never falls back. Read-only sessions (`allow_device_file=False`) always use
     `uiautomator dump`. `helper_timeout_ms` lowers the helper's own hard time limit (a caller
     with a deadline passes what is left, so the helper never outlives the wait). `geometry` adds
-    `geometry` to the result: the `screen` and active `window` boxes and the `scrollables`.
+    `geometry` to the result: the `screen` and active `window` boxes and the `scrollables`; `tree`
+    adds which element holds which (`make_tree`).
     """
     if not serial:
         raise ValueError("Target device serial is required for ui_summary.")
@@ -275,7 +323,7 @@ def capture_ui_summary(
                 if helper_timeout_ms is not None:
                     limit = max(ui_bridge.MIN_HELPER_TIMEOUT_MS, min(limit, int(helper_timeout_ms)))
                 read = ui_bridge.capture_with_helper(
-                    adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit
+                    adb_path, serial, runner, max_nodes=max_nodes, bundle=bundle, timeout_ms=limit, tree=tree
                 )
                 return {**read, "geometry": _helper_geometry(read["windows"])} if geometry else read
             except UiDumpError as exc:
@@ -285,7 +333,7 @@ def capture_ui_summary(
                 helper_reason = exc.reason
     try:
         result: dict[str, Any] = _capture_with_uiautomator(
-            adb_path, serial, max_nodes, runner, allow_device_file=allow_device_file, geometry=geometry
+            adb_path, serial, max_nodes, runner, allow_device_file=allow_device_file, geometry=geometry, tree=tree
         )
     except UiDumpError as exc:
         exc.source = "uiautomator"
@@ -306,6 +354,7 @@ def _capture_with_uiautomator(
     *,
     allow_device_file: bool,
     geometry: bool = False,
+    tree: bool = False,
 ) -> dict[str, Any]:
     """`uiautomator dump` to `/dev/tty`, then (if allowed) to a temporary `/sdcard` file."""
     try:
@@ -370,7 +419,7 @@ def _capture_with_uiautomator(
     if "<hierarchy" not in xml_out:
         raise UiDumpError("failed", "uiautomator dump returned no hierarchy XML.", exit_code=proc.returncode)
 
-    return parse_ui_summary(xml_out, max_nodes=max_nodes, geometry=geometry)
+    return parse_ui_summary(xml_out, max_nodes=max_nodes, geometry=geometry, tree=tree)
 
 
 _REASON_MESSAGES = {

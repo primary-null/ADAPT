@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,11 @@ def _agent_tools() -> Any:
     return agent_tools
 
 
+def _pause(args: Mapping[str, Any]) -> dict[str, Any]:
+    time.sleep(args["duration_ms"] / 1000)
+    return {"ok": True}
+
+
 STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     "tap": lambda args: _mcp_tools().tool_tap(
         device=args["device"],
@@ -81,12 +87,10 @@ STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
         y1=args["y1"],
         x2=args["x2"],
         y2=args["y2"],
-        **_pick(args, "duration_ms"),
+        **_pick(args, "duration_ms", "fingers"),
     ),
-    "key": lambda args: _mcp_tools().tool_key(
-        device=args["device"],
-        key=args["key"],
-    ),
+    "pinch": lambda args: _mcp_tools().tool_pinch(**args),
+    "key": lambda args: _mcp_tools().tool_key(**args),
     "type": lambda args: _mcp_tools().tool_type(
         device=args["device"],
         text=args["text"],
@@ -94,11 +98,11 @@ STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     ),
     "ui_tap_text": lambda args: _agent_tools().tool_ui_tap_text(
         device=args["device"],
-        **_pick(args, "text", "resource_id", "match", "index", "scroll_to"),
+        **_pick(args, "text", "resource_id", "match", "near", "index", "scroll_to"),
     ),
     "ui_wait": lambda args: _agent_tools().tool_ui_wait(
         device=args["device"],
-        **_pick(args, "text", "resource_id", "match", "gone", "timeout_s"),
+        **_pick(args, "text", "resource_id", "match", "near", "gone", "timeout_s"),
     ),
     "app_launch": lambda args: _agent_tools().tool_app_launch(
         device=args["device"],
@@ -118,6 +122,7 @@ STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
         device=args["device"],
         package=args["package"],
     ),
+    "pause": _pause,
     "log_mark": lambda args: _agent_tools().tool_log_mark(
         device=args["device"],
     ),

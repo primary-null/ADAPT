@@ -1558,6 +1558,11 @@ def _change_app_installed(adb: Path, serial: str, document: dict[str, Any]) -> b
     return None if users is None else users > 0
 
 
+# The screen turns back while auto-rotate is still off. Switched on too soon, auto-rotate keeps a
+# phone that lies flat in the direction the profile gave it.
+RESTORE_PAUSE = {"screen_rotation": 1.0}
+
+
 @operation("Restoring test profile")
 def restore_snapshot(
     serial: str,
@@ -1681,6 +1686,8 @@ def restore_snapshot(
                 )
                 restored.append((entry, handler))
                 _save_snapshot(path, document)
+                if entry["name"] in RESTORE_PAUSE:
+                    time.sleep(RESTORE_PAUSE[entry["name"]])
         except DevOptionsError as exc:
             document["errors"].append(str(exc))
             # Return successfully restored entries to the applied profile when safe.

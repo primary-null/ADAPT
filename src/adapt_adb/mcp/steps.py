@@ -12,6 +12,7 @@ from typing import Any
 
 from adapt_adb import flow, screen_lock
 from adapt_adb.failure_report import tag_payload
+from adapt_adb.input_text import UNMAPPABLE_REASON
 from adapt_adb.mcp import agent_tools
 from adapt_adb.mcp import tools as _t
 
@@ -66,7 +67,12 @@ def tool_run_steps(
     answers: list[dict[str, Any]] = []
 
     def call(tool: str, args: dict[str, Any]) -> dict[str, Any]:
-        payload = run(tool, args)
+        if tool == "pause":  # contacts no phone; a cancelled call ends it at once
+            if _t.pause(args["duration_ms"] / 1000, agent_tools._SLEEP):
+                raise _t.CallCancelled()
+            payload: dict[str, Any] = {"ok": True}
+        else:
+            payload = run(tool, args)
         answers.append({"tool": tool, "payload": payload})
         return payload
 
@@ -74,7 +80,10 @@ def tool_run_steps(
     plain = [{**step, "args": {k: v for k, v in step["args"].items() if k != "device"}} for step in steps]
     report = flow.run_steps(plain, call, device=serial, timeout_s=timeout_s,
                             clock=agent_tools._MONOTONIC, cancelled=_t.call_cancelled)
-    report = screen_lock.explain(report, adb_path, serial)
+    failed_payload = answers[-1]["payload"] if answers and report["status"] == "failed" else {}
+    keyboard_mapping_failed = failed_payload.get("reason") == UNMAPPABLE_REASON
+    if not keyboard_mapping_failed:
+        report = screen_lock.explain(report, adb_path, serial)
     if report["status"] == "cancelled":
         raise _t.CallCancelled()
     results = iter([a["payload"] for a in answers if a["tool"] in _TOOLS_WITH_RESULT])
@@ -93,4 +102,5 @@ def tool_run_steps(
         payload = {"error": "steps_timed_out", **summary,
                    "message": f"The {timeout_s} s limit passed before step {report['steps_run'] + 1} of {report['steps_total']}. "
                               + _done_text(report["steps_run"])}
-    return agent_tools.bound_payload(tag_payload({**payload, "devices": []}, STEP_FAILED_ID))
+    guide = "input.text_unmappable" if keyboard_mapping_failed else STEP_FAILED_ID
+    return tag_payload(agent_tools.bound_payload({**payload, "devices": []}), guide)

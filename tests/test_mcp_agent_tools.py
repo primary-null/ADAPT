@@ -12,6 +12,7 @@ import queue
 import subprocess
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from adapt_adb import agent_guide, dev_options, safety
+from adapt_adb import agent_guide, dev_options, log_coverage, safety
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.mcp import access, agent_tools, tools
 from adapt_adb.mcp.access import AccessPolicy
@@ -179,14 +180,14 @@ def err(name: str, args: dict[str, Any], policy: AccessPolicy | None = None) -> 
 
 def test_new_tools_are_registered_in_order_after_the_existing_ones():
     names = [s["name"] for s in tools.TOOL_SCHEMAS]
-    assert names[24:37] == NEW_TOOLS and names[37:] == ["run_steps", "help"] and len(names) == 39
-    assert len(set(names)) == 39
+    assert names[24:37] == NEW_TOOLS and names[37:] == ["run_steps", "help", "pinch"] and len(names) == 40
+    assert len(set(names)) == 40
 
 
 def test_classification_counts_and_membership():
     assert set(NEW_ACTING) <= access.MUTATING_TOOLS and not set(NEW_ACTING) & access.OBSERVATION_TOOLS
     assert set(NEW_OBSERVATION) <= access.OBSERVATION_TOOLS and not set(NEW_OBSERVATION) & access.MUTATING_TOOLS
-    assert (len(access.MUTATING_TOOLS), len(access.OBSERVATION_TOOLS)) == (15, 24)
+    assert (len(access.MUTATING_TOOLS), len(access.OBSERVATION_TOOLS)) == (16, 24)
     assert access.MUTATING_TOOLS | access.OBSERVATION_TOOLS == {s["name"] for s in tools.TOOL_SCHEMAS}
     # Every tool that takes a device is device-bound; test_status names a run instead.
     for name in NEW_TOOLS:
@@ -200,7 +201,7 @@ def test_exposed_counts_per_session_policy():
     counts = {label: sum(1 for n in names if p.exposes(n)) for label, p in {
         "full": AccessPolicy(), "read-only": AccessPolicy(read_only=True), "device": AccessPolicy(allowed_devices=("A",)),
         "read-only device": AccessPolicy(read_only=True, allowed_devices=("A",))}.items()}
-    assert counts == {"full": 39, "read-only": 24, "device": 38, "read-only device": 23}
+    assert counts == {"full": 40, "read-only": 24, "device": 39, "read-only device": 23}
 
 
 def test_annotations_of_the_new_tools():
@@ -635,18 +636,133 @@ def test_log_mark_returns_device_time_with_precision(adb):
 
 
 def test_logcat_tail_since_reads_a_window_without_clearing(adb):
+    year = log_coverage._mark_time("11-16 10:06:00.123", datetime.now()).year
     adb.on("logcat", stdout="--------- beginning of main\n11-16 10:06:01.000 I/T(1): a\n11-16 10:06:02.000 I/T(1): b\n")
+    adb.on("-m 1", stdout=f"--------- beginning of main\n{year}-11-16 10:06:01.500  1  1 I T: oldest\n")
     payload = ok("logcat_tail", {"device": "SERIAL_A", "since": "11-16 10:06:00.123", "lines": 1, "level": "W"})
     assert payload["lines"] == ["11-16 10:06:02.000 I/T(1): b"]
-    command = adb.commands()[-1]
-    assert command == "logcat -d -T 11-16 10:06:00.123 *:W" and " -c" not in command and "-t " not in command
-    assert adb.actions[-1][3:] == ["logcat", "-d", "-T", "11-16 10:06:00.123", "*:W"]
+    assert payload["truncated"] is True and payload["omitted"] == {"lines": 1}
+    commands = [c for c in adb.commands() if c.startswith("logcat")]
+    assert commands[0] == "logcat -d -T 11-16 10:06:00.123 *:W" and not any(" -c" in c or " -t " in c for c in commands)
+    # The log no longer reaches back to the mark, and the result says so.
+    assert payload["coverage"] == "gap" and payload["coverage_gap"]["to"] == "11-16 10:06:01.500"
+
+
+def test_logcat_tail_without_since_asks_nothing_more(adb):
+    adb.on("logcat", stdout="11-16 10:06:01.000 I/T(1): a\n")
+    assert set(ok("logcat_tail", {"device": "SERIAL_A"})) == {"lines", "content_trust", "content_notice"}
+    assert len([c for c in adb.commands() if c.startswith("logcat")]) == 1
 
 
 @pytest.mark.parametrize("since", ["100", "11-16 10:06:00", "now", "11-16 10:06:00.123; id", "x" * 18])
 def test_logcat_tail_since_rejects_anything_but_a_log_mark(since, adb):
     result, payload = call("logcat_tail", {"device": "SERIAL_A", "since": since})
     assert result.is_error and payload["error"] == "invalid_params" and adb.calls == []
+
+
+def test_key_sequence_preserves_repeats_and_batches_plain_keys(adb):
+    adb.on("getprop ro.build.version.sdk", stdout="31")
+    payload = ok("key", {"device": "SERIAL_A", "keys": ["TAB", "TAB", "CTRL+C"], "repeat": 2})
+    assert payload["presses_sent"] == 6
+    assert adb.commands() == [
+        "shell getprop ro.build.version.sdk",
+        "shell input keyevent KEYCODE_TAB KEYCODE_TAB",
+        "shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_C",
+        "shell input keyevent KEYCODE_TAB KEYCODE_TAB",
+        "shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_C",
+    ]
+
+
+def test_key_sequence_checks_old_android_before_sending_any_keys(adb):
+    adb.on("getprop ro.build.version.sdk", stdout="30")
+    payload = err("key", {"device": "SERIAL_A", "keys": ["TAB", "CTRL+C"]})
+    assert payload["error"] == "key_combination_unsupported" and payload["presses_sent"] == 0
+    assert adb.commands() == ["shell getprop ro.build.version.sdk"]
+
+
+def test_pinch_uses_bounded_helper_with_exact_device_and_points(adb, monkeypatch):
+    from adapt_adb import helper_jar, touch
+
+    monkeypatch.setattr(helper_jar, "VERIFIED", set())
+    bundle = helper_jar.load(touch.RESOURCE, "adapt-touch", "AdaptTouch.java", touch.ENTRY)
+    adb.on("sha256sum", stdout=f"{bundle.sha256}  {bundle.remote_path}")
+    adb.on("app_process", stdout="ADAPT_TOUCH ok 30\n")
+    pinch = {"x": 300, "y": 400, "start_distance": 100, "end_distance": 200}
+    assert ok("pinch", {"device": "SERIAL_A", **pinch})["ok"]
+    command = adb.actions[-1]
+    assert command[1:3] == ["-s", "SERIAL_A"]
+    assert safety.match_agent_shell_shape(command[1:]) == "touch_move"
+    assert command[-8:] == ["250", "400", "200", "400", "350", "400", "400", "400"]
+    assert safety.match_agent_shell_shape([*command[1:], "extra"]) is None
+    assert safety.match_agent_shell_shape([*command[1:-1], "-1"]) is None
+    with pytest.raises(safety.ForbiddenArgv):
+        safety.validate_adb_args([*command[1:-1], "400;whoami"])
+    assert err("run_steps", {"device": "SERIAL_A", "steps": [
+        {"tool": "tap", "args": {"x": 20, "y": 20}},
+        {"tool": "pinch", "args": {**pinch, "x": 5}},
+    ]})["error"] == "invalid_params"
+    assert not any("input tap" in value for value in adb.commands())
+    assert ok("run_steps", {"device": "SERIAL_A", "steps": [{"tool": "pinch", "args": pinch}]})["steps_run"] == 1
+    assert not AccessPolicy(read_only=True).exposes("pinch")
+
+
+def test_a_failed_typing_step_gives_the_advice_about_characters_not_about_a_missing_label(adb):
+    adb.on("shell input text", returncode=1, stderr=(
+        "java.lang.NullPointerException: Attempt to get length of null array\n"
+        "\tat com.android.server.input.InputShellCommand.sendText(InputShellCommand.java:1)\n"))
+    payload = err("run_steps", {"device": "SERIAL_A", "steps": [{"tool": "type", "args": {"text": "abc\u00e9"}}]})
+    assert payload["failure"]["id"] == "input.text_unmappable"
+    assert payload["failed_step"]["error"]["characters"] == ["U+00E9"] and "abc" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ((500, 900, 500, 300), ["380", "900", "380", "300"], ["620", "900", "620", "300"]),
+    ((200, 500, 800, 500), ["200", "380", "800", "380"], ["200", "620", "800", "620"]),
+])
+def test_two_finger_swipe_moves_both_fingers_along_the_line(adb, monkeypatch, line, first, second):
+    from adapt_adb import helper_jar, touch
+
+    monkeypatch.setattr(helper_jar, "VERIFIED", set())
+    bundle = helper_jar.load(touch.RESOURCE, "adapt-touch", "AdaptTouch.java", touch.ENTRY)
+    adb.on("sha256sum", stdout=f"{bundle.sha256}  {bundle.remote_path}")
+    adb.on("app_process", stdout="ADAPT_TOUCH ok 30\n")
+    args = dict(zip(("x1", "y1", "x2", "y2"), line))
+    assert ok("swipe", {"device": "SERIAL_A", **args, "fingers": 2})["ok"]
+    assert adb.actions[-1][-8:] == [*first, *second]
+    sent = len(adb.actions)
+    for bad in ({"x1": 50, "x2": 50, "y1": 300, "y2": 900}, {"duration_ms": 5001}, {"display": 2}):
+        assert err("swipe", {"device": "SERIAL_A", **args, "fingers": 2, **bad})["error"] == "invalid_params"
+    assert len(adb.actions) == sent
+
+
+@pytest.mark.parametrize("answer,returncode,error", [
+    ("ADAPT_TOUCH off_screen 1080 2400\n", 3, "invalid_params"),
+    ("ADAPT_TOUCH timeout\n", 5, "gesture_failed"),
+    ("Error: could not find class\n", 0, "gesture_failed"),
+])
+def test_a_gesture_is_never_reported_done_without_the_helpers_own_word(adb, monkeypatch, answer, returncode, error):
+    from adapt_adb import helper_jar, touch
+
+    monkeypatch.setattr(helper_jar, "VERIFIED", set())
+    bundle = helper_jar.load(touch.RESOURCE, "adapt-touch", "AdaptTouch.java", touch.ENTRY)
+    adb.on("sha256sum", stdout=f"{bundle.sha256}  {bundle.remote_path}")
+    adb.on("app_process", stdout=answer, returncode=returncode)
+    assert err("pinch", {"device": "SERIAL_A", "x": 300, "y": 400, "start_distance": 100, "end_distance": 200})["error"] == error
+
+
+def test_type_reports_keyboard_mapping_failure_without_echoing_text(adb):
+    adb.on(
+        "shell input text", returncode=1,
+        stderr="java.lang.NullPointerException: Attempt to get length of null array\n"
+               "\tat com.android.server.input.InputShellCommand.sendText(InputShellCommand.java:1)\n",
+    )
+    _, payload = call("type", {"device": "SERIAL_A", "text": "example-秘密"})
+    assert payload["error"] == "adb_error" and payload["reason"] == "characters_not_typable"
+    assert payload["characters"] == ["U+5BC6", "U+79D8"]
+    assert payload["typed_chars"] == 0
+    assert payload["failure"]["id"] == "input.text_unmappable"
+    assert "U+5BC6" in payload["message"] and "U+79D8" in payload["message"]
+    assert "example-" not in json.dumps(payload) and "NullPointerException" not in json.dumps(payload)
 
 
 def test_app_logs_since_uses_minus_T_and_keeps_the_uid_filter(monkeypatch):

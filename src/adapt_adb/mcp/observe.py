@@ -17,6 +17,7 @@ from typing import Any
 from adapt_adb.failure_report import tag_payload
 from adapt_adb.mcp import agent_tools, ui_refs, ui_select
 from adapt_adb.mcp import tools as _t
+from adapt_adb.render import screenshot
 
 # Waiting for two equal reads of the screen stops after about this long.
 SETTLE_SECONDS = 2.5
@@ -74,27 +75,56 @@ def settle(
         _pause(READ_GAP_SECONDS)
 
 
+def settle_picture(adb_path: Path, serial: str) -> tuple[screenshot.Shot, bool]:
+    """Take screenshots until two in a row look the same: (the last one, settled).
+
+    Covers what the UI tree does not show, such as a web page that is still being drawn.
+    """
+    stop = _MONOTONIC() + SETTLE_SECONDS
+    last: screenshot.Shot | None = None
+    _pause(START_DELAY_SECONDS)
+    while True:
+        began = _MONOTONIC()
+        shot = _t.capture_shot(adb_path, serial, max_dimension=SCREENSHOT_MAX_DIMENSION, quality=SCREENSHOT_QUALITY,
+                               runner=_t.guarded_runner(adb_path))
+        if last is not None and screenshot.same_picture(last, shot):
+            return shot, True
+        now = _MONOTONIC()
+        took = now - began
+        # A second picture is always tried, unless one alone takes longer than the whole limit.
+        if took > SETTLE_SECONDS or (last is not None and now + READ_GAP_SECONDS + took > stop + 0.5):
+            return shot, False
+        last = shot
+        _pause(READ_GAP_SECONDS)
+
+
 def _error(error: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"error": error, "message": f"Only reading the screen afterwards failed; the rest of this result stands. {message}", **extra}
 
 
 def _look(adb_path: Path, serial: str, mode: str, *, allow_device_file: bool) -> tuple[dict[str, Any], str | None]:
-    wants_ui = mode == "ui"
-    read, settled = settle(adb_path, serial, allow_device_file=allow_device_file,
-                           first_read_s=FIRST_READ_SECONDS if wants_ui else SETTLE_SECONDS)
-    if wants_ui:
+    if mode == "ui":
+        read, settled = settle(adb_path, serial, allow_device_file=allow_device_file)
         if "error" in read:
             extra = {key: read[key] for key in ("reason", "source", "helper_reason", "holder") if key in read}
             return {"settled": False, "observe_error": _error(read["error"], read["message"], **extra)}, None
-        return {"settled": settled, "ui": {**read, "nodes": ui_refs.assign(serial, read["nodes"])}}, None
+        by = "ui"
+        if settled and not any(node["text"] or node["content_desc"] for node in read["nodes"]):
+            # A screen without labels (a game, a page still loading) says nothing about being ready.
+            try:
+                settled, by = settle_picture(adb_path, serial)[1], "picture"
+            except (_t.CallCancelled, _t.SafetyError, _t.UnsafeAdbServerError):
+                raise
+            except Exception:  # noqa: BLE001 - the UI reading itself is good
+                settled = False
+        return {"settled": settled, "settled_by": by, "ui": {**read, "nodes": ui_refs.assign(serial, read["nodes"])}}, None
     try:
-        image, meta = _t.capture_screenshot_jpeg(
-            adb_path, serial, max_dimension=SCREENSHOT_MAX_DIMENSION, quality=SCREENSHOT_QUALITY, runner=_t.guarded_runner(adb_path))
+        shot, settled = settle_picture(adb_path, serial)
     except (_t.CallCancelled, _t.SafetyError, _t.UnsafeAdbServerError):
         raise
     except Exception:  # noqa: BLE001 - any capture failure is the same news: no image, action done
-        return {"settled": settled, "observe_error": _error("screenshot_failed", "Screenshot capture failed.")}, None
-    return {"settled": settled, "screenshot": meta}, image
+        return {"settled": False, "observe_error": _error("screenshot_failed", "Screenshot capture failed.")}, None
+    return {"settled": settled, "settled_by": "picture", "screenshot": shot.meta}, shot.b64
 
 
 def add_screen(

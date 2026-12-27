@@ -4,6 +4,31 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **Pinch and two-finger swipes.** The new MCP tool `pinch` zooms maps, photos and web pages, and `swipe` can use two
+  fingers. Both also work as steps of a saved flow. The fingers always lift, even if the connection drops.
+- **Many more keys, and combinations such as Ctrl+C,** with the MCP tool `key`, in saved flows and with
+  `adapt input key`: Tab, Escape, arrows, function keys, letters and digits.
+- **Tap the right one of several equal buttons.** `near` picks the button or switch in the row that carries a label you name.
+- **Shorter screen lists.** `ui_summary` can filter and shorten its list, and a tappable row now shows the text inside it.
+- **Screenshots of one part of the screen at full resolution,** with `region`.
+- **Turn the screen with the Developer options profiles `landscape` and `portrait`,** and put the phone's own setting back afterwards.
+- **`adapt ports` opens, lists and closes port links** between a phone and your computer, and closes only the ones ADAPT opened.
+- **`adapt input text --stdin`** types text from standard input, so a password stays out of your shell history.
+- **A `pause` step** in saved flows and `run_steps`.
+
+### Changed
+
+- **Log results say when the phone no longer has the start of the time you asked for,** and which part is missing.
+- **ADAPT names the characters Android cannot type,** instead of showing a general error.
+- **Apps that draw their own screen, such as terminals and games,** are judged finished by their picture. `settled_by`
+  says how ADAPT decided.
+- **`ui_wait` keeps to its time limit.**
+- **AI clients can name a phone by its hardware serial** in every tool.
+
 ## 0.6.0
 
 ### Added

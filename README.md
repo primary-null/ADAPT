@@ -158,13 +158,13 @@ You can also add the server to your client manually.
 }
 ```
 
-The local stdio server has 39 MCP tools. `--read-only` keeps 24 tools, and `--device` limits which phones the server can use. Read-only mode still lets a model see screens and logs, so treat it as sensitive.
+The local stdio server has 40 MCP tools. `--read-only` keeps 24 tools, and `--device` limits which phones the server can use. Read-only mode still lets a model see screens and logs, so treat it as sensitive.
 
 Add `--allow-actions` to `adapt agent install` to also register the tools that act on the phone. An agent can act and see the resulting screen in one call with `observe`, run up to 20 steps on one phone with `run_steps`, or install an APK on up to 8 phones with `install_apk`. [MCP access](docs/mcp-access.md) · [Client examples](examples/README.md)
 
 ## Commands by area
 
-ADAPT has 111 visible commands, excluding command groups. The [command reference](docs/command-reference.md) lists their options.
+ADAPT has 115 visible commands, excluding command groups. The [command reference](docs/command-reference.md) lists their options.
 
 | Area | Commands |
 |---|---|

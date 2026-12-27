@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-MUTATING_TOOLS = frozenset({"tap", "swipe", "key", "type", "install_apk"})
+MUTATING_TOOLS = frozenset({"tap", "swipe", "pinch", "key", "type", "install_apk"})
 OBSERVATION_TOOLS = frozenset({"doctor", "setup_status", "list_devices", "device_info", "screenshot", "ui_summary", "logcat_tail", "android_versions", "android_capabilities", "developer_options_inspect", "tool_catalog", "dex_inspect", "dex_displays"})
 DEVICE_TOOLS = frozenset({"device_info", "screenshot", "ui_summary", "tap", "swipe", "key", "type", "install_apk", "logcat_tail", "android_capabilities", "developer_options_inspect", "dex_inspect", "dex_displays"})
 OBSERVATION_TOOLS |= frozenset({"app_validate", "app_logs", "debug_app_inspect", "build_modes", "diagnostic_logs", "logging_guide"})
@@ -22,7 +22,7 @@ DEVICE_TOOLS |= frozenset({
 })
 # Several of the tools above in one call. Every step runs on the one phone the call names.
 MUTATING_TOOLS |= frozenset({"run_steps"})
-DEVICE_TOOLS |= frozenset({"run_steps"})
+DEVICE_TOOLS |= frozenset({"run_steps", "pinch"})
 # Offline guidance (resource twin): an observation that touches no device.
 OBSERVATION_TOOLS |= frozenset({"help"})
 # Tools that act on a phone: each takes that phone's lease first (`adapt_adb.mcp.leases`), so two
@@ -58,7 +58,7 @@ _TITLE_WORDS = {"ui": "UI", "dex": "DeX", "apk": "APK", "adb": "ADB"}
 # `openWorldHint` here means "may involve untrusted outside content", the cautious reading.
 OPEN_WORLD_TOOLS = frozenset({
     "screenshot", "ui_summary", "logcat_tail", "app_logs", "diagnostic_logs",
-    "tap", "swipe", "key", "type",
+    "tap", "swipe", "pinch", "key", "type",
     # Screen labels, app-supplied exit text and test output are app-controlled; a link goes to
     # whatever app handles it; a test run executes the app's own code.
     "ui_tap_text", "ui_wait", "app_state", "app_open_link", "test_run", "test_status", "run_steps",

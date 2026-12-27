@@ -17,6 +17,7 @@ from adapt_adb import flow
 from adapt_adb.mcp import tools
 from adapt_adb.mcp.access import CONTENT_TRUST, AccessPolicy
 from adapt_adb.mcp.leases import LeaseManager
+from adapt_adb.render.screenshot import Shot
 from adapt_adb.mcp.server import call_seconds, dispatch_tool_call, get_mcp_tools
 from tests.test_mcp_agent_tools import AM_START_OK, OK_AND_CANCEL, TWO_OKS, TWO_READY, call, err, ok
 from tests.test_mcp_observe import clock, phone  # noqa: F401  (fixtures)
@@ -129,6 +130,11 @@ STEP_SCHEMA = next(t for t in tools.TOOL_SCHEMAS if t["name"] == "run_steps")["i
 ARGUMENT_STEPS: dict[str, dict[str, Any]] = {
     **{key: {"tool": "tap", "args": {"x": 1, "y": 1}} for key in ("x", "y")},
     **{key: {"tool": "swipe", "args": {"x1": 1, "y1": 1, "x2": 1, "y2": 1}} for key in ("x1", "y1", "x2", "y2", "duration_ms")},
+    "fingers": {"tool": "swipe", "args": {"x1": 300, "y1": 300, "x2": 300, "y2": 900}},
+    **{key: {"tool": "pinch", "args": {"x": 5000, "y": 1, "start_distance": 100, "end_distance": 200}} for key in ("start_distance", "end_distance")},
+    "keys": {"tool": "key", "args": {}},
+    "repeat": BACK,
+    "near": TAP_OK,
     "key": BACK,
     "text": {"tool": "type", "args": {"text": "a"}},
     "char_delay_ms": {"tool": "type", "args": {"text": "a"}},
@@ -146,6 +152,9 @@ def _edges(name: str, prop: dict[str, Any]) -> list[tuple[Any, bool]]:
     """(value, whether the schema allows it) at every bound the schema states."""
     if "enum" in prop:
         return [(value, True) for value in prop["enum"]] + [("nonsense", False)]
+    if prop["type"] == "array":
+        most = prop["maxItems"]
+        return [(["TAB"], True), (["CTRL+C"] * most, True), ([], False), (["TAB"] * (most + 1), False), (["NONSENSE"], False)]
     if prop["type"] == "boolean":
         return [(True, True), (False, True), (1, False)]
     if prop["type"] == "integer":
@@ -174,10 +183,22 @@ def test_the_bounds_a_step_advertises_are_the_ones_enforced(where):
             assert accepted is allowed, (where, name, str(value)[:20])
 
 
+def test_pause_waits_without_a_phone_command_and_ends_with_the_run(phone, clock):
+    pause = {"tool": "pause", "args": {"duration_ms": 1500}}
+    started = clock.now
+    assert ok("run_steps", steps(BACK, pause, BACK))["steps_run"] == 3
+    assert clock.now - started == pytest.approx(1.5) and len(phone.inputs) == 2
+    started = clock.now
+    result = err("run_steps", steps({"tool": "pause", "args": {"duration_ms": 9000}}, BACK, timeout_s=5))
+    assert result["error"] == "steps_timed_out" and clock.now - started == pytest.approx(5)
+    for bad in ({}, {"duration_ms": 0}, {"duration_ms": 10001}, {"duration_ms": 5, "x": 1}):
+        assert err("run_steps", steps({"tool": "pause", "args": bad}))["error"] == "invalid_params"
+
+
 def test_args_lists_exactly_what_the_step_tools_take():
     """`args` is closed, so an argument a step tool gains must be added to it (or left out on purpose)."""
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in tools.TOOL_SCHEMAS}
-    taken = {name for tool in flow.ALLOWED_STEP_TOOLS for name in schemas[tool]} - {"device", "observe", "ref", "display"}
+    taken = {name for tool in flow.ALLOWED_STEP_TOOLS if tool != "pause" for name in schemas[tool]} - {"device", "observe", "ref", "display"}
     args = STEP_SCHEMA["properties"]["args"]["properties"]
     assert set(args) == taken == set(ARGUMENT_STEPS)
     # A client that fills in defaults would send arguments the step's tool does not take.
@@ -249,7 +270,7 @@ def test_observe_also_shows_where_a_run_stopped(phone):
 def test_a_failed_run_can_return_a_screenshot(phone, monkeypatch):
     from adapt_adb.mcp import observe
 
-    monkeypatch.setattr(observe._t, "capture_screenshot_jpeg", lambda *a, **k: ("QUJD", {"width": 1, "height": 1}))
+    monkeypatch.setattr(observe._t, "capture_shot", lambda *a, **k: Shot("QUJD", {"width": 1, "height": 1}, ((1, 1), b"0")))
     phone.on("uiautomator", OK_AND_CANCEL)
     result, payload = call("run_steps", steps({"tool": "ui_tap_text", "args": {"text": "Missing"}}, observe="screenshot"))
     assert result.is_error and payload["error"] == "step_failed"

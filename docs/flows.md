@@ -58,19 +58,24 @@ Each step has a `tool` and its `args`, and may have a `label` and an `expect`.
 | `app_launch` | `package`, optional `activity`, `wait` |
 | `app_stop`, `app_state` | `package` |
 | `app_open_link` | `uri`, optional `package` |
-| `ui_tap_text` | `text` or `resource_id`, optional `match`, `index`, `scroll_to` |
-| `ui_wait` | `text` or `resource_id`, optional `match`, `gone`, `timeout_s` (1 to 55) |
+| `ui_tap_text` | `text` or `resource_id`, optional `match`, `near`, `index`, `scroll_to` |
+| `ui_wait` | `text` or `resource_id`, optional `match`, `near`, `gone`, `timeout_s` (1 to 55) |
 | `tap` | `x`, `y` |
-| `swipe` | `x1`, `y1`, `x2`, `y2`, optional `duration_ms` |
-| `key` | `key`: `BACK`, `HOME`, `ENTER`, `APP_SWITCH`, `POWER` or `DEL` |
+| `pinch` | `x`, `y`, `start_distance`, `end_distance` in pixels, optional `duration_ms` |
+| `swipe` | `x1`, `y1`, `x2`, `y2`, optional `duration_ms`, `fingers` (1 or 2) |
+| `key` | One `key` or an ordered `keys` array, optional `repeat`. For example, `["TAB", "CTRL+C"]` sends Tab, then Ctrl+C. Combinations require Android 12 or newer. |
 | `type` | `text`, optional `char_delay_ms` |
+| `pause` | `duration_ms` (1 to 10000). Prefer `ui_wait` or `expect` when there is something to wait for. |
 | `log_mark` | none |
 
 `match` is `exact` (the default), `ignore_case` or `contains`. `ui_tap_text` works
-on phones with different screen sizes; `tap` and `swipe` use fixed coordinates.
+on phones with different screen sizes; `tap`, `swipe` and `pinch` use fixed coordinates.
+
+`near` picks one of several elements with the same name by a label beside it:
+`"text": "Edit", "near": "Work"` is the Edit button in the row that says Work.
 
 `expect` waits after the step until an element shows, or with `"gone": true` until
-it disappears. It takes `text` or `resource_id`, optional `match`, and `timeout_s`
+it disappears. It takes `text` or `resource_id`, optional `match` and `near`, and `timeout_s`
 from 1 to 30 (10 by default). If it is not met, the step fails.
 
 ## Variables

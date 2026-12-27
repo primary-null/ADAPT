@@ -161,6 +161,7 @@ def test_mcp_registered_tools_and_client_session(monkeypatch):
         "ui_wait",
         "run_steps",
         "help",
+        "pinch",
     ]
     assert names == expected
 

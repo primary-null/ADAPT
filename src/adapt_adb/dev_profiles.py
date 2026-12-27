@@ -181,6 +181,18 @@ PROFILES: tuple[ProfileSpec, ...] = (
         effect_check="Launch the app: it should wait for a debugger. The app must be debuggable.",
         notes="Without a restore, the app waits for a debugger at every launch, including after a reboot.",
     ),
+    ProfileSpec(
+        "landscape", "Turn auto-rotate off and the screen to landscape.",
+        (_s("screen_rotation", "1"), _s("auto_rotate", "0")), needs_effect_check=True,
+        effect_check="Take a screenshot: it should be wider than high. An app that fixes its own direction does not turn.",
+        notes="Restore puts back both the auto-rotate switch and the earlier rotation. Restore this before you apply portrait.",
+    ),
+    ProfileSpec(
+        "portrait", "Turn auto-rotate off and keep the screen upright.",
+        (_s("screen_rotation", "0"), _s("auto_rotate", "0")), needs_effect_check=True,
+        effect_check="Take a screenshot: it should be higher than wide. An app that fixes its own direction does not turn.",
+        notes="Restore puts back both the auto-rotate switch and the earlier rotation. Restore this before you apply landscape.",
+    ),
 )
 
 PROFILE_BY_NAME = {item.name: item for item in PROFILES}

@@ -64,9 +64,9 @@ def test_ui_wait_stops_promptly_when_the_client_cancels(monkeypatch: pytest.Monk
     ended: list[float] = []
     real_wait = agent_tools.tool_ui_wait
 
-    def nodes(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    def read(*args: Any, **kwargs: Any) -> dict[str, Any]:
         polls.append(time.monotonic())
-        return []  # the element never appears
+        return {"nodes": []}  # the element never appears
 
     def wait(*args: Any, **kwargs: Any) -> Any:
         try:
@@ -75,7 +75,7 @@ def test_ui_wait_stops_promptly_when_the_client_cancels(monkeypatch: pytest.Monk
             ended.append(time.monotonic())
 
     monkeypatch.setattr(agent_tools, "_target", lambda device: (Path("adb"), SERIAL))
-    monkeypatch.setattr(agent_tools, "_ui_nodes", nodes)
+    monkeypatch.setattr(agent_tools, "_ui_read", read)
     monkeypatch.setattr(agent_tools, "tool_ui_wait", wait)
 
     async def run() -> float:

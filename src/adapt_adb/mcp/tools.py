@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import adapt_adb.adb as _adb_mod
-from adapt_adb import adb_proto, flow, metrics
+from adapt_adb import adb_proto, flow, helper_jar, keys as input_keys, log_coverage, metrics, touch
 from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
@@ -21,21 +21,25 @@ from adapt_adb.failure_report import UNSAFE_SHARED_SERVER_MESSAGE, classify, tag
 from adapt_adb.mcp import ui_refs
 from adapt_adb.mcp.access import MAX_DEVICE_LENGTH
 from adapt_adb.mcp.ui_select import MATCH_MODES
-from adapt_adb.render.screenshot import capture_screenshot_jpeg
+from adapt_adb.render.screenshot import MAX_REGION_SIDE, RegionError, capture_screenshot_jpeg, capture_shot  # noqa: F401
 from adapt_adb.render.ui_summary import UiDumpError, UiDumpUnavailableError, capture_ui_summary
 from adapt_adb.safety import is_log_mark
 from adapt_adb import device_groups
 from adapt_adb.input_text import (  # noqa: F401  (re-exported for callers and tests)
     MAX_PACED_TYPE_CHARS,
     MAX_TYPE_CHAR_DELAY_MS,
+    MAX_NAMED_CHARACTERS,
     escape_adb_input_text,
     input_text_chunks,
     plan_input_text,
+    UNMAPPABLE_REASON,
+    unmappable_characters,
+    unmappable_message,
 )
 
 _ORIG_GET_CONNECTED_DEVICES = _adb_mod.get_connected_devices
 
-ALLOWED_KEYS = ("BACK", "HOME", "ENTER", "APP_SWITCH", "POWER", "DEL")
+ALLOWED_KEYS = input_keys.KEYS
 ALLOWED_LOG_LEVELS = ("V", "D", "I", "W", "E", "F")
 # Developer Options profiles `dev_options_apply` accepts: the CLI's registry, so both always agree.
 from adapt_adb.dev_profiles import PROFILE_NAMES, PROFILES as _PROFILE_SPECS  # noqa: E402
@@ -131,6 +135,21 @@ def _selector_props() -> dict[str, Any]:
                         "description": "Resource id such as com.example.app:id/login (pass this or `text`)."},
         "match": {"type": "string", "enum": list(MATCH_MODES), "default": "exact",
                   "description": "How to compare: `exact`, `ignore_case` or `contains` (part of it, any case)."},
+        "near": {"type": "string", "minLength": 1, "maxLength": 200,
+                 "description": "Only a match in the same row or card as the element with this label, for a button every row has. Compared like `text`."},
+    }
+
+
+def _pinch_distance_prop() -> dict[str, Any]:
+    return {"type": "integer", "minimum": touch.MIN_DISTANCE, "maximum": touch.MAX_DISTANCE}
+
+
+def _key_sequence_props() -> dict[str, Any]:
+    return {
+        "keys": {"type": "array", "minItems": 1, "maxItems": input_keys.MAX_KEYS, "items": {
+            "type": "string", "maxLength": input_keys.MAX_KEY_CHARS, "pattern": input_keys.KEY_PATTERN,
+        }},
+        "repeat": {"type": "integer", "minimum": 1, "maximum": input_keys.MAX_REPEAT},
     }
 
 
@@ -148,12 +167,17 @@ def _step_args_prop() -> dict[str, Any]:
         "properties": {
             **{name: _coordinate_prop() for name in ("x", "y", "x1", "y1", "x2", "y2")},
             "duration_ms": {"type": "integer", "minimum": 1, "maximum": flow.MAX_SWIPE_DURATION_MS},
+            "fingers": {"type": "integer", "minimum": 1, "maximum": 2},
+            "start_distance": _pinch_distance_prop(),
+            "end_distance": _pinch_distance_prop(),
             "key": {"type": "string", "enum": list(flow.ALLOWED_KEYS)},
+            **_key_sequence_props(),
             "text": {"type": "string", "maxLength": flow.MAX_TYPE_TEXT_CHARS,
                      "description": "type: the text to send. ui_tap_text, ui_wait: the visible text to find (1 to 200 characters)."},
             "char_delay_ms": {"type": "integer", "minimum": 0, "maximum": MAX_TYPE_CHAR_DELAY_MS},
             "resource_id": selector["resource_id"],
             "match": {key: value for key, value in selector["match"].items() if key != "default"},
+            "near": selector["near"],
             "index": {"type": "integer", "minimum": 0, "maximum": flow.MAX_UI_TAP_INDEX},
             "scroll_to": flag, "gone": flag,
             "timeout_s": {"type": "integer", "minimum": 1, "maximum": flow.MAX_UI_WAIT_SECONDS, "description": "ui_wait only."},
@@ -202,13 +226,17 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "screenshot",
-        "description": "Capture a device screenshot via `exec-out screencap -p` and scale to JPEG (max_dimension <= 1280).",
+        "description": "Capture a device screenshot via `exec-out screencap -p` and scale to JPEG (max_dimension <= 1280). "
+                       "To read small text, pass `region`: that part of the screen comes back at full resolution.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(),
                 "max_dimension": {"type": "integer", "default": 1024, "minimum": 256, "maximum": 1280},
                 "quality": {"type": "integer", "default": 80, "minimum": 40, "maximum": 90},
+                "region": {"type": "array", "minItems": 4, "maxItems": 4, "items": _coordinate_prop(),
+                           "description": "[x1, y1, x2, y2] in screen pixels, as in ui_summary `bounds`. Not scaled unless a side is longer "
+                                          f"than {MAX_REGION_SIDE} pixels; `max_dimension` is then not used."},
             },
         },
     },
@@ -216,11 +244,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "name": "ui_summary",
         "description": "Read the screen and return compact interactive/labeled nodes with bounds and centers (no raw XML). "
                        "`source` says which reader answered: ADAPT's own helper (does not wait for an idle screen, reads every "
-                       "app window, lists them in `windows`) or `uiautomator` dump. Each node's `ref` can be passed to ui_tap_text.",
+                       "app window, lists them in `windows`) or `uiautomator` dump. A clickable node without its own text has a `label`: the text inside it. Each node's `ref` can be passed to ui_tap_text.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(),
+                "compact": {"type": "boolean", "default": False,
+                            "description": "Only `ref`, label, short id, `center` and `clickable` for each node: much smaller."},
+                "filter": {"type": "string", "minLength": 1, "maxLength": 200,
+                           "description": "Only nodes whose text, description, inner label or resource id contains this (any case)."},
             },
         },
     },
@@ -241,7 +273,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "swipe",
-        "description": "Swipe from (x1, y1) to (x2, y2) over duration_ms on the target device." + ACTS_ON_PHONE_NOTE,
+        "description": "Swipe from (x1, y1) to (x2, y2) over duration_ms on the target device. `fingers: 2` moves two fingers side by side "
+                       "around that line, on the default display and for at most 5000 ms." + ACTS_ON_PHONE_NOTE,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -251,6 +284,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "x2": _coordinate_prop(),
                 "y2": _coordinate_prop(),
                 "duration_ms": {"type": "integer", "default": 300, "minimum": 1, "maximum": 10000},
+                "fingers": {"type": "integer", "default": 1, "minimum": 1, "maximum": 2},
                 "display": _display_prop(),
                 "observe": _observe_prop(),
             },
@@ -259,7 +293,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "key",
-        "description": "Send a hardware/navigation key event (BACK, HOME, ENTER, APP_SWITCH, POWER, DEL)." + ACTS_ON_PHONE_NOTE,
+        "description": "Send one hardware key with key, or a sequence with keys. Sequences can include combinations such as CTRL+C on Android 12 and newer. Repeat applies to the entire sequence." + ACTS_ON_PHONE_NOTE,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -268,17 +302,17 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": list(ALLOWED_KEYS),
                 },
+                **_key_sequence_props(),
                 "display": _display_prop(),
                 "observe": _observe_prop(),
             },
-            "required": ["key"],
         },
     },
     {
         "name": "type",
         "description": (
-            "Type text into the focused field with `adb shell input text`. Any printable single-line text works, "
-            "including quotes, `$`, `;`, `&`, `|`, backslashes and a literal `%s`: ADAPT quotes it for the device "
+            "Type single-line text into the focused field through Android's virtual keyboard map. "
+            "Text can include quotes, `$`, `;`, `&`, `|`, backslashes and a literal `%s`. ADAPT quotes it for the device "
             "shell, so never pre-escape it. Set `char_delay_ms` (for example 250) to send one character per call "
             "with that pause, for terminal or IME-heavy apps that drop or double characters typed in one burst."
             + ACTS_ON_PHONE_NOTE
@@ -319,7 +353,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": (
             "Read recent device-wide logcat lines (finite, never streaming, default 100, max 500, result cut to about 20 KB). "
             "To read only what one step logged, call log_mark first and pass its mark as `since`; buffers are never cleared. "
-            "Narrow with `tag` and `level`."
+            "`coverage: gap` means the phone no longer has the log back to `since`. Narrow with `tag` and `level`."
         ),
         "inputSchema": {
             "type": "object",
@@ -349,7 +383,7 @@ TOOL_SCHEMAS.extend([
      "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "enum": ["testing", "mirroring", "aosp-build", "lineage-build", "image-inspection", "remote-worker"]}}}},
     {"name": "app_validate", "description": "Check exact current-user package installation and optional version/debuggable expectations. Does not infer R8/signing or launch the app.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop(), "package": {"type": "string", "minLength": 1, "maxLength": 255}, "expected_version_code": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "expected_debuggable": {"type": "boolean"}}, "required": ["device", "package"]}},
-    {"name": "app_logs", "description": "Read an app's own logs (UID-filtered main and crash buffers; finite, result cut to about 20 KB). For one step's logs, call log_mark first and pass its mark as `since`; buffers are never cleared. Empty logs do not prove no crash: check app_state too.",
+    {"name": "app_logs", "description": "Read an app's own logs (UID-filtered main and crash buffers; finite, result cut to about 20 KB). For one step's logs, call log_mark first and pass its mark as `since`; buffers are never cleared. `coverage: gap` means the phone no longer has the log back to `since`. Empty logs do not prove no crash: check app_state too.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop(), "package": {"type": "string", "minLength": 1, "maxLength": 255}, "lines": {"type": "integer", "minimum": 1, "maximum": 500}, "buffer": {"type": "string", "enum": ["main", "crash", "main,crash"]}, "level": {"type": "string", "enum": list(ALLOWED_LOG_LEVELS)}, "since": _since_prop()}, "required": ["device", "package"]}},
     {"name": "debug_app_inspect", "description": "Read persisted debug-app/wait settings on an exact device; transient runtime selection and debugger attachment remain unverified.",
      "inputSchema": {"type": "object", "properties": {"device": _device_prop()}, "required": ["device"]}},
@@ -498,6 +532,27 @@ TOOL_SCHEMAS.append(
          "topic": {"type": "string", "enum": list(HELP_TOPICS)},
          "id": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Failure ID such as device.unauthorized; only for topic `failure`."},
      }, "required": ["topic"]}},
+)
+
+TOOL_SCHEMAS.append(
+    {
+        "name": "pinch",
+        "description": "Move two fingers horizontally around (x, y) on the default display. Distances are in pixels."
+                       + ACTS_ON_PHONE_NOTE,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "device": _device_prop(explicit=True),
+                "x": _coordinate_prop(),
+                "y": _coordinate_prop(),
+                "start_distance": _pinch_distance_prop(),
+                "end_distance": _pinch_distance_prop(),
+                "duration_ms": {"type": "integer", "default": 400, "minimum": 1, "maximum": touch.MAX_DURATION_MS},
+                "observe": _observe_prop(),
+            },
+            "required": ["x", "y", "start_distance", "end_distance"],
+        },
+    }
 )
 
 for _tool_schema in TOOL_SCHEMAS:
@@ -1040,6 +1095,23 @@ def _match_device(
     return matched, None
 
 
+def transport_name(requested: str) -> str:
+    """The transport `requested` names when it is a phone's hardware serial or other name; else `requested`.
+
+    For tools that hand the name straight to adb. Any doubt leaves it unchanged, so the tool gives its own error.
+    """
+    adb_path = resolve_adb()
+    if adb_path is None:
+        return requested
+    try:
+        devices = list_connected_devices(adb_path)
+        if any(d["device"] == requested for d in devices):
+            return requested
+        return device_groups.resolve_device_name(requested, group_devices(adb_path, devices, requested=requested)) or requested
+    except (AdbProbeError, SafetyError, UnsafeAdbServerError, subprocess.SubprocessError, OSError, ValueError):
+        return requested
+
+
 def _use_device(adb_path: Path, record: dict[str, Any]) -> dict[str, Any] | None:
     """Make `record` this call's target: remember it, then take its lease. A payload refuses the call."""
     serial = record["device"]
@@ -1545,6 +1617,7 @@ def tool_screenshot(
     device: str | None = None,
     max_dimension: int = 1024,
     quality: int = 80,
+    region: list[int] | None = None,
 ) -> tuple[str | None, dict[str, Any]]:
     """Execute the `screenshot` MCP tool.
 
@@ -1569,8 +1642,11 @@ def tool_screenshot(
             max_dimension=max_dimension,
             quality=quality,
             runner=guarded_runner(adb_path),
+            **({"region": region} if region is not None else {}),
         )
         return b64_jpeg, meta
+    except RegionError as exc:
+        return None, {"error": "invalid_params", "message": str(exc), "invalid_arguments": ["region"], "devices": []}
     except (SafetyError, UnsafeAdbServerError):
         raise  # the dispatcher reports these with their specific codes
     except Exception:
@@ -1616,7 +1692,22 @@ def ui_dump_error_payload(exc: BaseException, error: str, serial: str) -> dict[s
     return tag_payload(payload, guide)
 
 
-def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True) -> dict[str, Any]:
+MAX_FILTERED_READ = 500
+MAX_SUMMARY_NODES = 80
+
+
+def _wanted(node: dict[str, Any], part: str) -> bool:
+    return any(part in str(node.get(key, "")).casefold() for key in ("text", "content_desc", "label", "resource_id"))
+
+
+def _compact_node(node: dict[str, Any]) -> dict[str, Any]:
+    label = node["text"] or node["content_desc"] or node.get("label", "")
+    short_id = node["resource_id"].rsplit("/", 1)[-1]
+    return {"ref": node["ref"], **({"label": label} if label else {}), **({"id": short_id} if short_id else {}),
+            "center": node["center"], **({"clickable": True} if node["clickable"] else {})}
+
+
+def tool_ui_summary(device: str | None = None, *, compact: bool = False, filter: str | None = None, allow_device_file: bool = True) -> dict[str, Any]:
     """Execute the `ui_summary` MCP tool.
 
     With `allow_device_file=False` (read-only sessions) the temporary-file fallback,
@@ -1638,10 +1729,19 @@ def tool_ui_summary(device: str | None = None, *, allow_device_file: bool = True
         summary = capture_ui_summary(
             adb_path,
             serial,
+            **({"max_nodes": MAX_FILTERED_READ} if filter else {}),
             runner=guarded_runner(adb_path),
             allow_device_file=allow_device_file,
         )
-        return {**summary, "nodes": ui_refs.assign(serial, summary["nodes"])}
+        nodes = summary["nodes"]
+        if filter:
+            found = [node for node in nodes if _wanted(node, filter.casefold())]
+            nodes = found[:MAX_SUMMARY_NODES]
+            summary = {**summary, "filter": filter, "matched": len(found), "searched": len(summary["nodes"])}
+        nodes = ui_refs.assign(serial, nodes)
+        if compact:
+            return {"nodes": [_compact_node(node) for node in nodes], **{k: v for k, v in summary.items() if k not in {"nodes", "windows"}}}
+        return {**summary, "nodes": nodes}
     except UiDumpUnavailableError:
         return {
             "error": "ui_summary_unavailable_read_only",
@@ -1734,8 +1834,16 @@ def tool_swipe(
     duration_ms: int = 300,
     device: str | None = None,
     display: int | None = None,
+    fingers: int = 1,
 ) -> dict[str, Any]:
     """Execute the `swipe` MCP tool."""
+    if fingers == 2:
+        points = touch.swipe_points(x1, y1, x2, y2)
+        if display not in (None, 0) or duration_ms > touch.MAX_DURATION_MS or not _on_screen_numbers(points):
+            return {"error": "invalid_params", "devices": [],
+                    "message": f"A two-finger swipe works on the default display, for at most {touch.MAX_DURATION_MS} ms, and "
+                               f"needs {touch.SWIPE_GAP // 2} pixels of room on both sides of its line."}
+        return _two_fingers(points, duration_ms, device, "two-finger swipe")
     adb_path = resolve_adb()
     if adb_path is None:
         return {
@@ -1761,15 +1869,68 @@ def tool_swipe(
     return {"ok": True}
 
 
-def tool_key(key: str, device: str | None = None, display: int | None = None) -> dict[str, Any]:
-    """Execute the `key` MCP tool."""
-    key_norm = (key or "").strip().upper()
-    if key_norm not in ALLOWED_KEYS:
-        return {
-            "error": "invalid_key",
-            "message": f"Unsupported key '{key}'. Allowed: {', '.join(ALLOWED_KEYS)}",
-            "devices": [],
-        }
+def _on_screen_numbers(points: tuple[int, ...]) -> bool:
+    return all(0 <= value <= flow.MAX_COORDINATE for value in points)
+
+
+def tool_pinch(
+    x: int, y: int, start_distance: int, end_distance: int, duration_ms: int = 400, device: str | None = None,
+) -> dict[str, Any]:
+    """Move and release two fingers on the default display."""
+    points = touch.pinch_points(x, y, start_distance, end_distance)
+    if (not _on_screen_numbers(points)
+            or not all(touch.MIN_DISTANCE <= value <= touch.MAX_DISTANCE for value in (start_distance, end_distance))
+            or not 1 <= duration_ms <= touch.MAX_DURATION_MS):
+        return {"error": "invalid_params", "message": "Pinch coordinates, distances or duration are out of range.", "devices": []}
+    return _two_fingers(points, duration_ms, device, "pinch")
+
+
+def _two_fingers(points: tuple[int, ...], duration_ms: int, device: str | None, what: str) -> dict[str, Any]:
+    """Run one two-finger gesture with ADAPT's touch helper, which always lifts both fingers itself."""
+    adb_path = resolve_adb()
+    if adb_path is None:
+        return {"error": "no_adb", "message": "ADB was not found. Run 'adapt doctor'.", "devices": []}
+    serial, err, _ = resolve_action_target(adb_path, device)
+    if err is not None or serial is None:
+        return err or {"error": "no_device", "message": "No target device.", "devices": []}
+    try:
+        bundle = helper_jar.load(touch.RESOURCE, "adapt-touch", "AdaptTouch.java", touch.ENTRY)
+        runner = guarded_runner(adb_path)
+        helper_jar.ensure(adb_path, serial, runner, bundle, "ADAPT's touch helper")
+        command = touch.move_argv(bundle, points, duration_ms)
+        _guard_adb_command(adb_path, ["-s", serial, *command])
+        if pause(0):
+            raise CallCancelled()
+        # Keep the device lease until the helper lifts both fingers, even if the caller cancels.
+        result = _spawn(
+            [str(adb_path), "-s", serial, *command], cleanup=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+        )
+    except (helper_jar.HelperBundleError, helper_jar.HelperCopyError, OSError, subprocess.SubprocessError):
+        return tag_payload({"error": "gesture_failed", "message": "ADAPT's touch helper could not finish.", "devices": []},
+                           "input.gesture_failed")
+    output = (result.stdout or "").splitlines()
+    if any(line.startswith("ADAPT_TOUCH off_screen ") for line in output):
+        return {"error": "invalid_params", "message": f"An end of this {what} falls outside the display.", "devices": []}
+    if result.returncode != 0 or not any(line.startswith("ADAPT_TOUCH ok ") for line in output):
+        helper_jar.forget(serial, bundle)
+        return tag_payload({"error": "gesture_failed", "message": f"Android could not complete the {what}.", "devices": []},
+                           "input.gesture_failed")
+    return {"ok": True}
+
+
+def tool_key(
+    key: str | None = None, device: str | None = None, display: int | None = None, *,
+    keys: list[str] | None = None, repeat: int = 1,
+) -> dict[str, Any]:
+    """Send one key or a bounded sequence."""
+    if (key is None) == (keys is None):
+        return {"error": "invalid_params", "message": "Pass either key or keys.", "devices": []}
+    key_norm = key.strip().upper() if key is not None else None
+    try:
+        commands = input_keys.plan(keys if keys is not None else [key_norm], repeat)
+    except input_keys.KeyInputError as exc:
+        return tag_payload({"error": "invalid_key", "message": str(exc), "devices": []}, exc.failure_id)
 
     adb_path = resolve_adb()
     if adb_path is None:
@@ -1786,14 +1947,16 @@ def tool_key(key: str, device: str | None = None, display: int | None = None) ->
     refusal = display_error(adb_path, serial, display)
     if refusal is not None:
         return refusal
-    proc = run_adb(adb_path, input_argv(display, "keyevent", f"KEYCODE_{key_norm}"), serial=serial)
-    if proc.returncode != 0:
-        return {
-            "error": "adb_error",
-            "message": _adb_error_message(proc, "keyevent failed"),
-            "devices": [],
-        }
-    return {"ok": True, "key": key_norm}
+    def run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        args = input_argv(display, *command[1:]) if command[0] == "input" else ["shell", *command]
+        return run_adb(adb_path, args, serial=serial)
+
+    result = input_keys.send(commands, run, lambda proc: _adb_error_message(proc, "keyevent failed"))
+    if "error" in result:
+        return {**result, "devices": []}
+    if key_norm is not None and repeat == 1:
+        return {"ok": True, "key": key_norm}
+    return result
 
 
 _TYPE_SLEEP = time.sleep
@@ -1837,13 +2000,16 @@ def tool_type(text: str, device: str | None = None, char_delay_ms: int = 0, disp
             raise CallCancelled()  # stop between characters; the dispatcher drops the result
         proc = run_adb(adb_path, input_argv(display, "text", arg), serial=serial)
         if proc.returncode != 0:
-            return {
+            untypable = unmappable_characters(chunk, proc.stderr)
+            failed = {
                 "error": "adb_error",
-                "message": "Input text operation failed.",
+                "message": unmappable_message(untypable) if untypable else "Input text operation failed.",
+                **({"reason": UNMAPPABLE_REASON, "characters": untypable[:MAX_NAMED_CHARACTERS]} if untypable else {}),
                 "typed_chars": sent,
                 "device": serial,
                 "devices": [{"device": serial, "state": "device"}],
             }
+            return tag_payload(failed, "input.text_unmappable") if untypable else failed
         sent += len(chunk)
     result: dict[str, Any] = {"ok": True, "n": len(text)}
     if len(escaped) > 1:
@@ -1956,7 +2122,8 @@ def tool_logcat_tail(
     """Execute the `logcat_tail` MCP tool (`adb logcat -d`, default 100, max 500).
 
     With `since` (a `log_mark`) the window is `logcat -d -T MARK`: everything logged after the mark,
-    newest `lines` kept; nothing is cleared.
+    newest `lines` kept; nothing is cleared. The result then says whether the log still reaches back
+    to the mark (`coverage`, see `adapt_adb.log_coverage`).
     """
     if since is not None and not is_log_mark(since):
         return {
@@ -2014,4 +2181,17 @@ def tool_logcat_tail(
         for ln in (proc.stdout or "").splitlines()
         if ln.strip() and not ln.startswith("--------- beginning of ")
     ]
-    return {"lines": raw_lines[-clamped_lines:]}
+    result: dict[str, Any] = {"lines": raw_lines[-clamped_lines:]}
+    if since is None:
+        return result
+    if len(raw_lines) > clamped_lines:
+        result.update({"truncated": True, "omitted": {"lines": len(raw_lines) - clamped_lines}})
+
+    def ask(command: list[str]) -> str | None:
+        try:
+            answer = run_adb(adb_path, command, serial=serial, timeout=10)
+        except (subprocess.SubprocessError, OSError):
+            return None
+        return answer.stdout or "" if answer.returncode == 0 else None
+
+    return {**result, **log_coverage.measure(ask, log_coverage.DEFAULT_BUFFERS, since)}

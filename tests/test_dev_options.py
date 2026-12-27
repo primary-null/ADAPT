@@ -106,6 +106,25 @@ def test_desktop_profile_restores_original_and_absent_keys(fake_adb, tmp_path):
     assert fake_adb.settings[key] == "0" and absent not in fake_adb.settings
 
 
+@pytest.mark.parametrize(("profile", "turned"), [("landscape", "1"), ("portrait", "0")])
+def test_rotation_restore_turns_the_screen_back_before_auto_rotate(fake_adb, tmp_path, monkeypatch, profile, turned):
+    auto, rotation = "accelerometer_rotation", "user_rotation"
+    snapshot, original = tmp_path / "rotation.json", "0" if turned == "1" else "3"
+    table = next(k for k in fake_adb.settings if k[0] == "system")[:2]
+    fake_adb.settings[(*table, auto)], fake_adb.settings[(*table, rotation)] = "1", original
+    dev_options.apply_profile(profile, "endpoint-5555", snapshot, adb_path="adb")
+    assert (fake_adb.settings[(*table, auto)], fake_adb.settings[(*table, rotation)]) == ("0", turned)
+    pauses = []
+
+    def paused(seconds):  # the phone turns now: already the old direction, auto-rotate still off
+        pauses.append((seconds, fake_adb.settings[(*table, auto)], fake_adb.settings[(*table, rotation)]))
+
+    monkeypatch.setattr(dev_options.time, "sleep", paused)
+    assert dev_options.restore_snapshot("endpoint-5555", snapshot, adb_path="adb")["ok"]
+    assert pauses == [(1.0, "0", original)]
+    assert (fake_adb.settings[(*table, auto)], fake_adb.settings[(*table, rotation)]) == ("1", original)
+
+
 def test_desktop_profile_partial_failure_rolls_back(fake_adb, tmp_path):
     fake_adb.fail_put_key = "force_desktop_mode_on_external_displays"
     with pytest.raises(DevOptionsError, match="rollback"):

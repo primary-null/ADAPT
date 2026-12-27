@@ -420,6 +420,20 @@ def _has_bounded_logcat_flag(tokens_after_logcat: Sequence[str]) -> bool:
     return False
 
 
+def _is_logcat_size_query(tokens_after_logcat: Sequence[str]) -> bool:
+    """True for `logcat -g [-b BUFFER]...`: it prints the buffer sizes and exits.
+
+    Only these words: `-G SIZE` changes the buffers and `-c` clears them.
+    """
+    rest = list(tokens_after_logcat)
+    while "-b" in rest:
+        at = rest.index("-b")
+        if at + 1 >= len(rest) or not re.fullmatch(r"[a-z,]{1,64}", rest[at + 1]):
+            return False
+        del rest[at:at + 2]
+    return rest == ["-g"]
+
+
 def check_no_interactive_shell(args: Sequence[str]) -> None:
     """Refuse `adb shell` / `exec-out` / `exec-in` when no device command follows."""
     remote = remote_command_args(args)
@@ -434,16 +448,17 @@ def check_no_interactive_shell(args: Sequence[str]) -> None:
 
 
 def check_no_unbounded_logcat(args: Sequence[str]) -> None:
-    """Refuse `logcat` unless bounded with `-d` or `-t`."""
+    """Refuse `logcat` unless bounded with `-d` or `-t`, or only asking for the buffer sizes (`-g`)."""
     _, command = _parsed_command(args)
     if command and command[0] == "logcat":
-        if not _has_bounded_logcat_flag(command[1:]):
+        if not _has_bounded_logcat_flag(command[1:]) and not _is_logcat_size_query(command[1:]):
             raise ForbiddenArgv(
                 "Forbidden streaming 'logcat': logcat requires '-d' or '-t' to prevent unbounded streaming."
             )
     shell_tokens = _inspect_remote_command(args)
     if shell_tokens is not None:
-        if shell_tokens and shell_tokens[0] == "logcat" and not _has_bounded_logcat_flag(shell_tokens[1:]):
+        if (shell_tokens and shell_tokens[0] == "logcat" and not _has_bounded_logcat_flag(shell_tokens[1:])
+                and not _is_logcat_size_query(shell_tokens[1:])):
             raise ForbiddenArgv(
                 "Forbidden streaming 'logcat': logcat requires '-d' or '-t' to prevent unbounded streaming."
             )
@@ -487,7 +502,7 @@ def validate_adb_args(
     - a device command (`shell`, `exec-out`, `exec-in`) that cannot be
       safety-checked: shell control syntax, indirection or command wrappers
     - interactive `shell` / `exec-out` / `exec-in` with no device command
-    - `logcat` without `-d` and without `-t`
+    - `logcat` without `-d` and without `-t`, unless it only asks for the buffer sizes (`logcat -g`)
     - streaming adb commands that never exit (`track-devices`, `track-app`,
       `track-jdwp`, `mdns track-services`)
 
@@ -685,6 +700,13 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
     "permission_grant": _shape("shell", "pm", "grant", _PKG, _PERMISSION_WORD),
     "permission_revoke": _shape("shell", "pm", "revoke", _PKG, _PERMISSION_WORD),
     "input_tap": _shape("shell", "input", "tap", re.compile(_COORD), re.compile(_COORD)),
+    "touch_move": _shape(
+        "shell", "-T", "app_process",
+        re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-touch-[0-9a-f]{12}\.jar"),
+        "/", "org.adaptadb.touch.AdaptTouch", "move", "0",
+        re.compile(r"(?:[1-9][0-9]{0,2}|[1-4][0-9]{3}|5000)"),
+        *(re.compile(_COORD) for _ in range(8)),
+    ),
 }
 
 

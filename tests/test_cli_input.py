@@ -93,3 +93,15 @@ def test_devices_names_the_same_phone_on_stderr_and_keeps_stdout(fake: FakeAdb) 
     assert result.exit_code == 0
     assert "Same phone" not in result.stdout
     assert f"{MDNS1} (preferred), {IP1}" in result.stderr or f"{IP1}, {MDNS1} (preferred)" in result.stderr
+
+
+def test_input_text_reads_standard_input_and_never_repeats_it(fake: FakeAdb) -> None:
+    result = runner.invoke(app, ["input", "text", "-s", "SERIAL9", "--stdin", "--json"], input="pass word\n")
+    assert result.exit_code == 0 and json.loads(result.stdout)["n"] == 9
+    assert fake.typed() == [("SERIAL9", "pass%sword")] and "pass" not in result.output
+
+
+def test_input_text_takes_the_text_in_exactly_one_way(fake: FakeAdb) -> None:
+    assert runner.invoke(app, ["input", "text", "-s", "SERIAL9"]).exit_code == 1
+    assert runner.invoke(app, ["input", "text", "-s", "SERIAL9", "x", "--stdin"], input="y").exit_code == 1
+    assert fake.calls == []

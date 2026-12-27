@@ -158,6 +158,8 @@ refuse a reported API 38. Applying a profile performs no extra preview reads.
 | `network-degraded` | 30-37 (rate limit 33+) | none | setting, command | USB only; effect check | exact |
 | `background-restricted` | 29-37 | **required** | commands | | **approximate** (app op) |
 | `debugger-attach` | 29-37 | **required** | command | effect check | exact |
+| `landscape` | any | none | settings | effect check | exact |
+| `portrait` | any | none | settings | effect check | exact |
 
 Every profile applies on Pixel, Samsung and other makers; the caveats are
 reported as warnings (Samsung may clamp `font_scale`, Game Optimizing Service and
@@ -167,7 +169,7 @@ ADAPT cannot read, Auto Blocker can make every write fail).
 What each new profile writes:
 
 - **`layout-debug`**: property `debug.layout=true` (show layout bounds) and global `debug_view_attributes=1`.
-- **`lifecycle-stress`**: global `always_finish_activities=1` (Don't keep activities), secure `anr_show_background=1` and `show_first_crash_dialog_dev_option=1`. On Android 17, Don't keep activities had no effect right after the write; [`adapt app resilience`](app-resilience.md) tests an app that Android closed. Settings only: `am kill`, memory trims and rotation stay separate steps you run yourself.
+- **`lifecycle-stress`**: global `always_finish_activities=1` (Don't keep activities), secure `anr_show_background=1` and `show_first_crash_dialog_dev_option=1`. On Android 17, Don't keep activities had no effect right after the write; [`adapt app resilience`](app-resilience.md) tests an app that Android closed. Settings only: `am kill`, and memory trims stay separate steps you run yourself. The `landscape` and `portrait` profiles turn the screen.
 - **`performance-capture`**: `cmd package compile -m speed-profile -f PKG` and the USB stay-awake bit. Leave animation scales at 1 (`fast-ui` invalidates frame numbers) and reset frame stats yourself (`dumpsys gfxinfo PKG reset`).
 - **`battery-doze`**: `cmd battery unplug`, `dumpsys deviceidle force-idle` and, with `--package`, the `rare` standby bucket. Turn the screen off first. Refused over wireless adb.
 - **`rtl-large-font`**: property and global setting `debug.force_rtl`, `font_scale` (1.3, or 2.0 from Android 14), `wm density` about 1.15 times the physical density and, with `--package` on Android 13 or later, the per-app locale `ar`. The system language cannot be changed from the shell.
@@ -176,14 +178,15 @@ What each new profile writes:
 - **`network-degraded`**: global `ingress_rate_limit_bytes_per_second=16000` (Android 13+, downloads only; the kernel may ignore it). Option: `airplane-mode` (Android 11+). Refused over wireless adb.
 - **`background-restricted`**: app op `RUN_ANY_IN_BACKGROUND` set to `ignore` for the package and Data Saver on.
 - **`debugger-attach`**: `am set-debug-app -w --persistent PKG`. The persistent flag is what makes the debug app readable back from the settings database. **Without a restore the app waits for a debugger at every launch, including after a reboot.** The app must be debuggable.
+- **`landscape`**, **`portrait`**: system `accelerometer_rotation=0` (auto-rotate off) and `user_rotation` 1 or 0. Restore turns the screen back first and switches auto-rotate on a second later, so a phone lying flat does not stay sideways. An app that fixes its own direction does not turn. Restore one before you apply the other.
 
 ### Left out
 
 Research steps ADAPT does not apply, and why: thermal status and Game Optimizing
 Service reads (low confidence), battery saver, airplane mode's Wi-Fi and mobile
 data companions `svc wifi|data` (wireless-cutting, medium confidence), revoking
-runtime permissions (per-permission state is not saved), `am kill`, memory trims
-and rotation (one-time actions, not restorable state), and every step whose
+runtime permissions (per-permission state is not saved), `am kill` and memory
+trims (one-time actions, not restorable state), and every step whose
 catalog entry is low confidence. They stay in the [catalog](#catalog) as reference.
 
 ### Effect checks
@@ -192,7 +195,8 @@ A stored value, or a readback of one, is not proof of effect. The result of
 `apply` says which profiles need an effect check (a screenshot after an app
 restart, or a lifecycle log line) and what to look for: `layout-debug`,
 `lifecycle-stress`, `rtl-large-font`, `accessibility-display`,
-`input-visualization`, `network-degraded` and `debugger-attach`. Open questions
+`input-visualization`, `network-degraded`, `debugger-attach`, `landscape` and
+`portrait`. Open questions
 the research could not settle without a device: whether a shell write of
 `always_finish_activities` takes effect without a reboot, and whether
 `debug.force_rtl` flips layouts without the locale refresh the Settings app does.

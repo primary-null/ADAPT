@@ -1,14 +1,14 @@
 # Command reference
 
-Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **111 visible leaf commands in 18 groups** (the root plus 17 subcommand groups: 129 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
+Every visible `adapt` command with its exact flags, generated from the Typer command tree of this checkout and then annotated from the source modules. It covers **115 visible leaf commands in 19 groups** (the root plus 18 subcommand groups: 134 visible entries) and two hidden aliases. Run `adapt help-me --all` for the same inventory from an installed build.
 
-This reference describes 0.6.0, which added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
+This reference describes the current source. The next release adds `adapt input key` and the `adapt ports` commands. 0.6.0 added the `adapt desktop` and `adapt files` commands, `adapt dex open`, `adapt rapid run`, `adapt flow matrix`, `adapt dev-options explain-device`, and `adapt app memory-trend`, `native-check`, `trace-flow`, `network-trial`, `resilience` and `compat`. 0.5.0 added `adapt dex receiver-check`. 0.4.1 added `--no-ask` to `adapt dex receiver-start`. 0.4.0 added `adapt find`, `adapt record`, `adapt app crash`, `adapt app perf` and the `adapt flow` commands. 0.3.2 added `adapt mirror`. 0.3.1 added `adapt app uninstall`. 0.2.0 lacks `adapt upgrade`, `adapt stats` and `adapt input text`. 0.1.1 has 64 visible leaf commands: it lacks `adapt explain`, the `adapt agent` commands, `dev-options profiles`, `catalog` and `pixel-16kb-check`, and the four `adapt dex receiver-*` commands, and it differs in the behaviour noted *(since 0.2.0)* or *(since 0.3.0)* below.
 
 Conventions: `SERIAL` is an exact ADB transport identifier; placeholders in capitals are yours to supply; example addresses use the RFC 5737 documentation range. Examples are syntax-checked against the source command tree and are **not** a claim that the workflow succeeded on any device. `--json` output is one JSON document on stdout; ADAPT writes banners, tips and progress to stderr and silences them for `--json`, MCP and non-interactive output.
 
 ## Contents
 
-[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt flow](#adapt-flow) | [adapt logs](#adapt-logs) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
+[Global options](#global-options) | [Environment](#environment-variables) | [Hidden aliases](#hidden-aliases) | [Root commands](#root-commands) | [adapt dev-options](#adapt-dev-options) | [adapt tools](#adapt-tools) | [adapt android](#adapt-android) | [adapt dex](#adapt-dex) | [adapt detect](#adapt-detect) | [adapt desktop](#adapt-desktop) | [adapt ssh](#adapt-ssh) | [adapt app](#adapt-app) | [adapt flow](#adapt-flow) | [adapt logs](#adapt-logs) | [adapt input](#adapt-input) | [adapt ports](#adapt-ports) | [adapt debug](#adapt-debug) | [adapt rapid](#adapt-rapid) | [adapt tailscale](#adapt-tailscale) | [adapt agent](#adapt-agent)
 
 ## Global options
 
@@ -1827,27 +1827,97 @@ adapt logs diagnostic -s SERIAL --topic window --minutes 2 --output window.json
 
 ## `adapt input`
 
-Type text into the focused field on a phone. 1 command.
+Type text or press keys on a phone. 2 commands.
 
-### `adapt input text`
+### `adapt input key`
 
-Type text into the focused field (Android `input text`), quoted so it arrives exactly.
+Press keys on a phone, in order. Join keys with `+` for a combination, such as `CTRL+C`.
 
 **Effects.** Sends key input to the phone's focused window. Nothing else is changed.
 
 | Parameter | Flags | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `text` | argument | text | yes |  | Printable single-line text, typed literally. Quotes, `$`, `;`, `&`, `|`, `\` and `%s` need no escaping. Put `--` before text that starts with `-`. |
+| `keys` | argument | text | yes |  | Key names or combinations such as TAB, DPAD_UP, or CTRL+C. |
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name or hardware serial. |
+| `repeat` | `--repeat` | integer | no | `1` | Repeat the entire sequence. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document. |
+
+- Names are Android's, without `KEYCODE_`: `TAB`, `ESCAPE`, `ENTER`, `DEL`, `FORWARD_DEL`, `DPAD_UP`, `MOVE_HOME`, `PAGE_DOWN`, `F1` to `F12`, letters and digits. Combinations need Android 12 or newer.
+- Exit 0 when every key was sent, 1 on a refused key, an unknown device or a failed call.
+
+```text
+adapt input key -s SERIAL TAB DPAD_DOWN CTRL+C --repeat 2
+```
+
+### `adapt input text`
+
+Type text into the focused field through Android's virtual keyboard map. ADAPT quotes shell punctuation and spaces automatically.
+
+**Effects.** Sends key input to the phone's focused window. Nothing else is changed.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `text` | argument | text | yes, or `--stdin` |  | Printable single-line text, typed literally. Quotes, `$`, `;`, `&`, `|`, `\` and `%s` need no escaping. Put `--` before text that starts with `-`. |
 | `serial` | `--serial` `-s` | text | yes |  | The phone: an adb transport name from `adapt devices` (USB serial, `host:port` or mDNS name), or its hardware serial. |
 | `char_delay_ms` | `--char-delay-ms` | integer | no | `0` | Send one character per call with this pause, 0-2000 ms (at most 500 characters). For terminal or IME-heavy apps that drop or double fast input; 250 is a good start. |
+| `stdin` | `--stdin` | flag | no | off | Read the text from standard input, so it stays out of your shell history. One line end at its end is dropped. |
 | `json_output` | `--json` | flag | no | off | Emit one JSON document on stdout instead of the human rendering. |
 
-- Spaces are sent as `%s`, the argument is single-quoted for the device shell and checked by ADAPT's shell guard, and a literal `%s` is split into two calls. Control characters are refused (send Enter with `adapt adb -- -s SERIAL shell input keyevent KEYCODE_ENTER`). Most non-ASCII text and emoji are dropped by Android's keyboard map.
+- Spaces are sent as `%s`, the argument is single-quoted and checked by ADAPT's shell guard, and a literal `%s` is split into two calls. Send Enter with `adapt input key -s SERIAL ENTER`. Android's virtual keyboard cannot type every character: ADAPT names the ones it refused, and never repeats your text.
 - Exit 0 when every call succeeded, 1 on refused input, an unknown device or a failed call, 3 when the shared adb server cannot be verified.
 
 ```text
 adapt input text -s SERIAL "it's a \"test\""
 adapt input text -s SERIAL --char-delay-ms 250 "ls -la"
+adapt input text -s SERIAL --stdin < password.txt
+```
+
+## `adapt ports`
+
+Open, list and close port links between a phone and your computer, for example so that an app on the
+phone reaches a server on your computer. ADAPT remembers the links it opened and closes only those. 3 commands.
+
+### `adapt ports list`
+
+List a phone's port links and say which ones ADAPT opened.
+
+**Effects.** Read-only.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name or hardware serial. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document. |
+
+### `adapt ports open`
+
+Open one TCP port link. A port that is already linked is left alone.
+
+**Effects.** Adds one port link to the phone and records it on your computer. The link ends when you close it or the phone disconnects.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `direction` | argument | text | yes |  | `forward`: a port on your computer reaches the phone. `reverse`: a port on the phone reaches your computer. |
+| `port` | argument | integer | yes |  | The port to open, 1-65535. |
+| `target_port` | argument | integer | no | same number | The port on the other side. |
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name or hardware serial. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document. |
+
+### `adapt ports close`
+
+Close the port links ADAPT opened on this phone. Links from other programs stay.
+
+**Effects.** Removes ADAPT's own port links.
+
+| Parameter | Flags | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `serial` | `--serial` `-s` | text | yes |  | Exact transport name or hardware serial. |
+| `port` | `--port` | integer | no | all | Close only the link listening on this port. |
+| `json_output` | `--json` | flag | no | off | Emit one JSON document. |
+
+```text
+adapt ports open -s SERIAL reverse 8081
+adapt ports list -s SERIAL
+adapt ports close -s SERIAL
 ```
 
 ## `adapt debug`

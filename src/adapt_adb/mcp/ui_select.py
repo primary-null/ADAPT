@@ -8,6 +8,8 @@ from __future__ import annotations
 import difflib
 from typing import Any
 
+from adapt_adb.render.ui_summary import ancestors
+
 # How `text` or `resource_id` is compared. `contains` ignores case too.
 MATCH_MODES = ("exact", "ignore_case", "contains")
 MAX_SUGGESTIONS = 5
@@ -42,6 +44,49 @@ def select(nodes: list[dict[str, Any]], text: str | None, resource_id: str | Non
     by_id = text is None
     wanted = str(resource_id if by_id else text)
     return [n for n in nodes if any(_hits(label, wanted, mode) for label in _labels(n, by_id))]
+
+
+# The box that holds both elements may cover at most this part of the screen's height: a bigger one
+# is a page or a list, not a row or a card.
+MAX_NEAR_PART = 0.5
+
+
+def near(nodes: list[dict[str, Any]], tree: dict[str, Any], matches: list[dict[str, Any]], label: str,
+         mode: str = "exact", screen: list[int] | None = None) -> tuple[list[dict[str, Any]], str | None]:
+    """The matches in the same row or card as the element labelled `label`: (them, why there is none).
+
+    Decided by which element holds which on the screen, never by distance: in a list of cards the
+    closest button often belongs to the next card. Of all matches, the ones that share the innermost
+    box with the label count; a box that scrolls, is a window's root or is very tall does not.
+    """
+    element = {id(node): number for node, number in zip(nodes, tree["ids"])}
+    anchors = select(nodes, label, None, mode)
+    if not anchors:
+        return [], "no_anchor"
+    boxes = [screen] if screen else [n["bounds"] for n in nodes]
+    height = max(b[3] for b in boxes) - min(b[1] for b in boxes)
+    chains = {id(node): ancestors(tree, element[id(node)]) for node in nodes}
+    scrollable = set(tree["scrollable"])
+    best: list[dict[str, Any]] = []
+    depth = 0
+    for match in matches:
+        reach = 0
+        for anchor in anchors:
+            if anchor is match:
+                continue
+            holders = set(chains[id(anchor)])
+            box = next((held for held in chains[id(match)] if held in holders), None)
+            if box is None or box in scrollable or tree["parents"][box] < 0:
+                continue
+            inside = [n["bounds"] for n in nodes if box in chains[id(n)]]
+            if max(b[3] for b in inside) - min(b[1] for b in inside) > MAX_NEAR_PART * height:
+                continue
+            reach = max(reach, len(ancestors(tree, box)))
+        if reach > depth:
+            best, depth = [match], reach
+        elif reach and reach == depth:
+            best.append(match)
+    return best, None if best else "not_together"
 
 
 def _similarity(label: str, wanted: str) -> float:

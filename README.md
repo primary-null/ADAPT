@@ -174,7 +174,7 @@ ADAPT is **alpha** and commands and output may change between releases. It suppo
 | Guide | Reference |
 |---|---|
 | [Features](docs/features.md), [Doctor and setup](docs/doctor.md) | [Command reference](docs/command-reference.md), [Architecture](docs/architecture.md) |
-| [Saved flows](docs/flows.md), [App and debug validation](docs/development-validation.md) | [Android support](docs/android-support.md), [Known limitations](docs/known-limitations.md) |
+| [Saved flows](docs/flows.md), [App and debug validation](docs/development-validation.md) | [Android support](docs/android-support.md) |
 | [Desktop testing](docs/desktop-testing.md), [Samsung DeX](docs/dex.md) | [Tools catalog](docs/tools.md), [scrcpy](docs/scrcpy.md) |
 | [Developer options](docs/dev-options.md), [Rapid ADAPT](docs/rapid-adapt.md) | [Tailscale](docs/tailscale.md), [SSH workers](docs/ssh-workers.md) |
 | [AI clients](docs/clients.md), [MCP access](docs/mcp-access.md) | [Windows packaging](packaging/windows/README.md), [Linux packaging](packaging/linux/README.md) |

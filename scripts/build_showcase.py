@@ -69,7 +69,7 @@ CAPTURE_ARGV = ["adapt", "--no-banner", "--no-tips", "android", "versions"]
 CAPTURE_DISPLAY = " ".join(CAPTURE_ARGV)
 CAPTURE_STEM = "cli-android-versions"
 COLS = 70  # terminal width used for every generated view
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # --------------------------------------------------------------------------
 # Real source modules (public checkout only, imported via ./src)

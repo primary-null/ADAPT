@@ -28,7 +28,7 @@ Users install the published wheel with [pipx](https://pipx.pypa.io/stable/how-to
 adding the `mcp` extra because the MCP server needs the MCP SDK:
 
 ```text
-pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.7.0/adapt_adb-0.7.0-py3-none-any.whl"
+pipx install "adapt-adb[mcp] @ https://github.com/primary-null/ADAPT/releases/download/v0.8.0/adapt_adb-0.8.0-py3-none-any.whl"
 pipx ensurepath
 adapt --help
 ```

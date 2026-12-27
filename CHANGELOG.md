@@ -4,6 +4,13 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## Unreleased
+
+### Changed
+
+- **The Agent Skill tells AI agents which command fits which job,** such as reading a crash, replaying saved steps,
+  copying files or opening the phone's desktop. Run `adapt agent skill install --replace` to update your copy.
+
 ## 0.6.0
 
 ### Added

@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+  <title id="title">ADAPT for real Android devices</title>
+  <desc id="desc">Use the terminal or an AI agent with MCP to connect to phones, tablets and watches over USB, Wi-Fi or Tailscale. Commands below cover desktop access, file transfer, mirroring, tests, diagnostics and AI tools.</desc>
+  <style>
+    text { font: 19px "Segoe UI", system-ui, sans-serif; fill: #ccc }
+    .heading { font-size: 23px; font-weight: 600; fill: white }
+    .label { font-size: 21px; font-weight: 600; fill: white }
+    .mono { font: 20px "Cascadia Mono", Consolas, monospace; fill: #87ff87 }
+    .panel { fill: #121c17; stroke: #304239; stroke-width: 1.5 }
+    .line { fill: none; stroke: #87ff87; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round }
+    .wire { fill: none; stroke: #50c95f; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round }
+  </style>
+  <defs>
+    <pattern id="mint" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#87ff87" d="M0 0h4v4H0z"/><path fill="#0b110e" d="M1 1h2v2H1z"/>
+    </pattern>
+    <pattern id="silver" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#ccc" d="M0 0h4v4H0z"/><path fill="#0b110e" d="M1 1h2v2H1z"/>
+    </pattern>
+    <path id="a" fill-rule="evenodd" d="M0 56V12h6V0h20v12h6v44H19V34h-6v22zM13 12v11h6V12z"/>
+    <g id="card">
+      <rect class="panel" width="368" height="212" rx="18"/>
+      <rect x="20" y="144" width="328" height="48" rx="9" fill="#090f0c"/>
+      <path class="line" d="m38 162 7 6-7 6"/>
+    </g>
+  </defs>
+  <rect width="1200" height="700" rx="26" fill="#0b110e"/>
+
+  <!-- Terminal and agent inputs -->
+  <g class="panel">
+    <rect x="32" y="36" width="296" height="64" rx="14"/>
+    <rect x="32" y="124" width="296" height="64" rx="14"/>
+  </g>
+  <g class="line">
+    <rect x="53" y="55" width="34" height="26" rx="4"/>
+    <path d="m60 63 5 5-5 5m10 0h9"/>
+    <rect x="55" y="146" width="30" height="23" rx="6"/>
+    <path d="M70 146v-6m-3 0h6m-9 15v4m12-4v4m-25-5v7m38-7v7"/>
+  </g>
+  <text class="label" x="105" y="75">You, in the terminal</text>
+  <text class="label" x="105" y="163">Your AI agent</text>
+  <rect x="248" y="140" width="62" height="32" rx="7" fill="#203b28"/>
+  <text class="mono" x="279" y="163" text-anchor="middle">MCP</text>
+  <path class="wire" d="M328 68h42q14 0 14 14v60q0 14-14 14h-42m56-44h59m-10-8 10 8-10 8"/>
+  <circle cx="384" cy="112" r="5" fill="#00ff00"/>
+
+  <!-- Pixel lettering follows the README title -->
+  <g transform="translate(472 65) scale(1.2)">
+    <use href="#a" fill="#00ff00"/>
+    <path fill="url(#mint)" fill-rule="evenodd" d="M44 0h26v12h6v32h-6v12H44zM57 12v32h6V12z"/>
+    <use href="#a" x="88" fill="white"/>
+    <path fill="url(#silver)" fill-rule="evenodd" d="M132 0h26v12h6v15h-6v7h-13v22h-13zM145 12v11h6V12z"/>
+    <path fill="#a0aaa4" d="M176 0h32v12h-10v44h-12V12h-10z"/>
+  </g>
+  <text x="597" y="167" text-anchor="middle">CLI + local MCP server</text>
+  <path class="wire" d="M748 112h112m-10-8 10 8-10 8"/>
+
+  <!-- Connected Android devices -->
+  <g class="line" stroke-width="3">
+    <rect x="919" y="51" width="42" height="76" rx="7"/>
+    <path d="M934 120h12"/>
+    <rect x="980" y="38" width="110" height="89" rx="8"/>
+    <path d="M1024 120h22"/>
+    <path d="m1122 77 3-21h24l3 21m-30 35 3 19h24l3-19"/>
+    <circle cx="1137" cy="94" r="23" fill="#0b110e"/>
+    <path d="M1137 82v12l8 5"/>
+  </g>
+  <text class="label" x="1032" y="162" text-anchor="middle">Phones, tablets and watches</text>
+  <text x="1032" y="190" text-anchor="middle">USB, Wi-Fi or Tailscale</text>
+
+  <!-- Capabilities -->
+  <g transform="translate(32 228)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 25)">
+      <rect width="34" height="23" rx="3"/>
+      <path d="M17 23v7m-8 0h16M1 7h32"/>
+    </g>
+    <text class="heading" x="70" y="48">Your phone's desktop</text>
+    <text x="22" y="87">DeX or Pixel desktop on your computer,</text>
+    <text x="22" y="114">with sound, mouse and keyboard.</text>
+    <text class="mono" x="60" y="175">adapt desktop open</text>
+  </g>
+  <g transform="translate(416 228)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 24)">
+      <path d="M13 29H3q-3 0-3-3V5q0-3 3-3h9l5 5h13q3 0 3 3v2M1 12h21m-4 8h17l-5-5m5 14H18l5 5"/>
+    </g>
+    <text class="heading" x="70" y="48">Move files and text</text>
+    <text x="22" y="87">Drag files both ways, or copy and</text>
+    <text x="22" y="114">paste text between devices.</text>
+    <text class="mono" x="60" y="175">adapt files send</text>
+  </g>
+  <g transform="translate(800 228)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 26)">
+      <rect width="34" height="27" rx="5"/>
+      <circle cx="17" cy="13.5" r="6" fill="#87ff87" stroke="none"/>
+    </g>
+    <text class="heading" x="70" y="48">See and record the screen</text>
+    <text x="22" y="87">Mirror a phone, tablet or watch,</text>
+    <text x="22" y="114">or save a video.</text>
+    <text class="mono" x="60" y="175">adapt mirror</text>
+  </g>
+  <g transform="translate(32 456)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 24)">
+      <path d="M3 12a15 15 0 1 1 0 10M3 3v9h9"/>
+      <path d="m14 10 10 7-10 6z" fill="#87ff87" stroke-width="1"/>
+    </g>
+    <text class="heading" x="70" y="48">Replay app tests</text>
+    <text x="22" y="87">Save steps once and run them</text>
+    <text x="22" y="114">on several phones.</text>
+    <text class="mono" x="60" y="175">adapt flow run</text>
+  </g>
+  <g transform="translate(416 456)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 24)">
+      <circle cx="14" cy="14" r="13"/>
+      <path d="m24 24 9 9M5 15h5l3-7 4 12 2-5h4"/>
+    </g>
+    <text class="heading" x="70" y="48">Find what is wrong</text>
+    <text x="22" y="87">Spot crashes, slow frames and</text>
+    <text x="22" y="114">memory growth.</text>
+    <text class="mono" x="60" y="175">adapt app crash</text>
+  </g>
+  <g transform="translate(800 456)">
+    <use href="#card"/>
+    <g class="line" transform="translate(22 24)">
+      <path d="M14 5Q15 18 27 19Q15 20 14 33Q13 20 1 19Q13 18 14 5ZM29 0v10m-5-5h10"/>
+    </g>
+    <text class="heading" x="70" y="48">AI agents</text>
+    <text x="22" y="87">Give your agent 39 tools to see,</text>
+    <text x="22" y="114">tap, type and check.</text>
+    <text class="mono" x="60" y="175">adapt mcp</text>
+  </g>
+</svg>

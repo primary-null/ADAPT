@@ -11,26 +11,27 @@ through the caller's guarded adb runner, and maps its answer onto ADAPT's node l
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapt_adb import helper_jar
+from adapt_adb.helper_jar import HelperBundle
 from adapt_adb.render.ui_summary import (
     _CONTAINER_CLASSES,
     _TEXT_DECODE,
     UiDumpError,
+    add_inner_labels,
     find_automation_holder,
+    make_tree,
 )
 
 RESOURCE = Path(__file__).resolve().parents[1] / "resources" / "ui_bridge"
 ENTRY = "org.adaptadb.ui.AdaptUiBridge"
-JAR_NAME = "adapt-ui-bridge.jar"
+NAME = "adapt-ui-bridge"
+JAR_NAME = f"{NAME}.jar"
 SOURCE_NAME = "AdaptUiBridge.java"
-REMOTE_DIR = "/data/local/tmp"
 MARKER = "ADAPT_UI_JSON "
 # The helper's own hard limit; the host waits a little longer so the helper, not adb, ends first.
 HELPER_TIMEOUT_MS = 8000
@@ -50,7 +51,6 @@ _MESSAGES = {
     "timeout": "ADAPT's screen reader did not finish in time; it unregistered itself and stopped.",
     "failed": "ADAPT's screen reader failed.",
 }
-_SHA_RE = re.compile(r"[0-9a-f]{64}")
 # Window types whose nodes are read. System bars and the keyboard are left out unless they are
 # the active window, so a label such as "Home" or "Done" keeps matching the app, as it did with
 # `uiautomator dump` (which read only the active window).
@@ -66,34 +66,12 @@ class UiBridgeBundleError(RuntimeError):
     failure_id = "app.ui_dump_failed"
 
 
-@dataclass(frozen=True)
-class HelperBundle:
-    jar: Path
-    sha256: str
-    size: int
-
-    @property
-    def remote_path(self) -> str:
-        return f"{REMOTE_DIR}/adapt-ui-bridge-{self.sha256[:12]}.jar"
-
-
 def load_bundle(resource: Path = RESOURCE) -> HelperBundle:
     """Return the packaged helper after checking jar and source against `build.json`."""
     try:
-        receipt = json.loads((resource / "build.json").read_text(encoding="utf-8"))
-        jar = resource / JAR_NAME
-        data = jar.read_bytes()
-        jar_sha = hashlib.sha256(data).hexdigest()
-        source_sha = hashlib.sha256((resource / SOURCE_NAME).read_bytes()).hexdigest()
-        if receipt.get("entry", ENTRY) != ENTRY or jar_sha != receipt["jar_sha256"] or source_sha != receipt["source_sha256"]:
-            raise UiBridgeBundleError(
-                "The bundled UI helper does not match its build receipt; rebuild it with scripts/build_ui_bridge.py."
-            )
-        return HelperBundle(jar=jar, sha256=jar_sha, size=len(data))
-    except UiBridgeBundleError:
-        raise
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise UiBridgeBundleError("The bundled UI helper or its build receipt is missing or unreadable.") from exc
+        return helper_jar.load(resource, NAME, SOURCE_NAME, ENTRY)
+    except helper_jar.HelperBundleError as exc:
+        raise UiBridgeBundleError(f"{exc} Rebuild the UI helper with scripts/build_ui_bridge.py.") from exc
 
 
 def backend_choice(environ: Any = None) -> str:
@@ -104,45 +82,15 @@ def backend_choice(environ: Any = None) -> str:
     return value if value in BACKENDS else "auto"
 
 
-# (serial, remote path) pairs whose jar this process has already checked on the device.
-_VERIFIED: set[tuple[str, str]] = set()
-
-
-def _device_sha(adb_path: Path, serial: str, remote: str, runner: Any) -> str | None:
-    try:
-        proc = runner([str(adb_path), "-s", serial, "shell", "sha256sum", remote],
-                      capture_output=True, **_TEXT_DECODE, check=False, timeout=10)
-    except subprocess.TimeoutExpired:
-        return None
-    if proc.returncode != 0:
-        return None
-    first = (proc.stdout or "").strip().split()
-    return first[0].lower() if first and _SHA_RE.fullmatch(first[0].lower()) else None
+_VERIFIED = helper_jar.VERIFIED
 
 
 def ensure_helper(adb_path: Path, serial: str, runner: Any, bundle: HelperBundle) -> bool:
-    """Make sure the helper jar is on the device; return True when it had to be copied.
-
-    A read-only `sha256sum` decides; the jar is pushed only when it is absent or different,
-    and the copy is checked again after the push.
-    """
-    key = (serial, bundle.remote_path)
-    if key in _VERIFIED:
-        return False
-    if _device_sha(adb_path, serial, bundle.remote_path, runner) == bundle.sha256:
-        _VERIFIED.add(key)
-        return False
+    """Make sure the helper jar is on the device; return True when it had to be copied."""
     try:
-        proc = runner([str(adb_path), "-s", serial, "push", str(bundle.jar), bundle.remote_path],
-                      capture_output=True, **_TEXT_DECODE, check=False, timeout=30)
-    except subprocess.TimeoutExpired:
-        raise UiDumpError("failed", "Copying ADAPT's screen reader to the phone timed out.") from None
-    if proc.returncode != 0:
-        raise UiDumpError("failed", "Copying ADAPT's screen reader to the phone failed.", exit_code=proc.returncode)
-    if _device_sha(adb_path, serial, bundle.remote_path, runner) != bundle.sha256:
-        raise UiDumpError("failed", "The copy of ADAPT's screen reader on the phone does not match the bundled one.")
-    _VERIFIED.add(key)
-    return True
+        return helper_jar.ensure(adb_path, serial, runner, bundle, "ADAPT's screen reader")
+    except helper_jar.HelperCopyError as exc:
+        raise UiDumpError("failed", str(exc), exit_code=exc.exit_code) from None
 
 
 def helper_argv(adb_path: Path, serial: str, bundle: HelperBundle, *, timeout_ms: int, node_cap: int) -> list[str]:
@@ -189,7 +137,7 @@ def run_helper(adb_path: Path, serial: str, runner: Any, bundle: HelperBundle, *
             "automation_busy" if "already registered" in text.lower() else "failed")
         if "classnotfoundexception" in text.lower() or "no such file" in text.lower():
             # The jar vanished from /data/local/tmp (cleared by someone): check again next time.
-            _VERIFIED.discard((serial, bundle.remote_path))
+            helper_jar.forget(serial, bundle)
     holder = find_automation_holder(adb_path, serial, runner) if reason == "automation_busy" else None
     raise UiDumpError(reason, _MESSAGES.get(reason, _MESSAGES["failed"]), exit_code=proc.returncode, holder=holder)
 
@@ -203,11 +151,15 @@ def _bounds(value: Any) -> tuple[int, int, int, int] | None:
     return x1, y1, x2, y2
 
 
+def _numbers(value: Any) -> list[int]:
+    return value if isinstance(value, list) and all(type(v) is int for v in value) else []
+
+
 def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def convert(payload: dict[str, Any], max_nodes: int = 80) -> dict[str, Any]:
+def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False) -> dict[str, Any]:
     """Turn the helper's JSON into ADAPT's ui_summary shape.
 
     Nodes keep the fields `parse_ui_summary` gives (text, content_desc, resource_id, class,
@@ -238,7 +190,8 @@ def convert(payload: dict[str, Any], max_nodes: int = 80) -> dict[str, Any]:
         # agent, so report no_window and let `auto` fall back to uiautomator.
         raise UiDumpError("no_window", "ADAPT's screen reader found no active window to read.")
 
-    ranked: list[tuple[tuple[int, int], int, dict[str, Any]]] = []
+    parents, scrollable = _numbers(payload.get("parents")), _numbers(payload.get("scrollable"))
+    ranked: list[tuple[tuple[int, int], int, dict[str, Any], int]] = []
     for position, raw in enumerate(raw_nodes):
         if not isinstance(raw, dict) or type(raw.get("w")) is not int or raw["w"] not in order:
             continue
@@ -258,15 +211,19 @@ def convert(payload: dict[str, Any], max_nodes: int = 80) -> dict[str, Any]:
         node = {"text": text, "content_desc": content_desc, "resource_id": _text(raw.get("id")), "class": cls_name,
                 "clickable": clickable, "bounds": [x1, y1, x2, y2], "center": [(x1 + x2) // 2, (y1 + y2) // 2],
                 "window": raw["w"]}
-        ranked.append((order[raw["w"]], position, node))
+        ranked.append((order[raw["w"]], position, node, raw["i"] if type(raw.get("i")) is int else -1))
     ranked.sort(key=lambda item: (item[0], item[1]))
-    nodes = [node for _, _, node in ranked[:max(0, max_nodes)]]
-    return {"nodes": nodes, "source": "helper", "window_count": sum(1 for w in windows if w["read"]), "windows": windows}
+    kept = ranked[:max(0, max_nodes)]
+    nodes = [item[2] for item in kept]
+    holding = make_tree([item[3] for item in kept], parents, scrollable)
+    add_inner_labels(nodes, holding)
+    return {**({"tree": holding} if tree else {}), "nodes": nodes, "source": "helper", "window_count": sum(1 for w in windows if w["read"]), "windows": windows}
 
 
 def capture_with_helper(adb_path: Path, serial: str, runner: Any, *, max_nodes: int = 80,
-                        bundle: HelperBundle | None = None, timeout_ms: int = HELPER_TIMEOUT_MS) -> dict[str, Any]:
+                        bundle: HelperBundle | None = None, timeout_ms: int = HELPER_TIMEOUT_MS,
+                        tree: bool = False) -> dict[str, Any]:
     """Verify, copy if needed, run and convert. Writes only the helper jar under /data/local/tmp."""
     bundle = bundle or load_bundle()
     ensure_helper(adb_path, serial, runner, bundle)
-    return convert(run_helper(adb_path, serial, runner, bundle, timeout_ms=timeout_ms), max_nodes=max_nodes)
+    return convert(run_helper(adb_path, serial, runner, bundle, timeout_ms=timeout_ms), max_nodes=max_nodes, tree=tree)

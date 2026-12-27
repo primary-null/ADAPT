@@ -15,6 +15,7 @@ from typing import Any
 
 import typer
 
+from adapt_adb import log_coverage
 from adapt_adb.adb import resolve_adb
 from adapt_adb.device_state import validate_target
 from adapt_adb.doctor import preflight_adb_server
@@ -204,6 +205,8 @@ def capture_logs(serial: str, package: str, *, lines: int = 200, buffer: str = "
     records = [line for line in text.splitlines() if not line.startswith("--------- beginning of ")]
     truncated = truncated or len(records) > lines
     records = records[-lines:]
+    reach = {} if since is None else log_coverage.measure(
+        lambda command: session.query(command, log_data=True)["text"], buffer.split(","), since)
     # A package uninstall/user switch during capture must not silently relabel
     # a UID snapshot as the original app's current identity.
     after = _inspect(session, package)
@@ -211,7 +214,7 @@ def capture_logs(serial: str, package: str, *, lines: int = 200, buffer: str = "
         raise tagged(DevelopmentError("App UID or current user changed during capture; captured contents were discarded."), "logs.target_changed")
     return {"schema_version": 1, "status": "captured", "serial": serial, "package": package, "android_user": app["android_user"],
             "uid": uid, "buffers": buffer.split(","), "minimum_level": level, "requested_lines": lines,
-            "lines": records, **({"since": since} if since is not None else {}), "truncated": truncated, "max_bytes": LOG_MAX_BYTES,
+            "lines": records, **({"since": since} if since is not None else {}), **reach, "truncated": truncated, "max_bytes": LOG_MAX_BYTES,
             "captured_at_utc": datetime.now(timezone.utc).isoformat(), "app_snapshot": app,
             "mutations": [], "privacy": "Logs can contain credentials or personal data. UID filtering can include shared-UID packages or historical reused-UID events; system-originated crash reports may be omitted.",
             "claim_boundary": "A bounded ring-buffer snapshot. Empty output does not prove no crashes, and successful capture is not a test pass. No buffers were cleared."}

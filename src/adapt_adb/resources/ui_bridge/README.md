@@ -37,8 +37,8 @@ as the shell user. The helper:
   and each window's root (falling back to `getRootInActiveWindow()`);
 - never calls `waitForIdle`, so animations and live content do not stop it;
 - prints one line, `ADAPT_UI_JSON {...}`, with windows (type, layer, bounds, title, package,
-  active) and visible labelled or interactive nodes (text, description, view id, class,
-  clickable / long-clickable / checkable / editable, bounds clipped to the window, window index);
+  active) and visible labelled or interactive nodes (its number, the numbers of the nodes around it, text, description, view id, class,
+  clickable / long-clickable / checkable / editable / scrollable, bounds clipped to the window, window index);
 - always calls `disconnect()`, and a watchdog thread unregisters and halts the process after
   `TIMEOUT_MS`, so it never leaves a UiAutomation registration behind. If the process is killed
   anyway, Android drops the registration with the dead process's binder.

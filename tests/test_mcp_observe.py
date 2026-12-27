@@ -5,6 +5,8 @@ Offline: every device command is answered by a fake.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import subprocess
 import threading
@@ -14,6 +16,7 @@ from typing import Any
 import pytest
 
 pytest.importorskip("mcp")
+from PIL import Image
 
 from adapt_adb import safety
 from adapt_adb.failure_guide import GUIDES
@@ -21,6 +24,7 @@ from adapt_adb.mcp import agent_tools, observe, tools, ui_refs
 from adapt_adb.mcp.access import CONTENT_TRUST, AccessPolicy
 from adapt_adb.mcp.leases import LeaseManager
 from adapt_adb.mcp.server import dispatch_tool_call
+from adapt_adb.render.screenshot import Shot, same_picture
 from tests.test_mcp_agent_tools import (
     AM_START_OK,
     OK_AND_CANCEL,
@@ -190,13 +194,78 @@ def test_a_failed_action_is_not_observed(phone):
 
 def test_observe_screenshot_returns_the_image_and_the_json(phone, monkeypatch):
     phone.on("uiautomator", OK_AND_CANCEL)
-    monkeypatch.setattr(tools, "capture_screenshot_jpeg", lambda *a, **k: ("aW1hZ2U=", {"width": 461, "height": 1024}))
+    monkeypatch.setattr(tools, "capture_shot", lambda *a, **k: Shot("aW1hZ2U=", {"width": 461, "height": 1024}, ((1, 1), b"0")))
     result, payload = call("key", {**DEVICE, "key": "HOME", "observe": "screenshot"})
     assert not result.is_error and [c.type for c in result.content] == ["image", "text"]
     assert result.content[0].data == "aW1hZ2U="
     assert payload["ok"] is True and payload["settled"] is True and payload["screenshot"]["width"] == 461
+    assert payload["settled_by"] == "picture" and phone.ui_reads == 0
     assert "ui" not in payload and payload["content_trust"] == CONTENT_TRUST
     assert result.meta["adapt/api_version"]
+
+
+def _shots(monkeypatch, clock, greys, took=0.4):
+    taken = []
+
+    def shoot(*args, **kwargs):
+        clock.sleep(took)
+        taken.append(greys(len(taken)))
+        return Shot(f"shot{len(taken)}", {"width": 1, "height": 1}, ((10, 10), taken[-1]))
+
+    monkeypatch.setattr(tools, "capture_shot", shoot)
+    return taken
+
+
+def test_a_picture_still_being_drawn_is_waited_for_and_the_settled_one_is_returned(phone, clock, monkeypatch):
+    taken = _shots(monkeypatch, clock, lambda n: bytes([min(n, 2) * 50] * 100))
+    result, payload = call("tap", {**TAP, "observe": "screenshot"})
+    assert payload["settled"] is True and len(taken) == 4 and result.content[0].data == "shot4"
+
+
+@pytest.mark.parametrize("took,most", [(0.4, 6), (2.0, 2), (4.0, 1)])
+def test_a_moving_picture_is_reported_unsettled_within_the_limit(phone, clock, monkeypatch, took, most):
+    taken = _shots(monkeypatch, clock, lambda n: bytes([n * 40] * 100), took)
+    started = clock.now
+    payload = call("tap", {**TAP, "observe": "screenshot"})[1]
+    assert payload["settled"] is False and len(taken) <= most and clock.now - started < 5
+
+
+def test_a_screen_without_labels_is_judged_by_its_picture(phone, clock, monkeypatch):
+    phone.on("uiautomator", ui_xml(("", "a:id/canvas", "", (0, 0, 300, 100))))
+    _shots(monkeypatch, clock, lambda n: bytes([n * 40] * 100))
+    result = ok("tap", TAP)
+    assert result["settled"] is False and result["settled_by"] == "picture" and result["ui"]["nodes"]
+
+
+def test_a_cursor_does_not_unsettle_a_picture_but_a_line_of_text_does():
+    still = Shot("", {}, ((108, 200), bytes(108 * 200)))
+    cursor = Shot("", {}, ((108, 200), bytes([200] * 5) + bytes(108 * 200 - 5)))
+    line = Shot("", {}, ((108, 200), bytes([200] * 30) + bytes(108 * 200 - 30)))
+    assert same_picture(still, cursor) and not same_picture(still, line)
+    assert not same_picture(still, Shot("", {}, ((108, 100), bytes(108 * 100))))
+
+
+def _png(width=1000, height=2000):
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+def test_a_region_keeps_every_pixel_up_to_the_limit(phone):
+    phone.on("screencap", _png())
+    result, payload = call("screenshot", {**DEVICE, "region": [100, 200, 900, 700]})
+    assert (payload["width"], payload["height"], payload["scale"]) == (800, 500, 1.0) and payload["screen"] == [1000, 2000]
+    with Image.open(io.BytesIO(base64.b64decode(result.content[0].data))) as image:
+        assert image.size == (800, 500)
+    payload = call("screenshot", {**DEVICE, "region": [0, 0, 1000, 2000]})[1]
+    assert payload["height"] == 1568 and payload["scale"] == 0.784
+
+
+@pytest.mark.parametrize("region", [[0, 0, 1001, 500], [500, 0, 400, 500], [0, 0, 10, 500]])
+def test_a_region_outside_the_screen_is_refused_with_the_screen_size(phone, region):
+    phone.on("screencap", _png())
+    result = err("screenshot", {**DEVICE, "region": region})
+    assert result["error"] == "invalid_params" and "1000 x 2000" in result["message"]
 
 
 def test_a_failed_screenshot_keeps_the_action_a_success(phone, monkeypatch):
@@ -204,7 +273,7 @@ def test_a_failed_screenshot_keeps_the_action_a_success(phone, monkeypatch):
         raise RuntimeError("no image")
 
     phone.on("uiautomator", OK_AND_CANCEL)
-    monkeypatch.setattr(tools, "capture_screenshot_jpeg", broken)
+    monkeypatch.setattr(tools, "capture_shot", broken)
     result, payload = call("tap", {**TAP, "observe": "screenshot"})
     assert not result.is_error and [c.type for c in result.content] == ["text"]
     assert payload["ok"] is True and payload["observe_error"]["error"] == "screenshot_failed"

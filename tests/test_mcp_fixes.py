@@ -220,6 +220,10 @@ def test_advertised_schemas_show_the_explicit_device_requirement(name):
     assert "explicit" in unrestricted["description"]
     assert "explicit" in unrestricted["inputSchema"]["properties"]["device"]["description"] or "Required" in unrestricted["inputSchema"]["properties"]["device"]["description"]
     for required in MUTATING_ARGS[name]:
+        if name == "key" and required == "key":
+            assert "keys" in unrestricted["inputSchema"]["properties"]
+            assert required not in unrestricted["inputSchema"]["required"]
+            continue
         assert required in unrestricted["inputSchema"]["required"]
 
     multi = _tool(AccessPolicy(allowed_devices=("A", "B")), name)
@@ -227,7 +231,7 @@ def test_advertised_schemas_show_the_explicit_device_requirement(name):
     assert multi["inputSchema"]["properties"]["device"]["enum"] == ["A", "B"]
 
     single = _tool(AccessPolicy(allowed_devices=("A",)), name)
-    assert "device" not in single["inputSchema"]["required"]  # omission is valid here
+    assert "device" not in single["inputSchema"].get("required", [])  # omission is valid here
     assert single["inputSchema"]["properties"]["device"]["enum"] == ["A"]
     assert "may be omitted" in single["description"]
 

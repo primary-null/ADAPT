@@ -1,4 +1,4 @@
-"""Escape text for Android's `input text` so any printable single-line text arrives literally.
+"""Escape single-line text for Android's `input text`.
 
 The rule, shared by the `type` MCP tool and `adapt input text`:
 
@@ -9,8 +9,8 @@ The rule, shared by the `type` MCP tool and `adapt input text`:
 - A literal `%s` cannot be sent in one argument, so the text is split between the `%` and the
   `s` and sent in two calls.
 - Control characters (newline, tab, escape...) are refused; use the `key` tool for Enter.
-- Android's `input text` types through the virtual keyboard map, so characters it has no key
-  for (most non-ASCII text, emoji) may be dropped by the phone.
+- Android's `input text` uses its virtual keyboard map. A character outside that map can
+  cause Android to reject the entire chunk.
 
 Pure functions only: no adb, no MCP SDK, so the CLI can import this without the `mcp` extra.
 """
@@ -21,6 +21,31 @@ import shlex
 
 MAX_TYPE_CHAR_DELAY_MS = 2000
 MAX_PACED_TYPE_CHARS = 500
+
+
+UNMAPPABLE_REASON = "characters_not_typable"
+MAX_NAMED_CHARACTERS = 8
+
+
+def unmappable_characters(chunk: str, stderr: str | None) -> list[str]:
+    """The characters that may have made Android refuse `chunk`, as `U+00E9`; empty for any other failure.
+
+    Never the text itself: it may be private.
+    """
+    error = stderr or ""
+    if "NullPointerException" not in error or ".sendText(" not in error or "null array" not in error:
+        return []
+    return [f"U+{ord(character):04X}" for character in sorted({c for c in chunk if not c.isascii()})]
+
+
+def unmappable_message(characters: list[str]) -> str:
+    candidates = ", ".join(characters[:MAX_NAMED_CHARACTERS])
+    if len(characters) > MAX_NAMED_CHARACTERS:
+        candidates += f" and {len(characters) - MAX_NAMED_CHARACTERS} more"
+    return (
+        f"Android's virtual keyboard could not map this text chunk. Possible characters: {candidates}. "
+        "Use ASCII for automated typing or enter the original text with the phone's keyboard."
+    )
 
 
 class InputTextError(ValueError):

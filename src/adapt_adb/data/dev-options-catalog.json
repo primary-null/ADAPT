@@ -5281,9 +5281,12 @@
     "https://developer.android.com/tools/adb"
    ],
    "confidence": "medium",
-   "automated_by": [],
-   "automation": "reference_only",
-   "guidance": "Reference only: ADAPT has no profile for this option. The documented commands are listed for manual use and are not run by ADAPT."
+   "automated_by": [
+    "landscape",
+    "portrait"
+   ],
+   "automation": "adapt_profile",
+   "guidance": null
   },
   {
    "id": "adb.device_state",

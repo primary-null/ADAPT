@@ -209,7 +209,7 @@ def test_registry_names_and_new_profiles():
         "layout-debug", "lifecycle-stress", "performance-capture", "battery-doze", "rtl-large-font",
         "accessibility-display", "input-visualization", "network-degraded", "background-restricted", "debugger-attach",
     }
-    assert len(prof.PROFILE_NAMES) == 14 and len(set(prof.PROFILE_NAMES)) == 14
+    assert len(prof.PROFILE_NAMES) == 16 and len(set(prof.PROFILE_NAMES)) == 16
 
 
 def test_registry_entries_are_json_shaped_and_consistent():

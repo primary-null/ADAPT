@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "entry": "org.adaptadb.touch.AdaptTouch",
+  "min_api": 29,
+  "platform": "android-36",
+  "build_tools": "36.0.0",
+  "source_sha256": "1e96161bf6270bd23bba6f2b193c0d4a97cc5affdcf54a63c94b4e80d5cdfa4e",
+  "jar_sha256": "acc9d3f541b5638035de54aad68862ad991a7d30d6fdeb1f11e662d757a4b48b"
+}

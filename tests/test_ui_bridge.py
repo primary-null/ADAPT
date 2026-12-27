@@ -443,10 +443,10 @@ def test_ui_tap_text_and_ui_wait_use_the_helper(monkeypatch):
 
     device = FakeDevice(device_sha=BUNDLE.sha256)
     monkeypatch.setattr(tools, "guarded_runner", lambda adb_path: device)
-    nodes = agent_tools._ui_nodes(ADB, SERIAL, allow_device_file=True)
+    nodes = agent_tools._ui_read(ADB, SERIAL, allow_device_file=True)["nodes"]
     assert nodes[0]["text"] == "Hello" and nodes[0]["window"] == 0
     deadline = agent_tools._MONOTONIC() + 4
-    agent_tools._ui_nodes(ADB, SERIAL, allow_device_file=True, deadline=deadline)
+    agent_tools._ui_read(ADB, SERIAL, allow_device_file=True, deadline=deadline)
     assert int(device.calls[-1][-2]) <= 3000  # the helper's own limit comes from the deadline
     assert "helper" in device.kinds()
 

@@ -118,9 +118,15 @@ The loop is **observe, act once, observe again**.
   the latest `ui_summary`; it reads the screen again before it taps. On `ui_no_match`, use a label
   from `suggestions`, `match: "contains"`, or `scroll_to: true` for an element further down a list.
   On `ui_ref_stale`, call `ui_summary` for new refs.
+- Several switches or buttons with the same name? Add `near` with the label of the row you mean, for
+  example `text: "Edit"`, `near: "Work"`. It works in `ui_tap_text`, `ui_wait` and `expect`.
+- On a full screen, `ui_summary` with `compact: true` or a `filter` is much shorter. To read small print
+  or check pixels, `screenshot` with `region` returns that part at full resolution.
+- `key` sends Tab, arrows, function keys and, with `keys`, combinations such as `CTRL+C`. `pinch` zooms.
 - For steps you already know (a login you have done before, the way to one screen), send them in
   one `run_steps` call and give each step that changes the screen an `expect`. The run stops at the
-  first failure. On `step_failed`, look at the screen and send only the remaining steps.
+  first failure. On `step_failed`, look at the screen and send only the remaining steps. Use a pause
+  step only when there is nothing on the screen to wait for.
 - Coordinates go stale. After every action the screen may have changed: use the observed screen or
   call `ui_summary` again before the next action. Never reuse coordinates from an earlier call or
   from memory.

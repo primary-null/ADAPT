@@ -23,7 +23,7 @@ ADAPT/
 |   |-- doctor.py                   host checks, 5037 preflight, setup workflow, PATH edits
 |   |-- safety.py                   adb argv guard (kill-server, sudo, uninstall, shell, logcat)
 |   |-- android_support.py          Android 10-18 matrix, preview builds, capability evaluation
-|   |-- dev_options.py              13 inspected settings, 14 profiles, schema 2 snapshots, locks,
+|   |-- dev_options.py              13 inspected settings, 16 profiles, schema 2 snapshots, locks,
 |   |                               restore, detection and the profile listing
 |   |-- dev_entries.py              allowlisted settings, debug.* properties, command pairs, parsers
 |   |-- dev_profiles.py             profile registry (names, API range, maker layer, package, gates)
@@ -48,7 +48,10 @@ ADAPT/
 |   |                               runtime: classify, context, Why/Try/More, JSON/MCP `failure`
 |   |-- banner.py, console.py,      stderr banner, home screen (9 screens), progress dots
 |   |   terminal_ui.py, progress.py
-|   |-- render/                     screenshot scaling, UI-hierarchy summary
+|   |-- render/                     screenshot scaling, cropping and comparing, UI-hierarchy summary
+|   |-- keys.py, touch.py,          key names and combinations, two-finger gestures, checks of the
+|   |   helper_jar.py               helper files copied to the phone
+|   |-- ports.py, log_coverage.py   port links ADAPT opened; how far back the phone's log reaches
 |   |-- agent_guide.py              agent primer (Markdown/JSON, built from the live command tree
 |   |                               and MCP tool classification) and the MCP server instructions
 |   |-- agent_cli.py                adapt agent clients/config/install/uninstall/restore/skill/
@@ -57,7 +60,8 @@ ADAPT/
 |   |                               config, install and docs/clients.md
 |   |-- agent_setup.py, agent_files.py, agent_skill.py
 |   |                               plan/diff/backup/atomic write/manifest, the Agent Skill, AGENTS.md
-|   |-- mcp/                        server.py, tools.py (39 tools), agent_tools.py (the
+|   |-- resources/touch/            Two-finger touch helper and build receipt
+|   |-- mcp/                        server.py, tools.py (40 tools), agent_tools.py (the
 |   |                               build-test loop tools), access.py (policy, titles,
 |   |                               annotation hints), resources.py (adapt:// resources,
 |   |                               help tool)
@@ -86,7 +90,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 111 commands |                      | 39 tools, policy:     |
+ | 115 commands |                      | 40 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |
@@ -258,4 +262,4 @@ Recovery is best-effort and explicit: a conflict (a setting someone else changed
 
 ## Where each feature lives
 
-See [features](features.md) for the 20 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 39 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.
+See [features](features.md) for the 20 functional areas, [command reference](command-reference.md) for every flag, [MCP access](mcp-access.md) for the 40 tools, and [known limitations](known-limitations.md) for what is unproven or deliberately out of scope.

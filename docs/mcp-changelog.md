@@ -16,7 +16,7 @@ The tool API version is `MAJOR.MINOR`, set in `src/adapt_adb/mcp/api_version.py`
 
 Where an agent sees it:
 
-- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.2"}`: successes,
+- Every `tools/call` result carries it in `_meta` as `{"adapt/api_version": "1.3"}`: successes,
   errors, refusals and image results alike. It is not added to the JSON payload text.
 - The server's `instructions` (sent at `initialize`) end with one line naming it.
   `serverInfo.version` stays the package version.
@@ -52,6 +52,27 @@ To change the interface:
    or if this file has no heading for the new version.
 
 Commit the code, the snapshot and this file together.
+
+## API 1.3
+
+- `key` accepts additional keys, ordered sequences and repeat counts. A sequence can include modifier combinations on Android 12 and newer.
+- `pinch` moves two fingers on the default display and can run as a flow step. `swipe` accepts `fingers: 2`.
+- `run_steps` accepts a `pause` step with `duration_ms`.
+- `ui_tap_text`, `ui_wait` and a step's `expect` accept `near`, which picks one of several matches by a
+  label in the same row or card.
+- `ui_summary` accepts `compact` and `filter`. A clickable node without text carries the text inside it
+  as `label`.
+- `screenshot` accepts `region`, which returns that part of the screen at full resolution.
+- `observe` results carry `settled_by`: `ui` or `picture`. Screens that Android describes without any
+  labels are judged by their picture.
+- `ui_wait` ends within `timeout_s` and takes its last look just before the time is up.
+- `dev_options_apply` and `dev_options_restore` accept the profiles `landscape` and `portrait`.
+- `device` accepts a phone's hardware serial in the tools that need a transport name.
+- Log queries report how far the phone's retained buffers reach. `app_logs` and
+  `logcat_tail` report coverage when given `since`, and `diagnostic_logs` reports
+  coverage for its requested time window. A known gap includes the missing interval.
+- `type` names the characters Android's virtual keyboard cannot type: `adb_error` with
+  `reason: characters_not_typable` and `characters` (Unicode code points, at most 8).
 
 ## Corrections to 1.2
 

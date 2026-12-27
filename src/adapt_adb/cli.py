@@ -53,6 +53,7 @@ from adapt_adb.tool_catalog import tools_app
 from adapt_adb.cli_evidence import crash_command, perf_command, record_command
 from adapt_adb.cli_flow import flow_app
 from adapt_adb.cli_input import input_app
+from adapt_adb.cli_ports import ports_app
 from adapt_adb.wireless_find import find_command
 from adapt_adb.help_system import (
     GuidedGroup, emit_context_tip, group_tip, guide_payload,
@@ -723,6 +724,7 @@ app_app.command("perf")(perf_command)
 app.add_typer(app_app, name="app", callback=group_tip)
 app.add_typer(flow_app, name="flow", callback=group_tip)
 app.add_typer(input_app, name="input", callback=group_tip)
+app.add_typer(ports_app, name="ports", callback=group_tip)
 app.add_typer(logs_app, name="logs", callback=group_tip)
 app.add_typer(debug_app, name="debug", callback=group_tip)
 app.add_typer(rapid_app, name="rapid", callback=group_tip)

@@ -18,7 +18,7 @@ from adapt_adb.help_system import command_inventory, tips_enabled
 AREAS = (
     ("Host, drivers & setup", ("doctor", "setup", "upgrade")),
     ("Devices, wireless & Tailscale", ("devices", "find", "pair", "connect", "adb", "detect", "tailscale")),
-    ("Apps & developer testing", ("app", "flow", "input", "debug", "dev-options", "android")),
+    ("Apps & developer testing", ("app", "flow", "input", "ports", "debug", "dev-options", "android")),
     ("Displays & Samsung DeX", ("mirror", "record", "dex", "desktop", "files")),
     ("Tools, ROM workflows & Give Me Everything", ("tools", "guide", "everything")),
     ("AI / MCP & SSH workers", ("agent", "mcp", "stats", "ssh")),

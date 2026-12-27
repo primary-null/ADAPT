@@ -32,7 +32,7 @@ APK installation, and bounded log capture. Added tools are:
   workflows, guides, the error reference, one failure guide), the same text as
   the `adapt://` resources. Offline; no device.
 
-The current server exposes 39 tools: 24 observation tools and 15 tools that act
+The current server exposes 40 tools: 24 observation tools and 16 tools that act
 on the phone (input, installation, app launch and stop, test runs, Developer
 Options profiles, permissions). The complete list and access configuration are in
 [MCP access](mcp-access.md). Use protocol tool discovery for the authoritative installed list. Later

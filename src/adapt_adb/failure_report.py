@@ -159,6 +159,8 @@ MCP_ERROR_MAP: dict[str, str] = {
     "invalid_params": "mcp.invalid_params",
     "unknown_tool": "mcp.unknown_tool",
     "internal_error": "internal.unclassified",
+    "gesture_failed": "input.gesture_failed",
+    "key_combination_unsupported": "input.key_combination_unsupported",
     # app_validate, app_logs, debug_app_inspect, diagnostic_logs (tools.tool_development). The tool
     # remembers a refined ID (tag_payload); these are the fallbacks when it has none.
     "development_inspection_failed": "internal.unclassified",

@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapt_adb import keys as input_keys
+from adapt_adb import touch
 from adapt_adb.input_text import (
     MAX_PACED_TYPE_CHARS,
     MAX_TYPE_CHAR_DELAY_MS,
@@ -36,6 +38,7 @@ DEFAULT_EXPECT_TIMEOUT_S = 10
 
 MAX_COORDINATE = 20000
 MAX_SWIPE_DURATION_MS = 10000
+MAX_PAUSE_MS = 10000
 MAX_TYPE_TEXT_CHARS = 2000
 MAX_UI_WAIT_SECONDS = 55
 MAX_UI_TAP_INDEX = 499
@@ -46,6 +49,8 @@ MAX_VARIABLES = 64
 ALLOWED_STEP_TOOLS: tuple[str, ...] = (
     "tap",
     "swipe",
+    "pinch",
+    "pause",
     "key",
     "type",
     "ui_tap_text",
@@ -59,11 +64,11 @@ ALLOWED_STEP_TOOLS: tuple[str, ...] = (
 
 MATCH_MODES: tuple[str, ...] = ("exact", "ignore_case", "contains")
 
-ALLOWED_KEYS: tuple[str, ...] = ("BACK", "HOME", "ENTER", "APP_SWITCH", "POWER", "DEL")
+ALLOWED_KEYS = input_keys.KEYS
 
 _FLOW_TOP_KEYS = frozenset({"schema", "name", "description", "package", "steps", "variables"})
 _STEP_KEYS = frozenset({"tool", "args", "label", "expect"})
-_EXPECT_KEYS = frozenset({"text", "resource_id", "match", "gone", "timeout_s"})
+_EXPECT_KEYS = frozenset({"text", "near", "resource_id", "match", "gone", "timeout_s"})
 
 _VARIABLE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\$\{([^}]*)\}")
@@ -538,7 +543,7 @@ def _validate_tool_args(
         out["y"] = _check_coord(args, "y", prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
 
     elif tool == "swipe":
-        _check_arg_keys(args, allowed=("x1", "y1", "x2", "y2", "duration_ms"), required=("x1", "y1", "x2", "y2"),
+        _check_arg_keys(args, allowed=("x1", "y1", "x2", "y2", "duration_ms", "fingers"), required=("x1", "y1", "x2", "y2"),
                         prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
         for coord in ("x1", "y1", "x2", "y2"):
             out[coord] = _check_coord(args, coord, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
@@ -553,10 +558,79 @@ def _validate_tool_args(
                     step_tool=tool,
                 )
             out["duration_ms"] = int(dur)
+        if "fingers" in args:
+            fingers = args["fingers"]
+            if not _is_int(fingers) or fingers not in (1, 2):
+                raise FlowValidationError("invalid_params", f"{prefix}: `fingers` must be 1 or 2.",
+                                          step_index=step_index, step_label=step_label, step_tool=tool)
+            points = touch.swipe_points(*(out[coord] for coord in ("x1", "y1", "x2", "y2")))
+            if fingers == 2 and (out.get("duration_ms", 1) > touch.MAX_DURATION_MS
+                                 or not all(0 <= point <= MAX_COORDINATE for point in points)):
+                raise FlowValidationError(
+                    "invalid_params",
+                    f"{prefix}: a two-finger swipe takes at most {touch.MAX_DURATION_MS} ms and needs "
+                    f"{touch.SWIPE_GAP // 2} pixels of room on both sides of its line.",
+                    step_index=step_index, step_label=step_label, step_tool=tool)
+            out["fingers"] = fingers
+
+    elif tool == "pause":
+        _check_arg_keys(args, allowed=("duration_ms",), required=("duration_ms",), prefix=prefix,
+                        step_index=step_index, step_label=step_label, step_tool=tool)
+        if not _is_int(args["duration_ms"]) or not 1 <= args["duration_ms"] <= MAX_PAUSE_MS:
+            raise FlowValidationError("invalid_params", f"{prefix}: `duration_ms` must be an integer from 1 to {MAX_PAUSE_MS}.",
+                                      step_index=step_index, step_label=step_label, step_tool=tool)
+        out["duration_ms"] = args["duration_ms"]
+
+    elif tool == "pinch":
+        required = ("x", "y", "start_distance", "end_distance")
+        _check_arg_keys(args, allowed=(*required, "duration_ms"), required=required, prefix=prefix,
+                        step_index=step_index, step_label=step_label, step_tool=tool)
+        for coord in ("x", "y"):
+            out[coord] = _check_coord(args, coord, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
+        for name, minimum, maximum in (
+            ("start_distance", touch.MIN_DISTANCE, touch.MAX_DISTANCE),
+            ("end_distance", touch.MIN_DISTANCE, touch.MAX_DISTANCE),
+            ("duration_ms", 1, touch.MAX_DURATION_MS),
+        ):
+            if name not in args:
+                continue
+            value = args[name]
+            if not _is_int(value) or not minimum <= value <= maximum:
+                raise FlowValidationError(
+                    "invalid_params", f"{prefix}: `{name}` must be an integer from {minimum} to {maximum}.",
+                    step_index=step_index, step_label=step_label, step_tool=tool,
+                )
+            out[name] = value
+        if not all(0 <= point <= MAX_COORDINATE for point in touch.pinch_points(*(out[name] for name in required))):
+            raise FlowValidationError(
+                "invalid_params", f"{prefix}: pinch endpoints are outside the coordinate range.",
+                step_index=step_index, step_label=step_label, step_tool=tool,
+            )
 
     elif tool == "key":
-        _check_arg_keys(args, allowed=("key",), required=("key",), prefix=prefix,
+        _check_arg_keys(args, allowed=("key", "keys", "repeat"), required=(), prefix=prefix,
                         step_index=step_index, step_label=step_label, step_tool=tool)
+        repeat = args.get("repeat", 1)
+        if ("key" in args) == ("keys" in args) or not _is_int(repeat) or not 1 <= repeat <= input_keys.MAX_REPEAT:
+            raise FlowValidationError(
+                "invalid_params", f"{prefix}: pass either `key` or `keys`, with `repeat` from 1 to {input_keys.MAX_REPEAT}.",
+                step_index=step_index, step_label=step_label, step_tool=tool,
+            )
+        if "repeat" in args:
+            out["repeat"] = repeat
+        if "keys" in args:
+            names = args["keys"]
+            try:
+                if not isinstance(names, list):
+                    raise input_keys.KeyInputError("Pass keys as a list of key names.")
+                input_keys.plan(names, repeat)
+            except input_keys.KeyInputError as exc:
+                raise FlowValidationError(
+                    "invalid_key", f"{prefix}: {exc}",
+                    step_index=step_index, step_label=step_label, step_tool=tool,
+                ) from exc
+            out["keys"] = list(names)
+            return out
         key_val = args["key"]
         if not isinstance(key_val, str) or _CONTROL_RE.search(key_val):
             raise FlowValidationError(
@@ -661,7 +735,7 @@ def _validate_tool_args(
         out["text"] = text_val
 
     elif tool == "ui_tap_text":
-        _check_arg_keys(args, allowed=("text", "resource_id", "match", "index", "scroll_to"), required=(), prefix=prefix,
+        _check_arg_keys(args, allowed=("text", "resource_id", "match", "near", "index", "scroll_to"), required=(), prefix=prefix,
                         step_index=step_index, step_label=step_label, step_tool=tool)
         sel_text, sel_rid = _validate_selector_dict(
             args,
@@ -677,6 +751,13 @@ def _validate_tool_args(
         if sel_rid is not None:
             out["resource_id"] = sel_rid
         out.update(_check_match(args, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool))
+        if "near" in args:
+            out["near"], _ = _validate_selector_dict(
+                {"text": args["near"]}, prefix=f"{prefix} `near`", allow_placeholders=allow_placeholders,
+                declared_variables=declared_variables, step_index=step_index, step_label=step_label, step_tool=tool)
+            if args.get("scroll_to") is True:
+                raise FlowValidationError("invalid_params", f"{prefix}: `near` cannot be combined with `scroll_to`.",
+                                          step_index=step_index, step_label=step_label, step_tool=tool)
         if "scroll_to" in args:
             if not isinstance(args["scroll_to"], bool):
                 raise FlowValidationError(
@@ -700,7 +781,7 @@ def _validate_tool_args(
             out["index"] = int(idx)
 
     elif tool == "ui_wait":
-        _check_arg_keys(args, allowed=("text", "resource_id", "match", "gone", "timeout_s"), required=(), prefix=prefix,
+        _check_arg_keys(args, allowed=("text", "resource_id", "match", "near", "gone", "timeout_s"), required=(), prefix=prefix,
                         step_index=step_index, step_label=step_label, step_tool=tool)
         sel_text, sel_rid = _validate_selector_dict(
             args,
@@ -716,6 +797,10 @@ def _validate_tool_args(
         if sel_rid is not None:
             out["resource_id"] = sel_rid
         out.update(_check_match(args, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool))
+        if "near" in args:
+            out["near"], _ = _validate_selector_dict(
+                {"text": args["near"]}, prefix=f"{prefix} `near`", allow_placeholders=allow_placeholders,
+                declared_variables=declared_variables, step_index=step_index, step_label=step_label, step_tool=tool)
         if "gone" in args:
             if not isinstance(args["gone"], bool):
                 raise FlowValidationError(
@@ -923,6 +1008,10 @@ def _validate_expect(
     if sel_rid is not None:
         out["resource_id"] = sel_rid
     out.update(_check_match(expect, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=step_tool))
+    if "near" in expect:
+        out["near"], _ = _validate_selector_dict(
+            {"text": expect["near"]}, prefix=f"{prefix} `near`", allow_placeholders=allow_placeholders,
+            declared_variables=declared_variables, step_index=step_index, step_label=step_label, step_tool=step_tool)
     out["gone"] = gone
     out["timeout_s"] = int(timeout_s)
     return out
@@ -1283,7 +1372,7 @@ class _TaggedErrorDict(dict[str, Any]):
 # ADAPT's own error codes and the transport name. Never typed text, so a short text such as "1" that
 # happens to occur in one must not break it.
 _CODE_KEYS = frozenset({"error", "device"})
-_FREE_TEXT_ARGS = frozenset({"text", "resource_id", "uri"})
+_FREE_TEXT_ARGS = frozenset({"text", "near", "resource_id", "uri"})
 
 
 def _longest_first(secrets: Sequence[str]) -> list[str]:
@@ -1470,6 +1559,8 @@ def run_steps(
         if tool == "ui_wait":
             wanted_s = call_args.get("timeout_s", DEFAULT_EXPECT_TIMEOUT_S)
             call_args["timeout_s"] = min(wanted_s, _seconds_left(started, step_started, timeout_s))
+        elif tool == "pause":  # never past the run's own time limit
+            call_args["duration_ms"] = max(1, min(call_args["duration_ms"], int((timeout_s - (step_started - started)) * 1000)))
         compact_args = _hide_typed(sanitize_step_args(tool, step["args"]), secret_texts)
 
         try:
@@ -1536,6 +1627,8 @@ def run_steps(
             }
             if "match" in expect:
                 wait_args["match"] = expect["match"]
+            if "near" in expect:
+                wait_args["near"] = expect["near"]
             if "text" in expect:
                 wait_args["text"] = expect["text"]
             else:

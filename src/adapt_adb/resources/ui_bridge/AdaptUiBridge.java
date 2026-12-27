@@ -345,6 +345,8 @@ public final class AdaptUiBridge {
         }
         JSONArray windowsJson = new JSONArray();
         JSONArray nodesJson = new JSONArray();
+        JSONArray parents = new JSONArray(); // of every visited node, by its number; -1 for a window's root
+        JSONArray scrollable = new JSONArray(); // numbers of the visited nodes that scroll
         int[] counters = new int[] {0, 0}; // visited, emitted
         boolean truncated = false;
         for (int i = 0; i < wins.size(); i++) {
@@ -373,7 +375,7 @@ public final class AdaptUiBridge {
             wj.put("package", pkg == null ? "" : pkg.toString());
             windowsJson.put(wj);
             if (!truncated) {
-                truncated = walk(win.root, i, clip, 0, maxNodes, counters, nodesJson);
+                truncated = walk(win.root, i, clip, 0, maxNodes, counters, nodesJson, -1, parents, scrollable);
             }
         }
         JSONObject out = new JSONObject();
@@ -382,20 +384,27 @@ public final class AdaptUiBridge {
         out.put("windows", windowsJson);
         out.put("nodes", nodesJson);
         out.put("visited", counters[0]);
+        out.put("parents", parents);
+        out.put("scrollable", scrollable);
         out.put("truncated", truncated);
         return out;
     }
 
     /** Pre-order walk; returns true when a cap stopped it. */
     private static boolean walk(AccessibilityNodeInfo node, int windowIndex, Rect clip, int depth, int maxNodes,
-                                int[] counters, JSONArray out) throws Exception {
+                                int[] counters, JSONArray out, int parent, JSONArray parents,
+                                JSONArray scrollable) throws Exception {
         if (node == null) {
             return false;
         }
         if (depth > MAX_DEPTH || counters[0] >= MAX_VISITED || counters[1] >= maxNodes) {
             return true;
         }
-        counters[0]++;
+        int number = counters[0]++;
+        parents.put(parent);
+        if (node.isScrollable()) {
+            scrollable.put(number);
+        }
         if (node.isVisibleToUser()) {
             Rect bounds = new Rect();
             node.getBoundsInScreen(bounds);
@@ -403,6 +412,7 @@ public final class AdaptUiBridge {
                 if (!bounds.isEmpty()) {
                     JSONObject nj = emit(node, bounds, windowIndex);
                     if (nj != null) {
+                        nj.put("i", number);
                         out.put(nj);
                         counters[1]++;
                     }
@@ -417,7 +427,7 @@ public final class AdaptUiBridge {
             } catch (Throwable ignored) {
                 continue;
             }
-            if (walk(child, windowIndex, clip, depth + 1, maxNodes, counters, out)) {
+            if (walk(child, windowIndex, clip, depth + 1, maxNodes, counters, out, number, parents, scrollable)) {
                 return true;
             }
         }

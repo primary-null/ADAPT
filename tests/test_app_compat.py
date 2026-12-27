@@ -703,7 +703,7 @@ def test_the_restore_command_puts_it_back(cut_off):
 
 def test_the_change_profile_is_in_no_list_and_cannot_be_applied_by_name(world):
     name = dev_profiles.CHANGE_PROFILE.name
-    assert name not in dev_profiles.PROFILE_NAMES and name not in dev_profiles.TRIAL_PROFILE_BY_NAME and len(dev_profiles.PROFILE_NAMES) == 14
+    assert name not in dev_profiles.PROFILE_NAMES and name not in dev_profiles.TRIAL_PROFILE_BY_NAME and len(dev_profiles.PROFILE_NAMES) == 16
     assert dev_profiles.CHANGE_PROFILE.restore_exactness == "exact"
     with pytest.raises(DevOptionsError):
         dev_options.apply_profile(name, SERIAL, world.snap, adb_path="adb", package=PKG)

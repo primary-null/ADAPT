@@ -227,7 +227,7 @@ def test_profiles_report_lists_every_profile_with_eligibility(make):
     assert device.writes() == []
     assert report["detection"]["oem"] == "samsung" and report["detection"]["api_level"] == 31
     by_name = {item["name"]: item for item in report["profiles"]}
-    assert len(by_name) == 14
+    assert len(by_name) == 16
     assert by_name["layout-debug"]["eligible"] and by_name["fast-ui"]["eligible"]
     assert by_name["network-degraded"]["eligible"] is False
     assert by_name["network-degraded"]["reasons"][0]["code"] == "no_steps_apply"
@@ -275,7 +275,7 @@ def test_profiles_command_json_and_text(make):
     result = runner.invoke(app, ["dev-options", "profiles", "-s", SERIAL, "--json"])
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
-    assert payload["command"] == "dev-options profiles" and len(payload["profiles"]) == 14
+    assert payload["command"] == "dev-options profiles" and len(payload["profiles"]) == 16
     for item in payload["profiles"]:
         assert {"name", "description", "min_api", "max_api", "oem", "package", "needs_reboot", "needs_app_restart", "needs_effect_check",
                 "restore_exactness", "eligible", "reasons", "warnings", "options", "mechanisms"} <= set(item)

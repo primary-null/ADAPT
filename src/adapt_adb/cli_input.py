@@ -8,20 +8,23 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import typer
 
-from adapt_adb import device_groups, failure_report
+from adapt_adb import device_groups, failure_report, keys as input_keys
 from adapt_adb.adb import AdbProbeError, _transport_kind, enrich_devices_long, get_connected_devices, resolve_adb
 from adapt_adb.doctor import UnsafeAdbServerError, preflight_adb_server
 from adapt_adb.failure_report import FailureContext, emit_failure
-from adapt_adb.input_text import MAX_PACED_TYPE_CHARS, MAX_TYPE_CHAR_DELAY_MS, plan_input_text
+from adapt_adb.input_text import MAX_PACED_TYPE_CHARS, MAX_TYPE_CHAR_DELAY_MS, plan_input_text, unmappable_characters, unmappable_message
 from adapt_adb.safety import SafetyError, validate_adb_args
 
-input_app = typer.Typer(help="Type text into the focused field on a phone (Android `input text`, safely quoted).")
+MAX_STDIN_CHARS = 2000
+
+input_app = typer.Typer(help="Type text or press keys on a phone.")
 
 _TEXT_DECODE: dict[str, Any] = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
@@ -84,9 +87,10 @@ def _ctx(**kw: Any) -> FailureContext:
 
 @input_app.command("text")
 def input_text_command(
-    text: str = typer.Argument(..., help="Printable single-line text, typed literally. Quotes, $, ;, &, |, \\ and %s need no escaping. Put `--` before text that starts with `-`."),
+    text: str | None = typer.Argument(None, help="Printable single-line text, typed literally. Quotes, $, ;, &, |, \\ and %s need no escaping. Put `--` before text that starts with `-`."),
     serial: str = typer.Option(..., "--serial", "-s", help="The phone: an adb transport name from `adapt devices`, or its hardware serial."),
     char_delay_ms: int = typer.Option(0, "--char-delay-ms", help=f"Send one character per call with this pause (0-{MAX_TYPE_CHAR_DELAY_MS} ms; at most {MAX_PACED_TYPE_CHARS} characters). For terminal or IME-heavy apps that drop or double fast input; 250 is a good start."),
+    from_stdin: bool = typer.Option(False, "--stdin", help="Read the text from standard input instead, so it stays out of your shell history. One line end at its end is dropped."),
     json_output: bool = typer.Option(False, "--json", help="Emit one JSON document on stdout."),
 ) -> None:
     """Type text into the focused field (Android `input text`), quoted so it arrives exactly."""
@@ -100,6 +104,12 @@ def input_text_command(
                 emit_failure(failure_id, _ctx())
         raise typer.Exit(code=code)
 
+    if from_stdin == (text is not None):
+        fail("Pass the text as an argument, or use --stdin to read it from standard input.", None)
+    if from_stdin:
+        text = sys.stdin.read(MAX_STDIN_CHARS + 3).removesuffix("\n").removesuffix("\r")
+        if len(text) > MAX_STDIN_CHARS:
+            fail(f"Standard input holds more than {MAX_STDIN_CHARS} characters; nothing was sent.", None)
     try:
         chunks, escaped, delay = plan_input_text(text, char_delay_ms)
     except ValueError as exc:
@@ -130,7 +140,55 @@ def input_text_command(
         except (subprocess.SubprocessError, OSError):
             fail("adb did not finish the input command.", "adb.timeout", typed_chars=sent)
         if proc.returncode != 0:
-            fail("Android's input command failed.", None, typed_chars=sent)
+            untypable = unmappable_characters(chunk, proc.stderr)
+            fail(
+                unmappable_message(untypable) if untypable else "Android's input command failed.",
+                "input.text_unmappable" if untypable else None,
+                typed_chars=sent,
+            )
         sent += len(chunk)
     result = {"ok": True, "device": target, "n": len(text), "calls": len(escaped), "char_delay_ms": delay}
     typer.echo(json.dumps(result) if json_output else f"Typed {len(text)} characters on {target} in {len(escaped)} call(s).")
+
+
+@input_app.command("key")
+def input_key_command(
+    keys: list[str] = typer.Argument(..., help="Key names or combinations such as TAB, DPAD_UP, or CTRL+C."),
+    serial: str = typer.Option(..., "--serial", "-s", help="Exact transport name or hardware serial."),
+    repeat: int = typer.Option(1, "--repeat", help="Repeat the entire sequence."),
+    json_output: bool = typer.Option(False, "--json", help="Emit one JSON document."),
+) -> None:
+    """Press a sequence of keys on an explicitly selected phone."""
+    def fail(message: str, failure_id: str, code: int = 1, **details: Any) -> None:
+        if json_output:
+            typer.echo(json.dumps({"ok": False, "message": message, "failure_id": failure_id, **details}))
+        else:
+            typer.secho(message, fg=typer.colors.RED, err=True)
+            emit_failure(failure_id, FailureContext.from_runtime(command="input key"))
+        raise typer.Exit(code=code)
+
+    names = [key.upper() for key in keys]
+    try:
+        commands = input_keys.plan(names, repeat)
+    except input_keys.KeyInputError as exc:
+        fail(str(exc), exc.failure_id)
+    adb_path = resolve_adb()
+    if adb_path is None:
+        fail("ADB was not found. Run 'adapt doctor'.", "adb.not_found")
+    try:
+        preflight_adb_server(adb_path, ["devices"])
+        devices = grouped_devices(adb_path, requested=serial)
+        target = device_groups.resolve_device_name(serial, devices)
+        if not any(device["device"] == target and device["state"] == "device" for device in devices):
+            fail("The selected phone is unavailable. Run 'adapt devices'.", "device.not_found")
+        result = input_keys.send(
+            commands,
+            lambda args: _run(adb_path, ["-s", target, "shell", *args], timeout=10),
+            lambda _: "Android's key input command failed.",
+        )
+    except (AdbProbeError, SafetyError, subprocess.SubprocessError, OSError) as exc:
+        fail("ADAPT could not finish the key operation.", failure_report.classify(exc))
+    if "error" in result:
+        failure_id = "input.key_combination_unsupported" if result["error"] == "key_combination_unsupported" else "adb.exec_failed"
+        fail(result["message"], failure_id, presses_sent=result["presses_sent"])
+    typer.echo(json.dumps({**result, "device": target}) if json_output else f"Sent {result['presses_sent']} key presses.")

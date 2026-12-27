@@ -14,7 +14,7 @@ from typing import Any
 
 import typer
 
-from adapt_adb import dev_options
+from adapt_adb import dev_options, log_coverage
 from adapt_adb.development import DevelopmentError, LOG_MAX_BYTES, _emit, export_logs, logs_app
 from adapt_adb.device_state import validate_target
 from adapt_adb.failure_report import classify, tagged
@@ -144,6 +144,14 @@ def capture_diagnostics(serial: str, *, topic: str, minutes: int = 2, lines: int
         text = _read_logs(argv)
     except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
         raise tagged(DevelopmentError("Focused logcat capture was unavailable; captured contents were discarded."), "adb.exec_failed" if isinstance(exc, OSError) else "logs.capture_failed") from exc
+
+    def ask(command: list[str]) -> str | None:
+        try:
+            return _read_logs([str(adb), "-s", serial, *command])
+        except (DevelopmentError, OSError, UnicodeError, subprocess.SubprocessError):
+            return None
+
+    reach = log_coverage.measure(ask, log_coverage.DEFAULT_BUFFERS, since, epoch=True)
     try:
         current_identity = dev_options._read_identity(adb, serial)
     except dev_options.DevOptionsError as exc:
@@ -163,7 +171,7 @@ def capture_diagnostics(serial: str, *, topic: str, minutes: int = 2, lines: int
     return {"schema_version": 1, "status": "captured", "serial": serial, "device": asdict(identity), "topic": topic,
             "tags": list(TAGS[topic]), "scope": "system_components_not_app_uid", "minutes": minutes,
             "since_device_epoch": since, "requested_lines": lines, "minimum_level": level,
-            "lines": records[-lines:], "truncated": truncated, "max_bytes": LOG_MAX_BYTES,
+            "lines": records[-lines:], **reach, "truncated": truncated, "max_bytes": LOG_MAX_BYTES,
             "captured_at_utc": datetime.now(timezone.utc).isoformat(), "mutations": [],
             "privacy": "Component logs may include multiple apps/users, network identifiers, document titles or secrets. They are not redacted automatically; review locally before sharing.",
             "claim_boundary": "Recent retained text logcat matching fixed tags, not full vendor dumps or binary window traces. Tags and permissions vary by firmware. Empty logs do not prove support or a passing test. No verbose switches or buffers were changed."}

@@ -101,7 +101,9 @@ def check_dist(folder: Path, tag: str | None = None) -> list[dict]:
         for name in ["adapt_adb/__main__.py", "adapt_adb/resources/dex_bridge/adapt-dex-bridge.jar",
                      "adapt_adb/resources/dex_bridge/build.json",
                      "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar",
-                     "adapt_adb/resources/ui_bridge/build.json", info + "/licenses/LICENSE",
+                     "adapt_adb/resources/ui_bridge/build.json",
+                     "adapt_adb/resources/touch/adapt-touch.jar",
+                     "adapt_adb/resources/touch/build.json", info + "/licenses/LICENSE",
                      info + "/licenses/THIRD-PARTY-NOTICES.md", *WHEEL_DATA_FILES]:
             if name not in names:
                 raise ValueError(f"Required wheel content missing: {name}")

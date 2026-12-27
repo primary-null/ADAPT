@@ -76,9 +76,6 @@ def _value_matches(value: Any, prop: dict[str, Any]) -> bool:
         items = prop.get("items", {})
         if not prop.get("minItems", 0) <= len(value) <= prop.get("maxItems", 16):
             return False
-        # A list of names must not repeat one; a list of objects (steps) may repeat a step.
-        if items.get("type") != "object" and len(set(map(repr, value))) != len(value):
-            return False
         return all(_value_matches(item, items) for item in value)
     if isinstance(value, str):
         if not prop.get("minLength", 0) <= len(value) <= prop.get("maxLength", mcp_tools.DEFAULT_MAX_STRING_LENGTH):
@@ -101,6 +98,10 @@ def _invalid_arguments(name: str, arguments: Any) -> list[str]:
     properties = schema.get("properties", {})
     wrong = [key for key in schema.get("required", []) if key not in arguments]
     wrong += [key for key, value in arguments.items() if key in properties and not _value_matches(value, properties[key])]
+    for key in ("devices", "options"):
+        values = arguments.get(key)
+        if key in properties and isinstance(values, list) and key not in wrong and len(set(values)) != len(values):
+            wrong.append(key)
     if name == "type" and "text" not in wrong and any(ord(ch) < 32 or ord(ch) == 127 for ch in arguments.get("text", "")):
         wrong.append("text")
     if schema.get("additionalProperties") is False and any(key not in properties for key in arguments):
@@ -375,6 +376,7 @@ def _screenshot_result(args: dict[str, Any], policy: AccessPolicy, types: Any) -
         device=args.get("device"),
         max_dimension=int(args.get("max_dimension", 1024)),
         quality=int(args.get("quality", 80)),
+        region=args.get("region"),
     )
     screenshot_failure_id = getattr(meta_or_err, "failure_id", None)
     if b64_jpeg is None:
@@ -394,12 +396,21 @@ def _screenshot_result(args: dict[str, Any], policy: AccessPolicy, types: Any) -
     )
 
 
+# These pass `device` straight to adb, which knows only transport names.
+_TRANSPORT_NAME_TOOLS = frozenset({
+    "app_validate", "app_logs", "debug_app_inspect", "diagnostic_logs", "dex_inspect", "dex_displays",
+    "android_capabilities", "developer_options_inspect",
+})
+
+
 def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str, Any]:
     """Run one tool that returns a JSON payload (all but `screenshot`) and return the payload.
 
     `run_steps` uses this for each step: the phone's lease, the cancel event and the call notes of
     the outer call apply to every step.
     """
+    if name in _TRANSPORT_NAME_TOOLS and args.get("device"):
+        args = {**args, "device": mcp_tools.transport_name(args["device"])}
     if name == "doctor":
         payload = mcp_tools.tool_doctor()
     elif name in {"app_validate", "app_logs", "debug_app_inspect", "build_modes", "diagnostic_logs", "logging_guide"}:
@@ -429,6 +440,8 @@ def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str
     elif name == "ui_summary":
         payload = mcp_tools.tool_ui_summary(
             device=args.get("device"),
+            compact=bool(args.get("compact", False)),
+            filter=args.get("filter"),
             allow_device_file=not policy.read_only,
         )
     elif name == "tap":
@@ -462,20 +475,12 @@ def _run_tool(name: str, args: dict[str, Any], policy: AccessPolicy) -> dict[str
                 duration_ms=int(args.get("duration_ms", 300)),
                 device=args.get("device"),
                 display=args.get("display"),
+                fingers=args.get("fingers", 1),
             )
+    elif name == "pinch":
+        payload = mcp_tools.tool_pinch(**{key: value for key, value in args.items() if key != "observe"})
     elif name == "key":
-        if "key" not in args:
-            payload = {
-                "error": "invalid_params",
-                "message": "'key' parameter is required.",
-                "devices": [],
-            }
-        else:
-            payload = mcp_tools.tool_key(
-                key=str(args["key"]),
-                device=args.get("device"),
-                display=args.get("display"),
-            )
+        payload = mcp_tools.tool_key(**{key: value for key, value in args.items() if key != "observe"})
     elif name == "type":
         if "text" not in args:
             payload = {

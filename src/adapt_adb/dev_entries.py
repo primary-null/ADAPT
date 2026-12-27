@@ -130,6 +130,8 @@ PROFILE_SETTINGS: tuple[SettingSpec, ...] = (
     SettingSpec("force_rtl_setting", "layout", "global", "debug.force_rtl", False, _ZERO_ONE),
     SettingSpec("show_first_crash_dialog", "lifecycle", "secure", "show_first_crash_dialog_dev_option", True, _ZERO_ONE),
     SettingSpec("font_scale", "accessibility", "system", "font_scale", True, ValueRule("number", minimum="0.85", maximum="2.0")),
+    SettingSpec("auto_rotate", "display", "system", "accelerometer_rotation", True, _ZERO_ONE),
+    SettingSpec("screen_rotation", "display", "system", "user_rotation", True, enum("0", "1", "2", "3")),
     SettingSpec("high_text_contrast", "accessibility", "secure", "high_text_contrast_enabled", True, _ZERO_ONE),
     SettingSpec("bold_text", "accessibility", "secure", "font_weight_adjustment", True, ValueRule("number", minimum="0", maximum="500")),
     SettingSpec("daltonizer_enabled", "accessibility", "secure", "accessibility_display_daltonizer_enabled", True, _ZERO_ONE),

@@ -24,6 +24,20 @@ GitHub release notes.
 - **`adapt app links` shows whether links to an app's websites open in the app,** and why not.
 - **`adapt detect inspect` shows the security patch level,** and says when it is older than a fix that matters for a locked
   phone. It also recognizes a kernel with KernelSU, APatch or Magisk built in.
+- **`adapt detect attest` asks the phone's secure hardware whether the bootloader is locked,** and checks the signed answer
+  up to a key that belongs to Google. Altered software cannot simply claim a lock.
+- **`adapt ota inspect` shows what an update file holds** before you install it, on your computer or at a web address: its
+  build, patch level and partitions, whether it is older than the phone's system, and whether a Pixel can still go back to it.
+- **`adapt logs bug-report` saves an Android bug report and sums it up:** crashes, freezes, restarts and battery use by app.
+  `adapt logs bug-summary` does the same for a report you already have.
+- **`adapt app heap` lists the Java and Kotlin classes that use an app's memory,** and what grew since an earlier snapshot.
+- **`adapt app memory-trial` runs a flow as if the phone had less memory,** on Android 17.
+- **`adapt app backup-check` checks that a test app's data survives a backup and restore.**
+- **`adapt app functions` lists the functions an app offers to assistants,** and `adapt app function-run` runs one.
+- **`adapt app disable` switches off preinstalled apps,** and `adapt app restore-disabled` switches them back on from a saved
+  file. Apps the phone needs are refused.
+- **`adapt flow journey` reads a Google Journey test** and writes a starting ADAPT flow from it.
+- **`adapt detect shizuku` shows whether Shizuku is installed and running.**
 - **The tool catalog and the agent guide cover Google's Android CLI,** and when to use it beside ADAPT.
 
 ### Changed

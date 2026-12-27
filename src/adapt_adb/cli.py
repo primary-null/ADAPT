@@ -15,6 +15,15 @@ from typing import Any
 
 import typer
 
+from adapt_adb import bug_report  # noqa: F401  (registers `logs bug-report` and `logs bug-summary`)
+from adapt_adb import app_disable  # noqa: F401  (registers `app disable` and `app restore-disabled`)
+from adapt_adb import shizuku  # noqa: F401  (registers `detect shizuku`)
+from adapt_adb import heap_snapshot  # noqa: F401  (registers `app heap`)
+from adapt_adb import memory_trial  # noqa: F401  (registers `app memory-trial`)
+from adapt_adb import backup_check  # noqa: F401  (registers `app backup-check`)
+from adapt_adb import app_functions  # noqa: F401  (registers `app functions` and `app function-run`)
+from adapt_adb import journey  # noqa: F401  (registers `flow journey`)
+from adapt_adb import hardware_lock  # noqa: F401  (registers `detect attest`)
 from adapt_adb import app_checks  # noqa: F401  (registers `app memory-limit` and `app links`)
 from adapt_adb import app_uninstall  # noqa: F401  (registers `app uninstall`)
 from adapt_adb import dev_explain  # noqa: F401  (registers `dev-options explain-device`)
@@ -48,6 +57,7 @@ from adapt_adb.mirror import mirror_command
 from adapt_adb.ssh_worker import ssh_app
 from adapt_adb.development import app_app, debug_app
 from adapt_adb.diagnostics import logs_app
+from adapt_adb.ota_inspect import ota_app
 from adapt_adb.rapid import rapid_app
 from adapt_adb.tailscale_mode import tailscale_app
 from adapt_adb.tool_catalog import tools_app
@@ -146,7 +156,7 @@ def _group_exists(name: str) -> bool | None:
 # Commands that can start or talk to adb get the root/elevated warning.
 _PRIVILEGE_WARNING_COMMANDS = frozenset({
     "doctor", "setup", "devices", "adb", "pair", "connect", "everything", "give-me-everything",
-    "dev-options", "android", "dex", "detect", "desktop", "mirror", "app", "logs", "debug", "rapid", "tailscale",
+    "dev-options", "android", "dex", "detect", "ota", "desktop", "mirror", "app", "logs", "debug", "rapid", "tailscale",
 })
 
 
@@ -727,6 +737,7 @@ app.add_typer(flow_app, name="flow", callback=group_tip)
 app.add_typer(input_app, name="input", callback=group_tip)
 app.add_typer(ports_app, name="ports", callback=group_tip)
 app.add_typer(logs_app, name="logs", callback=group_tip)
+app.add_typer(ota_app, name="ota", callback=group_tip)
 app.add_typer(debug_app, name="debug", callback=group_tip)
 app.add_typer(rapid_app, name="rapid", callback=group_tip)
 app.add_typer(tailscale_app, name="tailscale", callback=group_tip)
@@ -784,7 +795,7 @@ def _root(
         return
     if ctx.invoked_subcommand not in {"console", "home"}:
         emit_banner(ctx, no_banner=no_banner)
-    if ctx.invoked_subcommand not in {"tools", "dev-options", "android", "dex", "detect", "desktop", "ssh", "app", "logs", "debug", "rapid", "tailscale", "agent", "console", "home"}:
+    if ctx.invoked_subcommand not in {"tools", "dev-options", "android", "dex", "detect", "ota", "desktop", "ssh", "app", "logs", "debug", "rapid", "tailscale", "agent", "console", "home"}:
         emit_context_tip(ctx.invoked_subcommand or "", ctx)
 
 

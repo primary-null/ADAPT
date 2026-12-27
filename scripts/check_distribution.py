@@ -102,6 +102,7 @@ def check_dist(folder: Path, tag: str | None = None) -> list[dict]:
                      "adapt_adb/resources/dex_bridge/build.json",
                      "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar",
                      "adapt_adb/resources/ui_bridge/build.json",
+                     "adapt_adb/resources/attest/adapt-attest.jar", "adapt_adb/resources/attest/build.json",
                      "adapt_adb/resources/touch/adapt-touch.jar",
                      "adapt_adb/resources/touch/build.json", info + "/licenses/LICENSE",
                      info + "/licenses/THIRD-PARTY-NOTICES.md", *WHEEL_DATA_FILES]:

@@ -56,6 +56,9 @@ ADAPT 0.6.0 is an **alpha** release, published as a GitHub pre-release. It conta
 - **`rapid plan` only prints commands.** Profiles you apply from it must be restored by you.
 - **`rapid run` puts back its one setting, not what the flow did.** If your computer stops it before it can restore, run the `adapt dev-options restore` command shown in [Rapid ADAPT](rapid-adapt.md). One run of each shows a difference, not its cause.
 - **`app trace-flow` measures one run.** Time waiting on storage is `unknown` where Android does not record it, and a step shorter than twice the clock uncertainty cannot be measured.
+- **`app heap` needs the app on the screen.** Android freezes apps in the background, and a frozen app cannot answer. The sizes are those of the objects themselves, not of what they hold.
+- **`app memory-trial` limits the app, not the phone.** Other apps keep their memory, so a phone with less memory can behave differently. Android drops the limit when the app closes completely.
+- **`ota inspect` does not check signatures.** Its list of Pixel updates that cannot be undone is dated and kept by hand.
 - **`flow matrix` reads only the screen where each run ended.** Cut-off text, controls that Android leaves out and controls in scrolling lists are not checked.
 - **`app network-trial` limits downloads only,** needs a USB cable and an `http://` file, and measures the speed beside your app, not inside it. Some phones accept the limit without enforcing it, such as a Galaxy Z Fold3 on Android 13; the result is then `inconclusive`.
 - **`app resilience` finds text only where Android's screen description has it.** Web pages and apps that draw their own text are often `blocked`. Swiping an app away, rotation and low memory are not tested.

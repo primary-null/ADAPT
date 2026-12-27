@@ -53,6 +53,16 @@ ADAPT/
 |   |   helper_jar.py               helper files copied to the phone
 |   |-- app_checks.py,              an app's memory limit and web links; the short list of
 |   |   patch_notices.py            security fixes behind `detect inspect`'s notice
+|   |-- hardware_lock.py,           bootloader state signed by the phone's secure hardware; reads
+|   |   cert_chain.py               and checks the certificates
+|   |-- bug_report.py               saves an Android bug report and sums it up
+|   |-- ota_inspect.py              what an update file holds, compared with a phone
+|   |-- heap_snapshot.py,           classes that use an app's memory; a flow under a lower memory
+|   |   memory_trial.py,            limit; a flow after a backup and restore
+|   |   backup_check.py
+|   |-- app_functions.py,           Android AppFunctions; reversible switching off of preinstalled
+|   |   app_disable.py, shizuku.py  apps; Shizuku status
+|   |-- journey.py                  reads Google Journey tests
 |   |-- ports.py, log_coverage.py   port links ADAPT opened; how far back the phone's log reaches
 |   |-- agent_guide.py              agent primer (Markdown/JSON, built from the live command tree
 |   |                               and MCP tool classification) and the MCP server instructions
@@ -63,6 +73,7 @@ ADAPT/
 |   |-- agent_setup.py, agent_files.py, agent_skill.py
 |   |                               plan/diff/backup/atomic write/manifest, the Agent Skill, AGENTS.md
 |   |-- resources/touch/            Two-finger touch helper and build receipt
+|   |-- resources/attest/           Key attestation helper and build receipt
 |   |-- mcp/                        server.py, tools.py (40 tools), agent_tools.py (the
 |   |                               build-test loop tools), access.py (policy, titles,
 |   |                               annotation hints), resources.py (adapt:// resources,
@@ -92,7 +103,7 @@ The Python wheel contains `src/adapt_adb`, the `dex_bridge` resources and, since
         v                                        v
  +--------------+                      +-----------------------+
  |  adapt  CLI  |                      |      adapt mcp        |
- | 117 commands |                      | 40 tools, policy:     |
+ | 130 commands |                      | 40 tools, policy:     |
  +------+-------+                      | --read-only, --device |
         |                              +-----------+-----------+
         |   typed workflow modules                 |

@@ -5,6 +5,8 @@ adapt detect scan
 adapt detect scan --transport fastboot --json
 adapt detect inspect -s SERIAL --json
 adapt detect inspect -s SERIAL --transport fastboot --json
+adapt detect attest -s SERIAL
+adapt detect shizuku -s SERIAL
 ```
 
 Scan lists ADB and fastboot independently. It never reboots a phone to discover
@@ -38,6 +40,32 @@ evidence reports locked/unlocked, disagreement reports `conflicting`, and absent
 or unrecognized evidence reports `unknown`. OEM unlocking support and permission
 are separate; enabling OEM unlocking does not unlock the bootloader. These are
 Android-reported observations, not hardware attestation or unlock guarantees.
+
+## What the secure hardware says
+
+`adapt detect attest` does not rely on those properties. It asks the phone's
+secure hardware to create a key and to sign a statement about the phone: is the
+bootloader locked, and did the maker's own system start. ADAPT checks every
+signature on your computer up to a key that belongs to Google, and checks that the
+statement answers the random question it has just asked. The key is deleted again.
+
+| Status | Meaning |
+|---|---|
+| `locked` | Locked, and the maker's own system started. |
+| `locked_own_key` | Locked again with a system that the owner signed. |
+| `unlocked` | The bootloader is unlocked, whatever Android itself reports. |
+| `boot_failed` | The system did not pass the check at startup. |
+| `not_genuine` | The answer was altered or does not belong to this phone. Hidden root often looks like this. |
+| `revoked` | Google withdrew a certificate. Checked only with `--check-revoked`. |
+| `software_only`, `unknown_root`, `not_available`, `unknown` | The answer proves nothing. |
+
+A genuine answer describes the last start of the phone. A stolen signing key or
+temporary root can still pass. `--check-revoked` downloads
+[Google's public list](https://android.googleapis.com/attestation/status) and sends
+nothing about the phone. The method is described under
+[key attestation](https://source.android.com/docs/security/features/keystore/attestation).
+
+## Fastboot and other modes
 
 Fastboot inspection queries only targeted `getvar unlocked`, `getvar is-userspace`
 and `getvar product`. Stderr replies are supported. Each process has a five-second

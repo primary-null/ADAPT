@@ -160,7 +160,7 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
             "Reports the app's last crash or freeze with its exception, stack and the first frame in the app's own "
             "code. `none_found` covers only what the phone still holds; `unknown` means a source could not be read. "
             "`adapt app perf` reads frame times and memory; its `--cold-start` closes and reopens the app. If Android closed "
-            "the app for using too much memory, `adapt app memory-limit` shows its limit."
+            "the app for using too much memory, `adapt app memory-limit` shows its limit. `adapt app heap` lists the classes that use its memory."
         ),
     },
     {
@@ -170,7 +170,7 @@ DEVELOPMENT_LOOP: tuple[dict[str, Any], ...] = (
         "needs_user_approval": True,
         "explanation": (
             "A flow file holds up to 20 steps (open, tap by label, type, wait). `check` contacts no phone, and `run` only "
-            "previews without `--yes`. Repeat `-s` for several phones. Ask the user before running one: it acts on the phone."
+            "previews without `--yes`. `adapt flow journey` reads a Google Journey test. Repeat `-s` for several phones. Ask the user before running one: it acts on the phone."
         ),
     },
     {
@@ -291,6 +291,11 @@ COMMAND_EFFECTS: dict[str, str] = {
     "ports list": "reads_device", "ports open": "acts_on_device", "ports close": "acts_on_device", "app build-modes": "reads_host",
     "app uninstall": "acts_on_device", "app crash": "reads_device", "app perf": "acts_on_device",
     "app memory-limit": "reads_device", "app links": "reads_device",
+    "app heap": "acts_on_device", "app memory-trial": "acts_on_device", "app backup-check": "acts_on_device",
+    "app functions": "reads_device", "app function-run": "acts_on_device",
+    "app disable": "acts_on_device", "app restore-disabled": "acts_on_device",
+    "detect attest": "acts_on_device", "detect shizuku": "reads_device", "ota inspect": "reads_device",
+    "logs bug-report": "reads_device", "logs bug-summary": "reads_host", "flow journey": "reads_host",
     "app memory-trend": "acts_on_device", "app native-check": "reads_device",
     "app trace-flow": "acts_on_device",
     "app network-trial": "acts_on_device",

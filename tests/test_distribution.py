@@ -41,6 +41,8 @@ def packages(folder, *, extra=None, name="adapt-adb", missing_bridge=False, cli_
         "adapt_adb/resources/dex_bridge/build.json": "{}",
         "adapt_adb/resources/ui_bridge/adapt-ui-bridge.jar": "synthetic ui helper fixture",
         "adapt_adb/resources/ui_bridge/build.json": "{}",
+        "adapt_adb/resources/attest/adapt-attest.jar": "synthetic attestation helper fixture",
+        "adapt_adb/resources/attest/build.json": "{}",
         "adapt_adb/resources/touch/adapt-touch.jar": "synthetic touch helper fixture",
         "adapt_adb/resources/touch/build.json": "{}",
     }

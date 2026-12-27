@@ -14,7 +14,7 @@
 
 ---
 
-ADAPT is a command-line toolkit and local [MCP](https://modelcontextprotocol.io) server built on Google's Android Platform-Tools. It opens your phone's desktop on your computer, moves files between devices and replays app tests on real phones.
+ADAPT is a command-line toolkit and local [MCP](https://modelcontextprotocol.io) server built on Google's Android Platform-Tools. It opens Samsung DeX or Android's built-in desktop on your computer, moves files between devices and replays app tests on real phones.
 
 ![What ADAPT can do: open your phone's desktop, transfer files and text, mirror and record screens, replay tests, diagnose app problems and give AI agents access through MCP.](docs/assets/capabilities.png)
 
@@ -22,13 +22,27 @@ ADAPT is a command-line toolkit and local [MCP](https://modelcontextprotocol.io)
 
 ### Open your phone's desktop
 
-Use your phone's desktop in a window, with sound, mouse and keyboard. Samsung DeX needs One UI 8 or newer and scrcpy 3.1+. Pixels show Android's desktop on Android 17 or newer and a basic desktop on Android 16. Both Pixel modes need freeform windows enabled in Developer options and scrcpy 5.1+. Unlock the phone and connect it for debugging by cable or Wi-Fi. [Desktop setup](docs/desktop-testing.md)
+Your phone may already have a full desktop built in. ADAPT opens it in a window on your computer, with sound, mouse and keyboard. No monitor or adapter is needed.
+
+- **Android's built-in desktop (Pixel):** use Android's own taskbar and run apps side by side in windows you can move and resize.
+- **Samsung DeX (Galaxy):** use the DeX desktop on your computer in the same way.
 
 ```sh
 adapt tools install scrcpy
 adapt desktop open
 adapt desktop app youtube --place left
+adapt desktop app chrome --place right
 ```
+
+`adapt desktop open` starts the desktop your phone has. `adapt desktop app` opens an app as a window and places it `left`, `right`, `full` or `center`.
+
+| Phone | Desktop | Needs |
+|---|---|---|
+| Pixel, Android 17 or newer | Android's full desktop | Freeform windows turned on in Developer options, scrcpy 5.1+ |
+| Pixel, Android 16 | Basic Android desktop: a taskbar, and windows without title bars | Freeform windows turned on in Developer options, scrcpy 5.1+ |
+| Samsung, One UI 8 or newer | Samsung DeX | scrcpy 3.1+ |
+
+Unlock the phone and connect it for debugging by cable or Wi-Fi. Closing the window ends the desktop. [Desktop setup](docs/desktop-testing.md)
 
 ### Move files and text
 

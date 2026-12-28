@@ -9,6 +9,7 @@ import re
 import time
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,8 @@ from adapt_adb.adb import AdbProbeError
 from adapt_adb.doctor import UnsafeAdbServerError
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import UNSAFE_SHARED_SERVER_MESSAGE, classify, tag_payload
-from adapt_adb.mcp import ui_refs
-from adapt_adb.mcp.access import MAX_DEVICE_LENGTH
+from adapt_adb.mcp import ui_behind, ui_refs
+from adapt_adb.mcp.access import LEASED_TOOLS, MAX_AGENT_CHARS, MAX_DEVICE_LENGTH
 from adapt_adb.mcp.ui_select import MATCH_MODES
 from adapt_adb.render.screenshot import (  # noqa: F401
     MAX_BURST,
@@ -31,7 +32,7 @@ from adapt_adb.render.screenshot import (  # noqa: F401
     capture_screenshot_jpeg,
     capture_shot,
 )
-from adapt_adb.render.ui_summary import UiDumpError, UiDumpUnavailableError, capture_ui_summary
+from adapt_adb.render.ui_summary import STATE_KEYS, UiDumpError, UiDumpUnavailableError, capture_ui_summary, without_inner_texts
 from adapt_adb.safety import is_log_mark
 from adapt_adb import device_groups
 from adapt_adb.input_text import (  # noqa: F401  (re-exported for callers and tests)
@@ -65,6 +66,9 @@ OBSERVE_MODES = ("none", "ui", "screenshot")
 MAX_INSTALL_DEVICES = 8
 INSTALL_TIMEOUT_SECONDS = 120
 MAX_DISPLAY_ID = 2147483647
+# Nodes `ui_summary` returns unless asked for more, and the most ADAPT reads from one screen.
+MAX_SUMMARY_NODES = 80
+MAX_FILTERED_READ = 500
 # Kept below the 60 s after which common MCP clients give up on a call.
 DEFAULT_RUN_STEPS_SECONDS = 45
 MAX_RUN_STEPS_SECONDS = 55
@@ -109,6 +113,28 @@ DISPLAY_UNKNOWN_FAILURE_ID = "mcp.display_unknown"
 
 def _coordinate_prop() -> dict[str, Any]:
     return {"type": "integer", "minimum": 0, "maximum": MAX_COORDINATE}
+
+
+def _press_props() -> dict[str, Any]:
+    return {
+        "hold_ms": {"type": "integer", "minimum": 1, "maximum": touch.MAX_HOLD_MS,
+                    "description": "Press and hold for this long instead of tapping; 800 is a usual long press."},
+        "count": {"type": "integer", "minimum": 1, "maximum": touch.MAX_TAPS,
+                  "description": "2 is a double tap, on the default display; not with `hold_ms`."},
+    }
+
+
+def _screen_words_prop(description: str) -> dict[str, Any]:
+    return {"type": "array", "minItems": 1, "maxItems": flow.MAX_SCREEN_WORDS,
+            "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": description}
+
+
+def _condition_props() -> dict[str, Any]:
+    return {
+        "require": _screen_words_prop("Tap only if each of these is part of some label on the screen (any case), checked in the "
+                                      "same reading that finds the element. For example the name of the item you mean to delete."),
+        "forbid": _screen_words_prop("Do not tap if any of these is part of a label on the screen (any case)."),
+    }
 
 
 def _observe_prop() -> dict[str, Any]:
@@ -188,6 +214,8 @@ def _step_args_prop() -> dict[str, Any]:
             "match": {key: value for key, value in selector["match"].items() if key != "default"},
             "near": selector["near"],
             "index": {"type": "integer", "minimum": 0, "maximum": flow.MAX_UI_TAP_INDEX},
+            **_press_props(),
+            **_condition_props(),
             "scroll_to": flag, "gone": flag,
             "timeout_s": {"type": "integer", "minimum": 1, "maximum": flow.MAX_UI_WAIT_SECONDS, "description": "ui_wait only."},
             "package": _package_prop(),
@@ -225,7 +253,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "device_info",
-        "description": "Return model, Android SDK/release, screen resolution/density, and lock state for a device.",
+        "description": "Return model, Android SDK/release, screen resolution/density, and lock state for a device. `screen.current` is the "
+                       "size in the present rotation, which taps and `bounds` use.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -258,13 +287,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "name": "ui_summary",
         "description": "Read the screen and return compact interactive/labeled nodes with bounds and centers (no raw XML). "
                        "`source` says which reader answered: ADAPT's own helper (does not wait for an idle screen, reads every "
-                       "app window, lists them in `windows`) or `uiautomator` dump. A clickable node without its own text has a `label`: the text inside it. Each node's `ref` can be passed to ui_tap_text.",
+                       "app window, lists them in `windows`) or `uiautomator` dump. A clickable node without its own text has a `label`: the text inside it. Each node's `ref` can be passed to ui_tap_text. "
+                       "`enabled: false` is a switched-off control and `checked` the state of a switch. `truncated: true` means part of the "
+                       "screen is missing: raise `max_nodes` or use `filter`. With a menu or dialog open, `behind` has the page it covers.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(),
                 "compact": {"type": "boolean", "default": False,
-                            "description": "Only `ref`, label, short id, `center` and `clickable` for each node: much smaller."},
+                            "description": "Only `ref`, label, short id, `center`, `clickable` and state for each node, without texts "
+                                           "that a button's label already has: much smaller."},
+                "max_nodes": {"type": "integer", "default": MAX_SUMMARY_NODES, "minimum": 1, "maximum": MAX_FILTERED_READ,
+                              "description": "Return at most this many nodes; `total` says how many there are."},
                 "filter": {"type": "string", "minLength": 1, "maxLength": 200,
                            "description": "Only nodes whose text, description, inner label or resource id contains this (any case)."},
             },
@@ -272,13 +306,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "tap",
-        "description": "Tap screen coordinates (x, y) on the target device." + ACTS_ON_PHONE_NOTE,
+        "description": "Tap screen coordinates (x, y) on the target device; `hold_ms` makes it a long press and `count: 2` a double tap."
+                       + ACTS_ON_PHONE_NOTE,
         "inputSchema": {
             "type": "object",
             "properties": {
                 "device": _device_prop(explicit=True),
                 "x": _coordinate_prop(),
                 "y": _coordinate_prop(),
+                **_press_props(),
                 "display": _display_prop(),
                 "observe": _observe_prop(),
             },
@@ -496,7 +532,8 @@ TOOL_SCHEMAS.extend([
     {"name": "ui_tap_text",
      "description": "Tap an element by exactly one of `text`, `resource_id` or `ref`: reads the screen again, then taps the centre of the one match. "
                     "Prefer this to `tap`: no stale coordinates. Taps nothing on no match (see `suggestions`), on several matches unless you pass "
-                    "`index`, or when the element behind a `ref` changed. Next: ui_summary or ui_wait." + ACTS_ON_PHONE_NOTE,
+                    "`index`, or when the element behind a `ref` changed. `hold_ms` makes it a long press, `count: 2` a double tap. Before a "
+                    "risky tap pass `require` and `forbid`. Next: ui_summary or ui_wait." + ACTS_ON_PHONE_NOTE,
      "inputSchema": {"type": "object", "properties": {
          "device": _device_prop(explicit=True), **_selector_props(),
          "ref": {"type": "string", "minLength": 2, "maxLength": 10, "pattern": ui_refs.REF_PATTERN,
@@ -504,6 +541,8 @@ TOOL_SCHEMAS.extend([
          "index": {"type": "integer", "minimum": 0, "maximum": 499, "description": "Which match to tap (0-based, screen order) when several match."},
          "scroll_to": {"type": "boolean", "default": False,
                        "description": "If nothing matches, scroll down and look again (at most 8 times)."},
+         **_press_props(),
+         **_condition_props(),
          "observe": _observe_prop(),
      }}},
     {"name": "ui_wait",
@@ -573,6 +612,11 @@ TOOL_SCHEMAS.append(
 )
 
 for _tool_schema in TOOL_SCHEMAS:
+    if _tool_schema["name"] in LEASED_TOOLS:
+        _tool_schema["inputSchema"]["properties"]["agent"] = {
+            "type": "string", "minLength": 1, "maxLength": MAX_AGENT_CHARS, "pattern": r"^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "description": "Your name, only when several agents share this session: the phone is then yours until 60 s after your last action.",
+        }
     _tool_schema["inputSchema"]["additionalProperties"] = False
     for _prop in _tool_schema["inputSchema"]["properties"].values():
         # Every string is length-bounded in the advertised schema, so what clients see
@@ -1594,6 +1638,7 @@ def tool_device_info(device: str | None = None) -> dict[str, Any]:
         "width": width,
         "height": height,
         "density": density,
+        **_current_screen(dumpsys_win),
     }
     if override_size or override_density:
         screen["override_active"] = True
@@ -1623,6 +1668,7 @@ def tool_device_info(device: str | None = None) -> dict[str, Any]:
     ):
         lock = "unlocked"
 
+    fold_state = _fold_state(adb_path, serial) if sdk >= FOLD_STATE_MIN_SDK else None
     return {
         "device": serial,
         "model": model,
@@ -1632,8 +1678,38 @@ def tool_device_info(device: str | None = None) -> dict[str, Any]:
         "preview_sdk": int(preview) if preview is not None else None,
         "release": release,
         "screen": screen,
+        **({"fold_state": fold_state} if fold_state else {}),
         "lock": lock,
     }
+
+
+def _current_screen(dumpsys_window: str) -> dict[str, Any]:
+    """The default display's size as it is turned now, and its rotation in degrees, as far as Android prints them."""
+    start = re.search(r"Display: mDisplayId=0\b", dumpsys_window)
+    if start is None:
+        return {}
+    part = dumpsys_window[start.end():]
+    following = re.search(r"Display: mDisplayId=\d", part)
+    part = part[:following.start()] if following else part
+    size = re.search(r"\bcur=(\d+)x(\d+)", part)
+    rotation = re.search(r"\bmCurrentRotation=(?:ROTATION_(0|90|180|270)|([0-3]))\b", part)
+    degrees = None if rotation is None else int(rotation[1]) if rotation[1] else int(rotation[2]) * 90
+    return {**({"current": {"width": int(size[1]), "height": int(size[2])}} if size else {}),
+            **({"rotation": degrees} if degrees is not None else {})}
+
+
+FOLD_STATE_MIN_SDK = 31
+
+
+def _fold_state(adb_path: Path, serial: str) -> str | None:
+    """A foldable's own name for its posture, such as OPEN or HALF_FOLDED; None on any other phone."""
+    try:
+        proc = run_adb(adb_path, ["shell", "cmd", "device_state", "state"], serial=serial, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.search(r"Committed state: DeviceState\{identifier=\d+, name='([A-Z0-9_]{1,40})'", proc.stdout or "")
+    # Every other phone has the one state DEFAULT.
+    return found[1] if proc.returncode == 0 and found and found[1] != "DEFAULT" else None
 
 
 def _labelled_wm_value(output: str, label: str, noun: str, value_pattern: str) -> re.Match[str] | None:
@@ -1747,10 +1823,6 @@ def ui_dump_error_payload(exc: BaseException, error: str, serial: str) -> dict[s
     return tag_payload(payload, guide)
 
 
-MAX_FILTERED_READ = 500
-MAX_SUMMARY_NODES = 80
-
-
 def _wanted(node: dict[str, Any], part: str) -> bool:
     return any(part in str(node.get(key, "")).casefold() for key in ("text", "content_desc", "label", "resource_id"))
 
@@ -1759,10 +1831,12 @@ def _compact_node(node: dict[str, Any]) -> dict[str, Any]:
     label = node["text"] or node["content_desc"] or node.get("label", "")
     short_id = node["resource_id"].rsplit("/", 1)[-1]
     return {"ref": node["ref"], **({"label": label} if label else {}), **({"id": short_id} if short_id else {}),
-            "center": node["center"], **({"clickable": True} if node["clickable"] else {})}
+            "center": node["center"], **({"clickable": True} if node["clickable"] else {}),
+            **{key: node[key] for key in STATE_KEYS if key in node}}
 
 
-def tool_ui_summary(device: str | None = None, *, compact: bool = False, filter: str | None = None, allow_device_file: bool = True) -> dict[str, Any]:
+def tool_ui_summary(device: str | None = None, *, compact: bool = False, filter: str | None = None, max_nodes: int = MAX_SUMMARY_NODES,
+                    allow_device_file: bool = True) -> dict[str, Any]:
     """Execute the `ui_summary` MCP tool.
 
     With `allow_device_file=False` (read-only sessions) the temporary-file fallback,
@@ -1784,16 +1858,21 @@ def tool_ui_summary(device: str | None = None, *, compact: bool = False, filter:
         summary = capture_ui_summary(
             adb_path,
             serial,
-            **({"max_nodes": MAX_FILTERED_READ} if filter else {}),
+            max_nodes=MAX_FILTERED_READ,
             runner=guarded_runner(adb_path),
             allow_device_file=allow_device_file,
+            tree=True,
         )
+        summary = ui_behind.add(serial, summary)
+        tree = summary.pop("tree")
         nodes = summary["nodes"]
+        if compact:
+            nodes = without_inner_texts(nodes, tree)
         if filter:
-            found = [node for node in nodes if _wanted(node, filter.casefold())]
-            nodes = found[:MAX_SUMMARY_NODES]
-            summary = {**summary, "filter": filter, "matched": len(found), "searched": len(summary["nodes"])}
-        nodes = ui_refs.assign(serial, nodes)
+            nodes = [node for node in nodes if _wanted(node, filter.casefold())]
+            summary = {**summary, "filter": filter, "matched": len(nodes), "searched": len(summary["nodes"])}
+        summary["truncated"] = summary["truncated"] or len(nodes) > max_nodes
+        nodes = ui_refs.assign(serial, nodes[:max_nodes])
         if compact:
             return {"nodes": [_compact_node(node) for node in nodes], **{k: v for k, v in summary.items() if k not in {"nodes", "windows"}}}
         return {**summary, "nodes": nodes}
@@ -1853,8 +1932,40 @@ def send_swipe(
     return run_adb(adb_path, input_argv(display, "swipe", *points, str(int(duration_ms))), serial=serial)
 
 
-def tool_tap(x: int, y: int, device: str | None = None, display: int | None = None) -> dict[str, Any]:
+def bad_press(hold_ms: int | None, count: int, display: int | None) -> dict[str, Any] | None:
+    """The error for a press no tool can make, or None."""
+    if hold_ms is not None and count != 1:
+        return {"error": "invalid_params", "message": "Pass either `hold_ms` or `count`, not both.", "devices": []}
+    if count != 1 and display not in (None, 0):
+        return {"error": "invalid_params", "message": "A double tap works on the default display only.", "devices": []}
+    return None
+
+
+def press(adb_path: Path, serial: str, x: int, y: int, *, display: int | None = None, hold_ms: int | None = None,
+          count: int = 1) -> dict[str, Any]:
+    """Tap, hold or double tap one place: `ok` and what was done, or the error payload."""
+    if count == 2:
+        failed = _run_touch(adb_path, serial, lambda bundle: touch.double_tap_argv(bundle, x, y), "double tap")
+        return failed if "error" in failed else {"ok": True, "tapped": [x, y], "taps": 2}
+    if hold_ms is None:
+        what, proc = "tap", run_adb(adb_path, input_argv(display, "tap", str(x), str(y)), serial=serial)
+    else:
+        # A cancelled call must not leave the finger down: Android lifts it when the command ends by itself.
+        command = input_argv(display, "swipe", *map(str, (x, y, x, y, hold_ms)))
+        what, proc = "long press", _finishing_runner(adb_path)(
+            [str(adb_path), "-s", serial, *command], capture_output=True, text=True, encoding="utf-8", errors="replace",
+            check=False, timeout=20 + hold_ms / 1000)
+    if proc.returncode != 0:
+        return {"error": "adb_error", "message": _adb_error_message(proc, f"{what} failed"), "devices": []}
+    return {"ok": True, "tapped": [x, y], **({"held_ms": hold_ms} if hold_ms is not None else {})}
+
+
+def tool_tap(x: int, y: int, device: str | None = None, display: int | None = None, hold_ms: int | None = None,
+             count: int = 1) -> dict[str, Any]:
     """Execute the `tap` MCP tool."""
+    bad = bad_press(hold_ms, count, display)
+    if bad is not None:
+        return bad
     adb_path = resolve_adb()
     if adb_path is None:
         return {
@@ -1870,15 +1981,7 @@ def tool_tap(x: int, y: int, device: str | None = None, display: int | None = No
     refusal = display_error(adb_path, serial, display)
     if refusal is not None:
         return refusal
-    ix, iy = int(x), int(y)
-    proc = run_adb(adb_path, input_argv(display, "tap", str(ix), str(iy)), serial=serial)
-    if proc.returncode != 0:
-        return {
-            "error": "adb_error",
-            "message": _adb_error_message(proc, "tap failed"),
-            "devices": [],
-        }
-    return {"ok": True, "tapped": [ix, iy]}
+    return press(adb_path, serial, int(x), int(y), display=display, hold_ms=hold_ms, count=count)
 
 
 def tool_swipe(
@@ -1948,15 +2051,20 @@ def _two_fingers(points: tuple[int, ...], duration_ms: int, device: str | None, 
     serial, err, _ = resolve_action_target(adb_path, device)
     if err is not None or serial is None:
         return err or {"error": "no_device", "message": "No target device.", "devices": []}
+    return _run_touch(adb_path, serial, lambda bundle: touch.move_argv(bundle, points, duration_ms), what)
+
+
+def _run_touch(adb_path: Path, serial: str, make_argv: Callable[[helper_jar.HelperBundle], list[str]], what: str) -> dict[str, Any]:
+    """Run one gesture with ADAPT's touch helper on a phone that is already resolved."""
     try:
         bundle = helper_jar.load(touch.RESOURCE, "adapt-touch", "AdaptTouch.java", touch.ENTRY)
         runner = guarded_runner(adb_path)
         helper_jar.ensure(adb_path, serial, runner, bundle, "ADAPT's touch helper")
-        command = touch.move_argv(bundle, points, duration_ms)
+        command = make_argv(bundle)
         _guard_adb_command(adb_path, ["-s", serial, *command])
         if pause(0):
             raise CallCancelled()
-        # Keep the device lease until the helper lifts both fingers, even if the caller cancels.
+        # Keep the device lease until the helper lifts every finger, even if the caller cancels.
         result = _spawn(
             [str(adb_path), "-s", serial, *command], cleanup=True,
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
@@ -1966,7 +2074,7 @@ def _two_fingers(points: tuple[int, ...], duration_ms: int, device: str | None, 
                            "input.gesture_failed")
     output = (result.stdout or "").splitlines()
     if any(line.startswith("ADAPT_TOUCH off_screen ") for line in output):
-        return {"error": "invalid_params", "message": f"An end of this {what} falls outside the display.", "devices": []}
+        return {"error": "invalid_params", "message": f"This {what} falls outside the display.", "devices": []}
     if result.returncode != 0 or not any(line.startswith("ADAPT_TOUCH ok ") for line in output):
         helper_jar.forget(serial, bundle)
         return tag_payload({"error": "gesture_failed", "message": f"Android could not complete the {what}.", "devices": []},

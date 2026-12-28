@@ -105,8 +105,9 @@ WORKFLOW_UI_TESTING = """\
 
 The loop is **observe, act once, observe again**.
 
-- Start with `ui_summary`. It lists the labelled and tappable elements (at most 80) with their
-  bounds and center coordinates. It is smaller and more precise than `screenshot`; use
+- Start with `ui_summary`. It lists the labelled and tappable elements with their bounds, center
+  coordinates and state (`enabled: false`, `checked`, `selected`). `truncated: true` means some are
+  missing: use `filter`, or raise `max_nodes` (default 80). It is smaller and more precise than `screenshot`; use
   `screenshot` when the summary is empty, fails, or you need to see pixels (for example a game
   or a custom-drawn view).
 - One call can act and observe: pass `observe: "ui"` to `tap`, `swipe`, `key`, `type`,
@@ -120,6 +121,13 @@ The loop is **observe, act once, observe again**.
   On `ui_ref_stale`, call `ui_summary` for new refs.
 - Several switches or buttons with the same name? Add `near` with the label of the row you mean, for
   example `text: "Edit"`, `near: "Work"`. It works in `ui_tap_text`, `ui_wait` and `expect`.
+- Before a tap that matters, name what must be on the screen: `text: "Delete"`,
+  `require: ["Test item"]`. `forbid` lists texts that must not be there. On `ui_condition_not_met`
+  nothing was tapped: read the screen again.
+- `hold_ms` on `tap` and `ui_tap_text` presses and holds; `count: 2` is a double tap.
+- With a menu or dialog open, `behind` names the page under it as it was `seen_s_ago` seconds ago.
+- Several agents sharing one session: each passes its own `agent` name with every acting call, so that
+  they take turns on the phone.
 - On a full screen, `ui_summary` with `compact: true` or a `filter` is much shorter. To read small print
   or check pixels, `screenshot` with `region: [x1, y1, x2, y2]` returns that part at full resolution.
 - `key` sends Tab, arrows, function keys and, with `keys`, combinations such as `CTRL+C`. `pinch` zooms.
@@ -157,7 +165,7 @@ A failed tool call returns `isError` with this JSON:
 `unknown_device`, `no_device`, `need_device`, `unsafe_shared_server`, `adb_command_refused`,
 `adb_error`, `adb_timeout`, `adb_launch_failed`, `install_failed`, `logcat_failed`, `invalid_key`,
 `invalid_level`, `screenshot_failed`, `ui_summary_failed`, `ui_summary_unavailable_read_only`,
-`ui_no_match`, `ui_ambiguous`, `ui_ref_stale`, `unknown_display`, `device_busy`, `step_failed`,
+`ui_no_match`, `ui_ambiguous`, `ui_ref_stale`, `ui_condition_not_met`, `unknown_display`, `device_busy`, `step_failed`,
 `steps_timed_out`,
 `development_inspection_failed`, `checks_failed`, `incomplete_evidence`, `internal_error`.
 `invalid_params` names the wrong arguments in `invalid_arguments`. The device-inspection tools report the kind of the underlying failure as `error`.

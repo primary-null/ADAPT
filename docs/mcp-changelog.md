@@ -53,6 +53,27 @@ To change the interface:
 
 Commit the code, the snapshot and this file together.
 
+## API 1.5
+
+- `ui_summary`, and `ui` in an `observe` result, carry `total` (how many elements the screen has) and `truncated` (whether
+  part of it is missing). `ui_summary` accepts `max_nodes` (1 to 500, default 80).
+- Nodes carry their state where it says something: `enabled: false`, `checked` on anything that can be checked,
+  `selected: true` and `long_clickable: true`. `ui_tap_text` adds `warning` when the control it tapped is switched off.
+- A labelled layout element is now a node of its own, unless an element around or inside it has the same label. In Compose
+  apps this gives icon buttons their name: the button has it as `label`, and `ui_tap_text` and `ui_wait` find it by `text`.
+- `compact` leaves out the texts that are already part of a button's `label`.
+- `behind` in a reading of an open menu or dialog: `title`, `labels` and `seen_s_ago` of the page it covers, as ADAPT last
+  read it. Entries of `windows` carry Android's window `id`.
+- `tap` and `ui_tap_text` accept `hold_ms` (press and hold, up to 15000) and `count: 2` (double tap, default display only).
+  The result has `held_ms` or `taps`. Both work in `run_steps`.
+- `ui_tap_text` accepts `require` and `forbid`, lists of up to 8 texts that must or must not be on the screen. They are
+  checked in the reading that finds the element. New error code `ui_condition_not_met`, with `missing` and `found`.
+- `device_info` adds `screen.current` (width and height in the present rotation), `screen.rotation` in degrees and, on
+  foldables, `fold_state`.
+- The tools that act on the phone accept `agent`, a name for one of several agents in the same session. The phone's lease
+  then belongs to that agent, and `device_busy` carries `held_by.agent`.
+- `observe` compares up to 500 nodes to decide that the screen has settled, and still returns up to 80.
+
 ## API 1.4
 
 - `type` pastes text that Android's virtual keyboard cannot type, such as emoji and Chinese, and puts the clipboard back.

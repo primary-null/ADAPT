@@ -4,6 +4,26 @@ User-visible changes to the `adapt` CLI and its MCP server. ADAPT is alpha: comm
 change between releases. The release workflow publishes the section for the tagged version as the
 GitHub release notes.
 
+## 0.10.0
+
+### Added
+
+- **Press and hold, and double tap.** The MCP tools `tap` and `ui_tap_text` take `hold_ms` and `count: 2`, also in saved
+  flows.
+- **Tap only when the screen is right.** `ui_tap_text` takes `require` and `forbid`: texts that must, or must not, be on
+  the screen. If they do not match, nothing is tapped.
+- **See whether a control is on, selected or switched off** in `ui_summary`. `ui_tap_text` warns when it tapped a control
+  that is switched off.
+- **Know which page is under an open menu or dialog.** The reading names the page that was there before.
+- **Longer screen lists.** `ui_summary` says how many elements the screen has and lists up to 500 with `max_nodes`.
+- **The current screen size, rotation and fold state** in `device_info`.
+- **Several agents in one session can take turns on a phone** by giving their names with `agent`.
+
+### Fixed
+
+- Icon buttons in Jetpack Compose apps now have their name in `ui_summary`, and `ui_tap_text` finds them by it.
+- After an action, ADAPT compares up to 500 elements while waiting for the screen to settle.
+
 ## 0.9.0
 
 ### Added

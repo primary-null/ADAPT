@@ -494,6 +494,15 @@ public final class AdaptUiBridge {
         nj.put("long", longClickable);
         nj.put("check", checkable);
         nj.put("edit", editable);
+        if (!node.isEnabled()) {
+            nj.put("enabled", false);
+        }
+        if (node.isChecked()) {
+            nj.put("checked", true);
+        }
+        if (node.isSelected()) {
+            nj.put("selected", true);
+        }
         nj.put("bounds", rect(bounds));
         nj.put("w", windowIndex);
         return nj;

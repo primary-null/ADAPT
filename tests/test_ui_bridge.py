@@ -344,7 +344,7 @@ def test_active_system_window_is_read():
 def test_filtering_matches_parse_ui_summary_rules():
     payload = {"ok": True, "windows": [_win(active=True)], "nodes": [
         _node("", cls="android.widget.FrameLayout"),                       # unlabeled, not interactive
-        _node("Group", cls="android.view.ViewGroup"),                       # labeled container, not interactive
+        _node("Group", cls="android.view.ViewGroup"),                       # labeled container: may name a button
         _node("", cls="android.widget.EditText"),                           # editable by class
         _node("", cls="com.example.Field", edit=True),                      # editable by flag
         _node("", cls="android.widget.CheckBox", check=True),               # checkable
@@ -354,7 +354,7 @@ def test_filtering_matches_parse_ui_summary_rules():
         _node("orphan", w=7, click=True),                                   # unknown window
     ]}
     nodes = ui_bridge.convert(payload)["nodes"]
-    assert [n["class"] for n in nodes] == ["android.widget.EditText", "com.example.Field", "android.widget.CheckBox",
+    assert [n["class"] for n in nodes] == ["android.view.ViewGroup", "android.widget.EditText", "com.example.Field", "android.widget.CheckBox",
                                            "android.widget.TextView"]
     assert nodes[-1]["text"] == "padded" and nodes[-1]["content_desc"] == "desc"
     assert nodes[-1]["resource_id"] == "com.example:id/x"

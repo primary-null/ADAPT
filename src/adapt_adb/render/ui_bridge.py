@@ -21,13 +21,14 @@ from typing import Any
 from adapt_adb import helper_jar
 from adapt_adb.helper_jar import HelperBundle
 from adapt_adb.render.ui_summary import (
-    _CONTAINER_CLASSES,
     _TEXT_DECODE,
     UiDumpError,
     _validate_display,
-    add_inner_labels,
+    arrange,
     find_automation_holder,
+    is_layout,
     make_tree,
+    node_state,
 )
 
 RESOURCE = Path(__file__).resolve().parents[1] / "resources" / "ui_bridge"
@@ -175,7 +176,7 @@ def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False)
     """Turn the helper's JSON into ADAPT's ui_summary shape.
 
     Nodes keep the fields `parse_ui_summary` gives (text, content_desc, resource_id, class,
-    clickable, bounds, center) plus `window`, an index into `windows`. The active window's nodes
+    clickable, bounds, center and any state) plus `window`, an index into `windows`. The active window's nodes
     come first, then the other app windows (split screen, freeform) in the order Android lists
     them, so a screen with one app reads like `uiautomator dump` did.
     """
@@ -189,7 +190,7 @@ def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False)
         kind = _text(win.get("type")) or "unknown"
         active = win.get("active") is True
         read = active or kind in _READ_WINDOW_TYPES
-        entry: dict[str, Any] = {"index": index, "type": kind, "package": _text(win.get("package"))[:200],
+        entry: dict[str, Any] = {"index": index, **({"id": win["id"]} if type(win.get("id")) is int else {}), "type": kind, "package": _text(win.get("package"))[:200],
                                  "title": _text(win.get("title"))[:200], "active": active, "read": read}
         bounds = _bounds(win.get("bounds"))
         if bounds is not None:
@@ -203,7 +204,7 @@ def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False)
         raise UiDumpError("no_window", "ADAPT's screen reader found no active window to read.")
 
     parents, scrollable = _numbers(payload.get("parents")), _numbers(payload.get("scrollable"))
-    ranked: list[tuple[tuple[int, int], int, dict[str, Any], int]] = []
+    ranked: list[tuple[tuple[int, int], int, dict[str, Any], int, bool]] = []
     for position, raw in enumerate(raw_nodes):
         if not isinstance(raw, dict) or type(raw.get("w")) is not int or raw["w"] not in order:
             continue
@@ -217,19 +218,20 @@ def convert(payload: dict[str, Any], max_nodes: int = 80, *, tree: bool = False)
         interactive = clickable or raw.get("long") is True or raw.get("check") is True or editable
         if not interactive and not (text or content_desc):
             continue
-        if not interactive and cls_name in _CONTAINER_CLASSES:
-            continue
         x1, y1, x2, y2 = parsed
         node = {"text": text, "content_desc": content_desc, "resource_id": _text(raw.get("id")), "class": cls_name,
                 "clickable": clickable, "bounds": [x1, y1, x2, y2], "center": [(x1 + x2) // 2, (y1 + y2) // 2],
-                "window": raw["w"]}
-        ranked.append((order[raw["w"]], position, node, raw["i"] if type(raw.get("i")) is int else -1))
+                "window": raw["w"],
+                **node_state(enabled=raw.get("enabled") is not False, checkable=raw.get("check") is True,
+                             checked=raw.get("checked") is True, selected=raw.get("selected") is True,
+                             long_clickable=raw.get("long") is True)}
+        # An element without a number (an unreadable answer) gets one of its own: it holds nothing.
+        element = raw["i"] if type(raw.get("i")) is int else -1 - position
+        ranked.append((order[raw["w"]], position, node, element, is_layout(cls_name, interactive)))
     ranked.sort(key=lambda item: (item[0], item[1]))
-    kept = ranked[:max(0, max_nodes)]
-    nodes = [item[2] for item in kept]
-    holding = make_tree([item[3] for item in kept], parents, scrollable)
-    add_inner_labels(nodes, holding)
-    return {**({"tree": holding} if tree else {}), "nodes": nodes, "source": "helper", "window_count": sum(1 for w in windows if w["read"]), "windows": windows}
+    holding = make_tree([], parents, scrollable)
+    listed = arrange([item[2:] for item in ranked], holding, max_nodes, cut_short=payload.get("truncated") is True)
+    return {**({"tree": holding} if tree else {}), **listed, "source": "helper", "window_count": sum(1 for w in windows if w["read"]), "windows": windows}
 
 
 def capture_with_helper(adb_path: Path, serial: str, runner: Any, *, max_nodes: int = 80,

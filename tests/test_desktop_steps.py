@@ -71,7 +71,8 @@ class Screen:
     def __call__(self, adb_path: Path, serial: str, **kwargs: Any) -> dict[str, Any]:
         self.seen.append(kwargs)
         nodes = self.screens.pop(0) if len(self.screens) > 1 else self.screens[0]
-        read: dict[str, Any] = {"nodes": nodes, "windows": [{"package": PKG}], "source": "helper"}
+        read: dict[str, Any] = {"nodes": nodes, "windows": [{"package": PKG}], "source": "helper", "total": len(nodes),
+                                "truncated": False, "tree": {"ids": list(range(len(nodes))), "parents": [], "scrollable": []}}
         if kwargs.get("geometry"):
             read["geometry"] = {"screen": [0, 0, 800, 1200], "window": [0, 0, 800, 1200], "scrollables": []}
         return read

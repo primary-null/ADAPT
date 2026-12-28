@@ -58,9 +58,9 @@ Each step has a `tool` and its `args`, and may have a `label`, an `expect` and a
 | `app_launch` | `package`, optional `activity`, `wait` |
 | `app_stop`, `app_state` | `package` |
 | `app_open_link` | `uri`, optional `package` |
-| `ui_tap_text` | `text` or `resource_id`, optional `match`, `near`, `index`, `scroll_to` |
+| `ui_tap_text` | `text` or `resource_id`, optional `match`, `near`, `index`, `scroll_to`, `hold_ms`, `count`, `require`, `forbid` |
 | `ui_wait` | `text` or `resource_id`, optional `match`, `near`, `gone`, `timeout_s` (1 to 55) |
-| `tap` | `x`, `y` |
+| `tap` | `x`, `y`, optional `hold_ms`, `count` |
 | `pinch` | `x`, `y`, `start_distance`, `end_distance` in pixels, optional `duration_ms` |
 | `swipe` | `x1`, `y1`, `x2`, `y2`, optional `duration_ms`, `fingers` (1 or 2) |
 | `key` | One `key` or an ordered `keys` array, optional `repeat`. For example, `["TAB", "CTRL+C"]` sends Tab, then Ctrl+C. |
@@ -73,6 +73,13 @@ on phones with different screen sizes; `tap`, `swipe` and `pinch` use fixed coor
 
 `near` picks one of several elements with the same name by a label beside it:
 `"text": "Edit", "near": "Work"` is the Edit button in the row that says Work.
+
+`hold_ms` presses and holds for that many milliseconds (up to 15000), and `"count": 2` is a
+double tap. Use one or the other.
+
+`require` and `forbid` are lists of texts that must, or must not, be on the screen before the
+tap. `"text": "Delete", "require": ["Test item"]` deletes only while Test item is showing;
+otherwise the step fails and nothing is tapped.
 
 `expect` waits after the step until an element shows, or with `"gone": true` until
 it disappears. It takes `text` or `resource_id`, optional `match` and `near`, and `timeout_s`

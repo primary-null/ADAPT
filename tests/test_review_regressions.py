@@ -298,7 +298,7 @@ def test_f8_failed_device_probe_and_unknown_lock(monkeypatch: pytest.MonkeyPatch
     )
     assert tool_device_info()["error"] == "adb_probe_failed"
 
-    outputs = iter(["Pixel\n", "34\n", "14\n", "1080x2400\n", "420\n", "unrecognized\n"])
+    outputs = iter(["Pixel\n", "34\n", "14\n", "1080x2400\n", "420\n", "unrecognized\n", "", "", "", ""])
     monkeypatch.setattr(
         "adapt_adb.mcp.tools.run_adb",
         lambda *a, **k: subprocess.CompletedProcess(a[1], 0, next(outputs), ""),

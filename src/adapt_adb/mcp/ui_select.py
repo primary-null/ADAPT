@@ -8,7 +8,7 @@ from __future__ import annotations
 import difflib
 from typing import Any
 
-from adapt_adb.render.ui_summary import ancestors
+from adapt_adb.render.ui_summary import STATE_KEYS, ancestors
 
 # How `text` or `resource_id` is compared. `contains` ignores case too.
 MATCH_MODES = ("exact", "ignore_case", "contains")
@@ -121,8 +121,19 @@ def suggest(nodes: list[dict[str, Any]], text: str | None, resource_id: str | No
 
 
 def signature(nodes: list[dict[str, Any]]) -> tuple[Any, ...]:
-    """What makes two reads of the screen the same: every node's labels, class and place."""
-    return tuple((n["text"], n["content_desc"], n["resource_id"], n["class"], tuple(n["bounds"])) for n in nodes)
+    """What makes two reads of the screen the same: every node's labels, class, place and state."""
+    return tuple((n["text"], n["content_desc"], n["resource_id"], n["class"], tuple(n["bounds"]), *(n.get(key) for key in STATE_KEYS))
+                 for n in nodes)
+
+
+def unmet(nodes: list[dict[str, Any]], require: list[str], forbid: list[str]) -> tuple[list[str], list[str]]:
+    """(words of `require` no label on the screen contains, words of `forbid` one does); any case."""
+    labels = [str(n.get(key, "")).casefold() for n in nodes for key in ("text", "content_desc", "label")]
+
+    def shown(words: str) -> bool:
+        return any(words.casefold() in label for label in labels)
+
+    return [words for words in require if not shown(words)], [words for words in forbid if shown(words)]
 
 
 def _area(box: list[int]) -> int:

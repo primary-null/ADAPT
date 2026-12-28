@@ -5,11 +5,16 @@ A tool that acts on the phone first takes that phone's lease; while another live
 the call is refused with `device_busy` before any adb command reaches the phone. Read-only tools
 never take or check a lease.
 
+Agents that share one session (a lead and its subagents) share its `adapt mcp` process too. An
+acting call may therefore name its `agent`: the lease then belongs to that agent, and a call in the
+same session under another name, or none, is refused while it lasts. A named agent may take over a
+lease the session holds without a name, so a lead can hand the phone to an agent at once.
+
 Files (per-user state directory, `leases/`):
 
 - `<key>.json`: the lease. `<key>` is the first 16 hex digits of SHA-256 of the phone key (the
   hardware serial when known), so no serial or address appears in a file name. Contents: holder id
-  (random per server), pid, client name and version from the MCP `initialize`, `started_at`,
+  (random per server), pid, the agent's name if it gave one, client name and version from the MCP `initialize`, `started_at`,
   `last_used` and `expires_at` (Unix seconds). No serial, transport name or address is written.
 - `<key>.lock`: an empty file that is never deleted. Every read-decide-write of the lease happens
   while holding an OS byte-range lock on it (`msvcrt.locking` on Windows, `flock` elsewhere). The
@@ -199,9 +204,12 @@ class Holder:
     client: str
     since: str
     expires_in_s: int
+    agent: str = ""
+    same_session: bool = False
 
     def as_dict(self) -> dict[str, Any]:
-        return {"client": self.client, "since": self.since, "expires_in_s": self.expires_in_s}
+        return {"client": self.client, **({"agent": self.agent} if self.agent else {}), "since": self.since,
+                "expires_in_s": self.expires_in_s}
 
 
 def _iso(stamp: Any) -> str:
@@ -275,10 +283,11 @@ class LeaseManager:
             return None
         return record if isinstance(record, dict) else None
 
-    def _record(self, now: float, started_at: float, hold_s: float) -> dict[str, Any]:
+    def _record(self, now: float, started_at: float, hold_s: float, agent: str = "") -> dict[str, Any]:
         return {
             "holder": self.holder_id,
             "pid": self.pid,
+            **({"agent": agent} if agent else {}),
             "client": {"name": self.client_name, "version": self.client_version},
             "started_at": started_at,
             "last_used": now,
@@ -329,14 +338,15 @@ class LeaseManager:
         label = f"{name} {version}".strip()
         expires = record.get("expires_at")
         remaining = int(max(0, expires - now) + 0.999) if isinstance(expires, (int, float)) else self.ttl_s
-        return Holder(client=label, since=_iso(record.get("started_at")), expires_in_s=int(remaining))
+        return Holder(client=label, since=_iso(record.get("started_at")), expires_in_s=int(remaining),
+                      agent=clean_client_text(record.get("agent")), same_session=record.get("holder") == self.holder_id)
 
     # -- operations -------------------------------------------------------
 
-    def acquire(self, phone_key: str, *, call_s: float = DEFAULT_CALL_SECONDS) -> Holder | None:
-        """Take or renew this phone's lease for a call of up to `call_s` seconds.
+    def acquire(self, phone_key: str, *, call_s: float = DEFAULT_CALL_SECONDS, agent: str = "") -> Holder | None:
+        """Take or renew this phone's lease for a call of up to `call_s` seconds, for `agent` if named.
 
-        Returns None when this session now holds it, or the other live holder (nothing changed).
+        Returns None when this session (and agent) now holds it, or the other live holder (nothing changed).
         Raises OSError when the lease folder cannot be used, `LeaseLockTimeout` when another
         server kept the lock for too long.
         """
@@ -347,15 +357,18 @@ class LeaseManager:
             now = self.clock()
             record = self._read(path)
             if record is not None and record.get("holder") == self.holder_id:
+                held_by = clean_client_text(record.get("agent"))
+                if held_by not in ("", agent) and self._is_live(record, now, max_hold_s=self._max_hold(hold_s)):
+                    return self._holder(record, now)
                 started = record.get("started_at")
-                started = started if isinstance(started, (int, float)) else now
-                self._replace(path, self._record(now, started, hold_s))
+                started = started if held_by == agent and isinstance(started, (int, float)) else now
+                self._replace(path, self._record(now, started, hold_s, agent))
             elif record is not None and self._is_live(record, now, max_hold_s=self._max_hold(hold_s)):
                 return self._holder(record, now)
             elif path.exists():
-                self._replace(path, self._record(now, now, hold_s))  # expired, ended or unreadable: take over
+                self._replace(path, self._record(now, now, hold_s, agent))  # expired, ended or unreadable: take over
             else:
-                self._write_new(path, self._record(now, now, hold_s))
+                self._write_new(path, self._record(now, now, hold_s, agent))
         with self._mutex:
             self._held.add(phone_key)
             if not self._atexit_registered:
@@ -380,7 +393,7 @@ class LeaseManager:
                 now = self.clock()
                 started = record.get("started_at")
                 started = started if isinstance(started, (int, float)) else now
-                self._replace(path, self._record(now, started, self.ttl_s))
+                self._replace(path, self._record(now, started, self.ttl_s, clean_client_text(record.get("agent"))))
         except (OSError, LeaseLockTimeout):
             _LOG.warning("Could not renew a device lease; it expires on its own.")
 

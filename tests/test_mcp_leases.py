@@ -304,7 +304,8 @@ def adb(monkeypatch: pytest.MonkeyPatch) -> FakeAdb:
     monkeypatch.setattr(mcp_tools, "resolve_adb", lambda: Path("adb"))
     monkeypatch.setattr(mcp_tools, "list_connected_devices", lambda *a, **k: [dict(d) for d in fake.listed])
     monkeypatch.setattr(mcp_tools, "run_adb", fake.run_adb)
-    monkeypatch.setattr(mcp_tools, "capture_ui_summary", lambda *a, **k: {"nodes": [], "node_count": 0})
+    monkeypatch.setattr(mcp_tools, "capture_ui_summary", lambda *a, **k: {
+        "nodes": [], "total": 0, "truncated": False, "tree": {"ids": [], "parents": [], "scrollable": []}})
     monkeypatch.setattr(mcp_tools, "capture_screenshot_jpeg", lambda *a, **k: ("AAAA", {"width": 1, "height": 1}))
     return fake
 
@@ -398,6 +399,42 @@ def test_need_device_refusal_takes_no_lease(tmp_path: Path, adb: FakeAdb) -> Non
     m = manager(tmp_path, "A")
     assert payload(dispatch_tool_call("tap", {"x": 1, "y": 2}, leases=m))["error"] == "need_device"
     assert m.held_keys == frozenset()
+
+
+def test_named_agents_of_one_session_take_turns(tmp_path: Path, adb: FakeAdb) -> None:
+    from adapt_adb.mcp.server import dispatch_tool_call
+
+    clock = Clock()
+    session, other = manager(tmp_path, "A", clock), manager(tmp_path, "B", clock)
+
+    def tap(leases: L.LeaseManager = session, **named: str) -> Any:
+        return payload(dispatch_tool_call("tap", {"x": 1, "y": 2, "device": SERIAL, **named}, leases=leases))
+
+    assert tap()["ok"] and tap(agent="carbon")["ok"]  # the lead hands the phone over at once
+    acted = len(adb.acted())
+    for refused in (tap(), tap(agent="neon")):
+        assert refused["error"] == "device_busy" and refused["held_by"]["agent"] == "carbon"
+        assert refused["message"].startswith("Agent carbon of this session is using this phone")
+    assert "agent carbon" in tap(other)["message"] and len(adb.acted()) == acted
+    clock.now += L.LEASE_TTL_SECONDS - 1
+    assert tap(agent="carbon")["ok"]  # still its own, and renewed
+    clock.now += L.LEASE_TTL_SECONDS - 1
+    assert tap(agent="neon")["error"] == "device_busy"
+    clock.now += 2
+    assert tap(agent="neon")["ok"]
+    session.release_all()
+    assert tap(other)["ok"]
+
+
+def test_the_name_reaches_no_tool_and_is_checked(tmp_path: Path, adb: FakeAdb) -> None:
+    from adapt_adb.mcp.server import dispatch_tool_call
+
+    for name, args in (("key", {"key": "BACK"}), ("swipe", {"x1": 1, "y1": 2, "x2": 3, "y2": 4})):
+        assert not dispatch_tool_call(name, {**args, "device": SERIAL, "agent": "carbon"}, leases=manager(tmp_path, "A")).is_error
+    for bad in ("", "-x", "a\nb", "x" * 41):
+        assert payload(dispatch_tool_call("key", {"key": "BACK", "device": SERIAL, "agent": bad}))["error"] == "invalid_params"
+    advertised = {t["name"] for t in mcp_tools.TOOL_SCHEMAS if "agent" in t["inputSchema"]["properties"]}
+    assert advertised == LEASED_TOOLS
 
 
 def test_two_sdk_sessions_and_release_on_shutdown(tmp_path: Path, adb: FakeAdb) -> None:

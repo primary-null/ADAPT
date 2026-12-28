@@ -3,7 +3,7 @@
   "kind": "actual_offline_cli_capture",
   "project": {
     "name": "adapt-adb",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "license": "MIT"
   },
   "command": {
@@ -55,7 +55,7 @@
   },
   "source": {
     "tree": "src/adapt_adb/**/*.py",
-    "tree_sha256": "adbc60879a97220e95d1b9aa78dc8075641a00c0f2a340654caaccfe5059d526",
+    "tree_sha256": "c2f163fb91d8b5c88dce55c7b09d23f6605f81cdc1a4d6863f9b391ec126110d",
     "key_files": [
       {
         "path": "src/adapt_adb/android_support.py",
@@ -71,7 +71,7 @@
       },
       {
         "path": "pyproject.toml",
-        "sha256": "7690137578b507f34073ebd262ceb39fd08b0e8a8bd403b593aace4336a4ede3"
+        "sha256": "e96558cf47c297a6dca82812c80fede1723916a95146a73dec7950f4c36ff660"
       }
     ]
   },
@@ -82,7 +82,7 @@
       "docs/assets/cli-android-versions-rendered.svg"
     ]
   },
-  "python": "3.12",
+  "python": "3.11",
   "generator": "scripts/build_showcase.py",
   "notes": [
     "Output was not edited; the .txt is exactly this stdout with LF line endings.",

@@ -58,6 +58,8 @@ def _problem(tool: Any, args: Mapping[str, Any], package: str) -> str | None:
     if tool not in ALLOWED_TOOLS:
         named = f"`{tool}`" if tool in ALLOWED_STEP_TOOLS else "This tool"
         return f"{named} cannot run in a test window. Use one of: {', '.join(ALLOWED_TOOLS)}."
+    if tool == "ui_tap_text" and args.get("count", 1) != 1:
+        return "A double tap (`count`) works on the phone's own screen, not in a test window. Remove `count`."
     if tool == "app_launch":
         if args.get("package") != package:
             return f"`app_launch` may only open {package}, the app under test."
@@ -190,7 +192,7 @@ def _on_display(tool: str, args: Mapping[str, Any], display: int) -> dict[str, A
         return cli_flow._mcp_tools().tool_type(device=args.get("device"), text=args["text"], display=display,
                                                **cli_flow._pick(args, "char_delay_ms"))
     if tool == "ui_tap_text":
-        wanted = cli_flow._pick(args, "text", "resource_id", "match", "near", "index", "scroll_to")
+        wanted = cli_flow._pick(args, *cli_flow.TAP_TEXT_ARGS)
         return cli_flow._agent_tools().tool_ui_tap_text(device=args.get("device"), display=display, **wanted)
     if tool == "ui_wait":
         return _wait(args, display)

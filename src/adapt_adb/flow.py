@@ -43,6 +43,7 @@ MAX_PAUSE_MS = 10000
 MAX_TYPE_TEXT_CHARS = 2000
 MAX_UI_WAIT_SECONDS = 55
 MAX_UI_TAP_INDEX = 499
+MAX_SCREEN_WORDS = 8  # texts `require` or `forbid` may list
 MAX_DEVICE_LENGTH = 128
 MAX_VARIABLE_VALUE_CHARS = 4096
 MAX_VARIABLES = 64
@@ -428,6 +429,22 @@ def _check_coord(
     return int(val)
 
 
+def _check_press(args: Mapping[str, Any], *, prefix: str, step_index: int, step_label: str | None, step_tool: str) -> dict[str, int]:
+    """`hold_ms` and `count` of a tap, when given."""
+    out: dict[str, int] = {}
+    for name, maximum in (("hold_ms", touch.MAX_HOLD_MS), ("count", touch.MAX_TAPS)):
+        if name not in args:
+            continue
+        if not _is_int(args[name]) or not 1 <= args[name] <= maximum:
+            raise FlowValidationError("invalid_params", f"{prefix}: `{name}` must be an integer from 1 to {maximum}.",
+                                      step_index=step_index, step_label=step_label, step_tool=step_tool)
+        out[name] = args[name]
+    if "hold_ms" in out and out.get("count", 1) != 1:
+        raise FlowValidationError("invalid_params", f"{prefix}: pass either `hold_ms` or `count`, not both.",
+                                  step_index=step_index, step_label=step_label, step_tool=step_tool)
+    return out
+
+
 def _check_package_arg(
     value: Any,
     *,
@@ -538,10 +555,11 @@ def _validate_tool_args(
         out["device"] = step_dev
 
     if tool == "tap":
-        _check_arg_keys(args, allowed=("x", "y"), required=("x", "y"), prefix=prefix,
+        _check_arg_keys(args, allowed=("x", "y", "hold_ms", "count"), required=("x", "y"), prefix=prefix,
                         step_index=step_index, step_label=step_label, step_tool=tool)
         out["x"] = _check_coord(args, "x", prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
         out["y"] = _check_coord(args, "y", prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
+        out.update(_check_press(args, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool))
 
     elif tool == "swipe":
         _check_arg_keys(args, allowed=("x1", "y1", "x2", "y2", "duration_ms", "fingers"), required=("x1", "y1", "x2", "y2"),
@@ -736,8 +754,19 @@ def _validate_tool_args(
         out["text"] = text_val
 
     elif tool == "ui_tap_text":
-        _check_arg_keys(args, allowed=("text", "resource_id", "match", "near", "index", "scroll_to"), required=(), prefix=prefix,
-                        step_index=step_index, step_label=step_label, step_tool=tool)
+        _check_arg_keys(args, allowed=("text", "resource_id", "match", "near", "index", "scroll_to", "hold_ms", "count", "require", "forbid"),
+                        required=(), prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool)
+        out.update(_check_press(args, prefix=prefix, step_index=step_index, step_label=step_label, step_tool=tool))
+        for name in ("require", "forbid"):
+            if name not in args:
+                continue
+            if not isinstance(args[name], list) or not 1 <= len(args[name]) <= MAX_SCREEN_WORDS:
+                raise FlowValidationError("invalid_params", f"{prefix}: `{name}` must be a list of 1 to {MAX_SCREEN_WORDS} texts.",
+                                          step_index=step_index, step_label=step_label, step_tool=tool)
+            out[name] = [_validate_selector_dict(
+                {"text": words}, prefix=f"{prefix} `{name}`", allow_placeholders=allow_placeholders,
+                declared_variables=declared_variables, step_index=step_index, step_label=step_label, step_tool=tool)[0]
+                for words in args[name]]
         sel_text, sel_rid = _validate_selector_dict(
             args,
             prefix=prefix,
@@ -1304,6 +1333,12 @@ def bind_flow(
                     step_label=label,
                     step_tool=tool,
                 )
+            elif isinstance(arg_val, list):
+                bound_args[arg_key] = [
+                    _substitute_string(item, given, declared_variables=declared_set, context=f"{prefix} `{arg_key}`",
+                                       step_index=idx, step_label=label, step_tool=tool) if isinstance(item, str) else item
+                    for item in arg_val
+                ] if arg_key in ("require", "forbid") else arg_val
             else:
                 bound_args[arg_key] = arg_val
         new_step: dict[str, Any] = {"tool": tool, "args": bound_args}
@@ -1400,7 +1435,7 @@ class _TaggedErrorDict(dict[str, Any]):
 # ADAPT's own error codes and the transport name. Never typed text, so a short text such as "1" that
 # happens to occur in one must not break it.
 _CODE_KEYS = frozenset({"error", "device"})
-_FREE_TEXT_ARGS = frozenset({"text", "near", "resource_id", "uri"})
+_FREE_TEXT_ARGS = frozenset({"text", "near", "resource_id", "uri", "require", "forbid"})
 
 
 def _longest_first(secrets: Sequence[str]) -> list[str]:

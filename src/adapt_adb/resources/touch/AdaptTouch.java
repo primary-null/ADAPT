@@ -12,11 +12,12 @@ import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * ADAPT's two-finger touch, run as the shell user through app_process.
+ * ADAPT's two-finger touch and double tap, run as the shell user through app_process.
  *
- * Android's own `input` command moves one finger. This helper puts two fingers down, moves each
- * along a straight line and lifts them, the way `input swipe` does for one. It knows nothing
- * else: no keys, no text, no files, no settings, no screen reading.
+ * Android's own `input` command moves one finger, and two of its taps come too far apart to count
+ * as a double tap. This helper puts two fingers down, moves each along a straight line and lifts
+ * them, or taps one place twice. It knows nothing else: no keys, no text, no files, no settings,
+ * no screen reading.
  *
  * No touch stays behind. The gesture always ends with the last finger up, or with a cancel when
  * anything goes wrong; a watchdog cancels and ends the process if injecting ever hangs. The
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * Usage:
  *   app_process -Djava.class.path=JAR / org.adaptadb.touch.AdaptTouch move DISPLAY DURATION_MS AX1 AY1 AX2 AY2 BX1 BY1 BX2 BY2
+ *   app_process -Djava.class.path=JAR / org.adaptadb.touch.AdaptTouch doubletap DISPLAY X Y
  */
 public final class AdaptTouch {
     static final String MARKER = "ADAPT_TOUCH ";
@@ -35,6 +37,9 @@ public final class AdaptTouch {
     static final int MAX_DURATION_MS = 5000;
     static final int STEP_MS = 8;
     static final int GRACE_MS = 3000;
+    // Android counts a second touch as a double tap from 40 to 300 ms after the first one is lifted.
+    static final int TAP_MS = 40;
+    static final int TAP_GAP_MS = 100;
     // InputManager.INJECT_INPUT_EVENT_MODE_*
     static final int ASYNC = 0;
     static final int WAIT_FOR_FINISH = 2;
@@ -47,12 +52,14 @@ public final class AdaptTouch {
     private static int deviceId;
     private static long downTime;
     private static volatile boolean down;
+    private static volatile int fingers = 2;
     private static final float[] LAST = new float[4];
 
     private AdaptTouch() { }
 
     public static void main(String[] args) {
         boolean move = args.length == 11 && "move".equals(args[0]);
+        boolean doubleTap = args.length == 4 && "doubletap".equals(args[0]);
         int[] n = new int[args.length];
         try {
             for (int i = 1; i < args.length; i++) {
@@ -60,13 +67,14 @@ public final class AdaptTouch {
             }
         } catch (NumberFormatException e) {
             move = false;
+            doubleTap = false;
         }
-        if (!move || n[1] != 0 || n[2] < 1 || n[2] > MAX_DURATION_MS) {
+        if (!(move || doubleTap) || n[1] != 0 || (move && (n[2] < 1 || n[2] > MAX_DURATION_MS))) {
             end(EXIT_USAGE, "usage");
             return;
         }
         display = n[1];
-        startWatchdog(n[2] + GRACE_MS);
+        startWatchdog((move ? n[2] : 0) + GRACE_MS);
         try {
             if (Looper.getMainLooper() == null) {
                 Looper.prepareMainLooper();
@@ -78,13 +86,14 @@ public final class AdaptTouch {
                 end(EXIT_FAILED, "failed display_size");
                 return;
             }
-            for (int i = 3; i < 11; i++) {
-                if (n[i] < 0 || n[i] >= size[(i + 1) % 2]) {
+            int first = move ? 3 : 2; // where the x, y pairs start
+            for (int i = first; i < n.length; i++) {
+                if (n[i] < 0 || n[i] >= size[(i - first) % 2]) {
                     end(EXIT_OFF_SCREEN, "off_screen " + size[0] + " " + size[1]);
                     return;
                 }
             }
-            end(EXIT_OK, "ok " + gesture(n));
+            end(EXIT_OK, "ok " + (move ? gesture(n) : doubleTap(n[2], n[3])));
         } catch (Throwable t) {
             cancel();
             end(EXIT_FAILED, "failed " + describe(t));
@@ -124,6 +133,38 @@ public final class AdaptTouch {
         return moves;
     }
 
+    /** One finger down and up twice on the same place; returns the milliseconds between the touches. */
+    private static long doubleTap(int x, int y) throws Exception {
+        long lifted = 0;
+        long gap = 0;
+        fingers = 1;
+        LAST[0] = x;
+        LAST[1] = y;
+        try {
+            for (int tap = 0; tap < 2; tap++) {
+                if (tap > 0) {
+                    Thread.sleep(TAP_GAP_MS);
+                }
+                synchronized (GESTURE) {
+                    downTime = SystemClock.uptimeMillis();
+                    gap = downTime - lifted;
+                    down = true;
+                    send(MotionEvent.ACTION_DOWN, 1, ASYNC);
+                }
+                Thread.sleep(TAP_MS);
+                synchronized (GESTURE) {
+                    // Waiting for the app after the first tap could make the second one too late.
+                    lifted = SystemClock.uptimeMillis();
+                    send(MotionEvent.ACTION_UP, 1, tap == 0 ? ASYNC : WAIT_FOR_FINISH);
+                    down = false;
+                }
+            }
+        } finally {
+            cancel();
+        }
+        return gap;
+    }
+
     private static void place(int[] n, float part) {
         for (int i = 0; i < 2; i++) {
             LAST[i] = n[3 + i] + (n[5 + i] - n[3 + i]) * part;
@@ -139,17 +180,17 @@ public final class AdaptTouch {
             }
             down = false;
             try {
-                send(MotionEvent.ACTION_CANCEL, 2, ASYNC);
+                send(MotionEvent.ACTION_CANCEL, fingers, ASYNC);
             } catch (Throwable ignored) {
                 // The input service itself is gone; there is nothing left to tell.
             }
         }
     }
 
-    private static void send(int action, int fingers, int mode) throws Exception {
-        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[fingers];
-        MotionEvent.PointerCoords[] at = new MotionEvent.PointerCoords[fingers];
-        for (int i = 0; i < fingers; i++) {
+    private static void send(int action, int count, int mode) throws Exception {
+        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] at = new MotionEvent.PointerCoords[count];
+        for (int i = 0; i < count; i++) {
             ids[i] = new MotionEvent.PointerProperties();
             ids[i].id = i;
             ids[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
@@ -159,7 +200,7 @@ public final class AdaptTouch {
             at[i].pressure = 1f;
             at[i].size = 1f;
         }
-        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, fingers, ids, at, 0, 0,
+        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, count, ids, at, 0, 0,
                 1f, 1f, deviceId, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
             InputEvent.class.getMethod("setDisplayId", int.class).invoke(event, display);
@@ -221,7 +262,7 @@ public final class AdaptTouch {
                 // not wait for it: a second cancel is harmless, a missing one is not.
                 if (down) {
                     try {
-                        send(MotionEvent.ACTION_CANCEL, 2, ASYNC);
+                        send(MotionEvent.ACTION_CANCEL, fingers, ASYNC);
                     } catch (Throwable ignored) { }
                 }
                 end(EXIT_TIMEOUT, "timeout");

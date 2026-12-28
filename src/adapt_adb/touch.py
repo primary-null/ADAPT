@@ -1,4 +1,4 @@
-"""Bounded two-finger gestures (pinch, two-finger swipe) on the default display."""
+"""Bounded gestures `input` cannot make (pinch, two-finger swipe, double tap) on the default display."""
 
 from pathlib import Path
 
@@ -8,6 +8,8 @@ from adapt_adb.safety import match_agent_shell_shape
 MAX_DURATION_MS = 5000
 MIN_DISTANCE = 20
 MAX_DISTANCE = 5000
+MAX_HOLD_MS = 15000  # a long press is `input swipe` that stays in place, so it needs no helper
+MAX_TAPS = 2
 SWIPE_GAP = 240  # pixels between the fingers of a two-finger swipe
 RESOURCE = Path(__file__).resolve().parent / "resources" / "touch"
 ENTRY = "org.adaptadb.touch.AdaptTouch"
@@ -31,11 +33,16 @@ def swipe_points(x1: int, y1: int, x2: int, y2: int) -> tuple[int, ...]:
     return x1 - dx, y1 - dy, x2 - dx, y2 - dy, x1 + dx, y1 + dy, x2 + dx, y2 + dy
 
 
-def move_argv(bundle: helper_jar.HelperBundle, points: tuple[int, ...], duration_ms: int) -> list[str]:
-    args = [
-        "shell", "-T", "app_process", f"-Djava.class.path={bundle.remote_path}",
-        "/", ENTRY, "move", "0", str(duration_ms), *map(str, points),
-    ]
-    if match_agent_shell_shape(args) != "touch_move":
+def _argv(bundle: helper_jar.HelperBundle, shape: str, *words: object) -> list[str]:
+    args = ["shell", "-T", "app_process", f"-Djava.class.path={bundle.remote_path}", "/", ENTRY, *map(str, words)]
+    if match_agent_shell_shape(args) != shape:
         raise TouchArgumentsError("Gesture coordinates or duration are outside the supported range.")
     return args
+
+
+def move_argv(bundle: helper_jar.HelperBundle, points: tuple[int, ...], duration_ms: int) -> list[str]:
+    return _argv(bundle, "touch_move", "move", 0, duration_ms, *points)
+
+
+def double_tap_argv(bundle: helper_jar.HelperBundle, x: int, y: int) -> list[str]:
+    return _argv(bundle, "touch_double_tap", "doubletap", 0, x, y)

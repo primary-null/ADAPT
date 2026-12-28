@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from adapt_adb.failure_report import tag_payload
-from adapt_adb.mcp import agent_tools, ui_refs, ui_select
+from adapt_adb.mcp import agent_tools, ui_behind, ui_refs, ui_select
 from adapt_adb.mcp import tools as _t
 from adapt_adb.render import screenshot
 
@@ -26,7 +26,6 @@ FIRST_READ_SECONDS = 8.0
 # An app needs a moment to react before the first read, and to draw between two reads.
 START_DELAY_SECONDS = 0.2
 READ_GAP_SECONDS = 0.15
-MAX_OBSERVED_NODES = 80  # as ui_summary
 SCREENSHOT_MAX_DIMENSION = 1024
 SCREENSHOT_QUALITY = 80
 
@@ -49,14 +48,17 @@ def _pause(seconds: float) -> None:
 def settle(
     adb_path: Path, serial: str, *, allow_device_file: bool, first_read_s: float = FIRST_READ_SECONDS
 ) -> tuple[dict[str, Any], bool]:
-    """Read the UI until two reads in a row are equal: (the last read or its error payload, settled)."""
+    """Read the UI until two reads in a row are equal: (the last read or its error payload, settled).
+
+    Compare up to 500 nodes before limiting the returned list to 80.
+    """
     stop = _MONOTONIC() + SETTLE_SECONDS
     last: dict[str, Any] | None = None
     _pause(START_DELAY_SECONDS)
     while True:
         began = _MONOTONIC()
         read = agent_tools._ui_read(
-            adb_path, serial, allow_device_file=allow_device_file, max_nodes=MAX_OBSERVED_NODES,
+            adb_path, serial, allow_device_file=allow_device_file,
             deadline=began + first_read_s if last is None else stop,
             # The reader that just worked: a failing helper is not tried again for every read.
             backend=last.get("source") if last else None,
@@ -128,7 +130,10 @@ def _look(adb_path: Path, serial: str, mode: str, *, allow_device_file: bool) ->
                 raise
             except Exception:  # noqa: BLE001 - the UI reading itself is good
                 settled = False
-        return {"settled": settled, "settled_by": by, "ui": {**read, "nodes": ui_refs.assign(serial, read["nodes"])}}, None
+        read = ui_behind.add(serial, read)
+        nodes = read["nodes"][:_t.MAX_SUMMARY_NODES]
+        shown = {**read, "nodes": ui_refs.assign(serial, nodes), "truncated": read["truncated"] or len(read["nodes"]) > len(nodes)}
+        return {"settled": settled, "settled_by": by, "ui": shown}, None
     try:
         shot, settled = settle_picture(adb_path, serial)
     except (_t.CallCancelled, _t.SafetyError, _t.UnsafeAdbServerError):

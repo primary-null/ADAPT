@@ -244,11 +244,13 @@ def _build_tool(types: Any, name: str, description: str, inputs: dict[str, Any])
 
 
 def device_busy_payload(device: str, holder: mcp_leases.Holder) -> dict[str, Any]:
-    """The refusal for an acting call on a phone another MCP session holds; no command reached it."""
+    """The refusal for an acting call on a phone another session or agent holds; no command reached it."""
+    who = f"Agent {holder.agent} of this session" if holder.same_session else \
+        f"Another ADAPT session ({holder.client}{', agent ' + holder.agent if holder.agent else ''})"
     return tag_payload({
         "error": "device_busy",
         "message": (
-            f"Another ADAPT session ({holder.client}) is using this phone, so nothing was sent to it. Its lease "
+            f"{who} is using this phone, so nothing was sent to it. Its lease "
             f"ends about {holder.expires_in_s} s from now unless it acts again. Read-only tools still work."
         ),
         "device": device,
@@ -314,6 +316,7 @@ def dispatch_tool_call(
     if wrong:
         return refused("invalid_params", "Arguments do not match tool schema.", invalid_arguments=wrong)
     args = dict(raw_args)
+    agent = args.pop("agent", "")  # who is asking: for the phone's lease only, no tool sees it
     default_device = policy.default_device(name)
     if default_device is not None and "device" not in args and "devices" not in args:
         # The operator named exactly one target with --device: that is an explicit choice.
@@ -329,7 +332,7 @@ def dispatch_tool_call(
     claimed: dict[str, bool] = {}
     gate_token = None
     if leases is not None and name in LEASED_TOOLS:
-        gate_token = mcp_tools.set_lease_gate(partial(_lease_gate, leases, call_seconds(name, args), claimed))
+        gate_token = mcp_tools.set_lease_gate(partial(_lease_gate, leases, call_seconds(name, args), claimed, agent))
     cancel_token = mcp_tools.set_cancel_event(cancel)
     resolved_token = mcp_tools.reset_resolved_device()
     notes = notes or mcp_tools.CallNotes()
@@ -348,7 +351,7 @@ def dispatch_tool_call(
 
 
 def _lease_gate(
-    leases: mcp_leases.LeaseManager, seconds: float, claimed: dict[str, bool], adb_path: Any, record: dict[str, Any]
+    leases: mcp_leases.LeaseManager, seconds: float, claimed: dict[str, bool], agent: str, adb_path: Any, record: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Take the resolved phone's lease before the first command on it; a payload refuses the call.
 
@@ -357,7 +360,7 @@ def _lease_gate(
     key = mcp_tools.phone_key(adb_path, record)
     newly = key not in leases.held_keys
     try:
-        holder = leases.acquire(key, call_s=seconds)
+        holder = leases.acquire(key, call_s=seconds, agent=agent)
     except (OSError, mcp_leases.LeaseLockTimeout):
         # The lease folder is unusable: act without a lease rather than block every acting tool.
         _LOG.warning("Device lease unavailable; continuing without one.")
@@ -460,6 +463,7 @@ def _run_tool(
             device=args.get("device"),
             compact=bool(args.get("compact", False)),
             filter=args.get("filter"),
+            max_nodes=int(args.get("max_nodes", mcp_tools.MAX_SUMMARY_NODES)),
             allow_device_file=not policy.read_only,
         )
     elif name == "tap":
@@ -475,6 +479,8 @@ def _run_tool(
                 y=int(args["y"]),
                 device=args.get("device"),
                 display=args.get("display"),
+                hold_ms=args.get("hold_ms"),
+                count=int(args.get("count", 1)),
             )
     elif name == "swipe":
         missing = [k for k in ("x1", "y1", "x2", "y2") if k not in args]

@@ -250,7 +250,7 @@ def test_schemas_are_strict_and_snapshot_path_is_not_an_argument():
         assert schema["additionalProperties"] is False
     props = next(s for s in tools.TOOL_SCHEMAS if s["name"] == "dev_options_apply")["inputSchema"]["properties"]
     from adapt_adb.dev_profiles import PROFILE_NAMES
-    assert set(props) == {"device", "profile", "package", "options"} and props["profile"]["enum"] == list(PROFILE_NAMES)
+    assert set(props) == {"device", "profile", "package", "options", "agent"} and props["profile"]["enum"] == list(PROFILE_NAMES)
     result, payload = call("dev_options_apply", {"device": "SERIAL_A", "profile": "fast-ui", "snapshot": "/tmp/x.json"})
     assert result.is_error and payload["error"] == "invalid_params"
 

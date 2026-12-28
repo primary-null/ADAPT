@@ -27,13 +27,18 @@ import time
 from pathlib import Path
 from typing import Any
 
-from adapt_adb import dev_options, safety
+from adapt_adb import dev_options, flow, safety
 from adapt_adb.failure_guide import GUIDES
 from adapt_adb.failure_report import classify, tag_payload
 from adapt_adb.mcp import tools as _t
 from adapt_adb.mcp import ui_refs, ui_select
 from adapt_adb.mcp.access import mark_untrusted_device_text
-from adapt_adb.render.ui_summary import UiDumpUnavailableError, capture_ui_summary
+from adapt_adb.render.ui_summary import (
+    STATE_KEYS,
+    UiDumpUnavailableError,
+    capture_ui_summary,
+    is_disabled,
+)
 
 # Result budget: any text result is cut to about this many characters, with a marker and a hint.
 MAX_RESULT_CHARS = 20000
@@ -680,7 +685,8 @@ _NEAR_REASONS = {
 
 def _describe(node: dict[str, Any]) -> dict[str, Any]:
     return {"text": _clean(node["text"], 80), "content_desc": _clean(node["content_desc"], 80),
-            "resource_id": _clean(node["resource_id"], 120), "bounds": node["bounds"], "center": node["center"]}
+            "resource_id": _clean(node["resource_id"], 120), "bounds": node["bounds"], "center": node["center"],
+            **{key: node[key] for key in STATE_KEYS if key in node}}
 
 
 def _labels(nodes: list[dict[str, Any]], limit: int = 8) -> list[str]:
@@ -722,7 +728,8 @@ def _scroll_to(adb_path: Path, serial: str, read: dict[str, Any], text: str | No
     def look() -> dict[str, Any]:
         if _t.pause(SCROLL_PAUSE_SECONDS, _SLEEP):
             raise _t.CallCancelled()
-        return _ui_read(adb_path, serial, allow_device_file=True, backend=read.get("source"), geometry=True, **_on_display(display))
+        return _ui_read(adb_path, serial, allow_device_file=True, backend=read.get("source"), geometry=True, tree=True,
+                        **_on_display(display))
 
     while report["scrolls"] < MAX_SCROLLS and _MONOTONIC() < limit:
         swipe = ui_select.scroll_swipe(read.get("geometry"))
@@ -800,10 +807,36 @@ def _find_one(nodes: list[dict[str, Any]], serial: str, text: str | None, resour
     return matches[chosen_index], len(matches)
 
 
+def _bad_conditions(require: Any, forbid: Any) -> dict[str, Any] | None:
+    for name, words in (("require", require), ("forbid", forbid)):
+        if words is not None and not (isinstance(words, list) and 0 < len(words) <= flow.MAX_SCREEN_WORDS and all(
+                isinstance(w, str) and 0 < len(w.strip()) and len(w) <= 200 and not _CONTROL_RE.search(w) for w in words)):
+            return _error("invalid_params", f"`{name}` must be a list of 1 to {flow.MAX_SCREEN_WORDS} texts of 1-200 characters.",
+                          invalid_arguments=[name])
+    return None
+
+
+def _screen_refusal(read: dict[str, Any], require: list[str] | None, forbid: list[str] | None) -> dict[str, Any] | None:
+    """The refusal when the screen just read does not meet the caller's conditions, else None."""
+    missing, found = ui_select.unmet(read["nodes"], require or [], forbid or [])
+    unread = bool(forbid) and read["truncated"]
+    if not (missing or found or unread):
+        return None
+    reasons = [*(["something in `require` is not on the screen"] if missing else []),
+               *(["something in `forbid` is on the screen"] if found else []),
+               *(["the screen has more elements than ADAPT can read, so `forbid` could not be checked"] if unread else [])]
+    return _untrusted_error("ui_condition_not_met", f"Nothing was tapped: {' and '.join(reasons)}.", "app.ui_condition_not_met",
+                            missing=missing, found=found, available=_labels(read["nodes"]))
+
+
 def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: str | None = None, index: int | None = None, *,
                      match: str = "exact", ref: str | None = None, scroll_to: bool = False, near: str | None = None,
-                     display: int | None = None) -> dict[str, Any]:
-    """Read the screen, then tap the centre of the one element matching `text`, `resource_id` or `ref`."""
+                     display: int | None = None, hold_ms: int | None = None, count: int = 1,
+                     require: list[str] | None = None, forbid: list[str] | None = None) -> dict[str, Any]:
+    """Read the screen, then tap the centre of the one element matching `text`, `resource_id` or `ref`.
+
+    `require` and `forbid` are checked against the same screen reading used to find the element.
+    """
     if ref is None:
         bad = _validate_selector(text, resource_id) or _bad_near(near)
         if not bad and near is not None and scroll_to:
@@ -812,43 +845,41 @@ def tool_ui_tap_text(device: str | None, text: str | None = None, resource_id: s
     else:
         extra = [name for name, value in (("text", text), ("resource_id", resource_id), ("near", near)) if value is not None]
         bad = _error("invalid_params", "Pass exactly one of `text`, `resource_id` or `ref`.", invalid_arguments=[*extra, "ref"]) if extra else None
+    bad = bad or _bad_conditions(require, forbid) or _t.bad_press(hold_ms, count, display)
     if bad:
         return bad
     target = _target(device)
     if isinstance(target, dict):
         return target
     adb_path, serial = target
-    read = _ui_read(adb_path, serial, allow_device_file=True, geometry=(scroll_to and ref is None) or near is not None, tree=near is not None,
+    read = _ui_read(adb_path, serial, allow_device_file=True, geometry=(scroll_to and ref is None) or near is not None, tree=True,
                     **_on_display(display))
     if "error" in read:
         return read
     scrolled: dict[str, Any] = {}
     if ref is not None:
-        node, count = _find_by_ref(read, serial, ref), 1
+        node, matched = _find_by_ref(read, serial, ref), 1
     else:
         if scroll_to and not ui_select.select(read["nodes"], text, resource_id, match):
             read, scrolled = _scroll_to(adb_path, serial, read, text, resource_id, match, display=display)
             if "error" in read:
                 return read
-        node, count = _find_one(read["nodes"], serial, text, resource_id, index, match, scrolled, near, read.get("tree"),
+        node, matched = _find_one(read["nodes"], serial, text, resource_id, index, match, scrolled, near, read.get("tree"),
                                  (read.get("geometry") or {}).get("screen"))
     if "error" in node:
         return node
     x, y = node["center"]
     if not (0 <= x <= _t.MAX_COORDINATE and 0 <= y <= _t.MAX_COORDINATE):
         return _error("ui_no_match", "The matching element is off-screen; scroll it into view with swipe, then try again.", "app.ui_no_match")
-    if display is None:
-        proc = _shell(adb_path, serial, ["shell", "input", "tap", str(x), str(y)])
-    else:
-        gone = _t.display_error(adb_path, serial, display)
-        if gone is not None:
-            return gone
-        proc = _t.run_adb(adb_path, _t.input_argv(display, "tap", str(x), str(y)), serial=serial)
-    if isinstance(proc, dict):
-        return proc
-    if _failed(proc):
-        return _error("adb_error", _t._adb_error_message(proc, "tap failed"))
-    return {"ok": True, "tapped": [x, y], "match_count": count, "matched": _describe(node), **scrolled,
+    refusal = _screen_refusal(read, require, forbid) or _t.display_error(adb_path, serial, display)
+    if refusal is not None:
+        return refusal
+    pressed = _t.press(adb_path, serial, x, y, display=display, hold_ms=hold_ms, count=count)
+    if "error" in pressed:
+        return pressed
+    disabled = {"warning": "This control is switched off (`enabled: false`), so the tap probably did nothing."} \
+        if is_disabled(node, read["nodes"], read["tree"]) else {}
+    return {**pressed, "match_count": matched, "matched": _describe(node), **disabled, **scrolled,
             "note": "Coordinates are from a UI dump taken just now. Call ui_summary to see the result of the tap."}
 
 
@@ -1296,7 +1327,9 @@ def call_tool(name: str, args: dict[str, Any], *, allow_device_file: bool = True
         payload = tool_permission_revoke(device, args["package"], args["permission"])
     elif name == "ui_tap_text":
         payload = tool_ui_tap_text(device, args.get("text"), args.get("resource_id"), args.get("index"), match=args.get("match", "exact"),
-                                   ref=args.get("ref"), scroll_to=bool(args.get("scroll_to", False)), near=args.get("near"))
+                                   ref=args.get("ref"), scroll_to=bool(args.get("scroll_to", False)), near=args.get("near"),
+                                   hold_ms=args.get("hold_ms"), count=int(args.get("count", 1)),
+                                   require=args.get("require"), forbid=args.get("forbid"))
     elif name == "ui_wait":
         payload = tool_ui_wait(device, args.get("text"), args.get("resource_id"), bool(args.get("gone", False)),
                                int(args.get("timeout_s", DEFAULT_UI_WAIT_SECONDS)), match=args.get("match", "exact"), near=args.get("near"),

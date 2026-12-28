@@ -40,6 +40,8 @@ CONTENT_NOTICE = (
 )
 # Longest transport identifier a tool schema accepts (and so the longest --device value).
 MAX_DEVICE_LENGTH = 128
+# Longest name an agent may give itself in the `agent` argument of the acting tools.
+MAX_AGENT_CHARS = 40
 
 
 # Hand-written titles where the generated one would read badly. Any tool not listed gets a

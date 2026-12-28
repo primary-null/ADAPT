@@ -11,6 +11,8 @@ from typing import Any
 
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
+# Plain layouts. One with a label is kept (Compose names an icon button on such an element inside the
+# button), unless the label only repeats that of an element around or inside it.
 _CONTAINER_CLASSES = {
     "android.view.ViewGroup",
     "android.widget.FrameLayout",
@@ -178,6 +180,91 @@ def ancestors(tree: dict[str, Any], element: int) -> list[int]:
     return chain
 
 
+STATE_KEYS = ("enabled", "checked", "selected", "long_clickable")
+
+
+def node_state(*, enabled: bool, checkable: bool, checked: bool, selected: bool, long_clickable: bool) -> dict[str, bool]:
+    """A node's state fields. An ordinary node has none: `enabled` appears only when false, `checked`
+    only on something that can be checked, `selected` and `long_clickable` only when true."""
+    return {**({} if enabled else {"enabled": False}), **({"checked": checked} if checkable else {}),
+            **({"selected": True} if selected else {}), **({"long_clickable": True} if long_clickable else {})}
+
+
+# One element found on the screen: its node, its number in the tree, whether it is a plain layout.
+Found = tuple[dict[str, Any], int, bool]
+
+
+def is_layout(class_name: str, interactive: bool) -> bool:
+    return not interactive and class_name in _CONTAINER_CLASSES
+
+
+def arrange(found: list[Found], tree: dict[str, Any], max_nodes: int, *, cut_short: bool = False) -> dict[str, Any]:
+    """The `nodes` to return out of all that were `found`, with `total` and `truncated`; fills `tree["ids"]`.
+
+    Inner labels are added before the list is cut, so the last button on it still has its name.
+    `cut_short` says the reader itself stopped before the end of the screen; `total` is then a minimum.
+    """
+    echoes = _echoes(found, tree)
+    kept = [(node, element) for node, element, _ in found if element not in echoes]
+    nodes = [node for node, _ in kept]
+    tree["ids"] = [element for _, element in kept]
+    add_inner_labels(nodes, tree)
+    limit = max(0, max_nodes)
+    tree["ids"] = tree["ids"][:limit]
+    return {"nodes": nodes[:limit], "total": len(nodes), "truncated": cut_short or len(nodes) > limit}
+
+
+def _echoes(found: list[Found], tree: dict[str, Any]) -> set[int]:
+    """Plain layouts whose label an element around or inside them carries too: it would match twice."""
+    label = {element: node["text"] or node["content_desc"] for node, element, _ in found}
+    layouts = {element for _, element, layout in found if layout and label[element]}
+    if not layouts:
+        return set()
+    echoes = set()
+    for element, own in label.items():
+        for holder in ancestors(tree, element)[1:] if own else ():
+            if label.get(holder) == own:
+                echoes |= {holder} & layouts or {element} & layouts
+    return echoes
+
+
+def _holder(tree: dict[str, Any], element: int, clickable: dict[int, dict[str, Any]]) -> int | None:
+    """The innermost clickable element that holds `element`."""
+    return next((held for held in ancestors(tree, element)[1:] if held in clickable), None)
+
+
+def is_disabled(node: dict[str, Any], nodes: list[dict[str, Any]], tree: dict[str, Any]) -> bool:
+    """Whether `node`, or the button that holds it, is switched off.
+
+    The text of a button usually is an element of its own that says nothing about being disabled.
+    """
+    by_element = dict(zip(tree["ids"], nodes))
+    element = next((number for number, other in by_element.items() if other is node), None)
+    if element is None:
+        return node.get("enabled") is False
+    for held in ancestors(tree, element):
+        around = by_element.get(held, {})
+        if around.get("enabled") is False:
+            return True
+        if around.get("clickable"):
+            break
+    return False
+
+
+def without_inner_texts(nodes: list[dict[str, Any]], tree: dict[str, Any]) -> list[dict[str, Any]]:
+    """`nodes` without the plain texts that are already part of the `label` of the button that holds them."""
+    clickable = {element: node for node, element in zip(nodes, tree["ids"]) if node["clickable"]}
+
+    def repeated(node: dict[str, Any], element: int) -> bool:
+        text = node["text"] or node["content_desc"]
+        if element in clickable or not text or "checked" in node or "long_clickable" in node or "EditText" in node["class"]:
+            return False
+        holder = _holder(tree, element, clickable)
+        return holder is not None and text in clickable[holder].get("label", "").split(" | ")
+
+    return [node for node, element in zip(nodes, tree["ids"]) if not repeated(node, element)]
+
+
 def add_inner_labels(nodes: list[dict[str, Any]], tree: dict[str, Any]) -> None:
     """Give a clickable node without its own text a `label`: the texts inside it, in screen order."""
     clickable = {element: node for node, element in zip(nodes, tree["ids"]) if node["clickable"]}
@@ -189,7 +276,7 @@ def add_inner_labels(nodes: list[dict[str, Any]], tree: dict[str, Any]) -> None:
         label = node["text"] or node["content_desc"]
         if not label or element in clickable:
             continue
-        holder = next((a for a in ancestors(tree, element)[1:] if a in clickable), None)
+        holder = _holder(tree, element, clickable)
         if holder in unnamed and label not in inside.setdefault(holder, []):
             inside[holder].append(label)
     for element, labels in inside.items():
@@ -200,7 +287,8 @@ def add_inner_labels(nodes: list[dict[str, Any]], tree: dict[str, Any]) -> None:
 def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = False, tree: bool = False) -> dict[str, Any]:
     """Parse uiautomator XML dump into compact interactive node objects.
 
-    Drops invisible, zero-size, and non-interactive container nodes.
+    Drops invisible and zero-size nodes, and those that are neither interactive nor labelled.
+    `total` counts all that were found and `truncated` says whether `max_nodes` cut the list.
     Never returns raw XML. With `geometry`, adds where the window and its scrollable areas are.
     """
     start_idx = xml_text.find("<hierarchy")
@@ -213,14 +301,14 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
         xml_slice = xml_text.strip()
 
     if not xml_slice:
-        return {"nodes": [], **({"geometry": _helper_geometry([])} if geometry else {}), **({"tree": make_tree([], [], [])} if tree else {})}
+        return {"nodes": [], "total": 0, "truncated": False, **({"geometry": _helper_geometry([])} if geometry else {}), **({"tree": make_tree([], [], [])} if tree else {})}
 
     try:
         root = ET.fromstring(xml_slice)
     except ET.ParseError as exc:
         raise ValueError(f"Failed to parse uiautomator XML: {exc}") from exc
 
-    nodes: list[dict[str, Any]] = []
+    found: list[Found] = []
     elements = list(root.iter("node"))
     position = {elem: number for number, elem in enumerate(elements)}
     parents = [-1] * len(elements)
@@ -229,9 +317,6 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
             parents[position[child]] = number
     holding = make_tree([], parents, [n for n, e in enumerate(elements) if e.attrib.get("scrollable", "false").lower() == "true"])
     for number, elem in enumerate(elements):
-        if len(nodes) >= max_nodes:
-            break
-
         attrib = elem.attrib
         if attrib.get("visible-to-user", "true").lower() == "false":
             continue
@@ -256,14 +341,11 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
 
         if not is_interactive and not has_label:
             continue
-        if not is_interactive and cls_name in _CONTAINER_CLASSES:
-            continue
 
-        holding["ids"].append(number)
         center_x = (x1 + x2) // 2
         center_y = (y1 + y2) // 2
 
-        nodes.append(
+        found.append((
             {
                 "text": text,
                 "content_desc": content_desc,
@@ -272,11 +354,19 @@ def parse_ui_summary(xml_text: str, max_nodes: int = 80, *, geometry: bool = Fal
                 "clickable": clickable,
                 "bounds": [x1, y1, x2, y2],
                 "center": [center_x, center_y],
-            }
-        )
+                **node_state(
+                    enabled=attrib.get("enabled", "true").lower() != "false",
+                    checkable=checkable,
+                    checked=attrib.get("checked", "false").lower() == "true",
+                    selected=attrib.get("selected", "false").lower() == "true",
+                    long_clickable=long_clickable,
+                ),
+            },
+            number,
+            is_layout(cls_name, is_interactive),
+        ))
 
-    add_inner_labels(nodes, holding)
-    return {"nodes": nodes, **({"geometry": _xml_geometry(root)} if geometry else {}), **({"tree": holding} if tree else {})}
+    return {**arrange(found, holding, max_nodes), **({"geometry": _xml_geometry(root)} if geometry else {}), **({"tree": holding} if tree else {})}
 
 
 def capture_ui_summary(

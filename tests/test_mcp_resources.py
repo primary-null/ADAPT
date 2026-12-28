@@ -133,7 +133,8 @@ def test_workflow_texts_name_only_real_tools_and_real_commands():
 
     arguments = {name for schema in mcp_tools.TOOL_SCHEMAS for name in names(schema["inputSchema"])}
     allowed_words = arguments | {"expected_debuggable", "expected_version_code", "ok", "suggestions", "observe_error",
-                                 "ui_no_match", "ui_ref_stale", "step_failed", "ui"}
+                                 "ui_no_match", "ui_ref_stale", "ui_condition_not_met", "step_failed", "ui", "checked",
+                                 "selected", "behind", "seen_s_ago"}
     for topic in ("build-install-test", "ui-testing", "session"):
         text = resources.read_topic(topic)["text"]
         assert set(re.findall(r"`([a-z_]+)`", text)) - TOOL_NAMES <= allowed_words, topic

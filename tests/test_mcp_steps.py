@@ -139,7 +139,7 @@ ARGUMENT_STEPS: dict[str, dict[str, Any]] = {
     "text": {"tool": "type", "args": {"text": "a"}},
     "char_delay_ms": {"tool": "type", "args": {"text": "a"}},
     "resource_id": {"tool": "ui_tap_text", "args": {}},
-    **{key: TAP_OK for key in ("match", "index", "scroll_to")},
+    **{key: TAP_OK for key in ("match", "index", "scroll_to", "hold_ms", "count", "require", "forbid")},
     **{key: {"tool": "ui_wait", "args": {"text": "OK"}} for key in ("gone", "timeout_s")},
     **{key: {"tool": "app_launch", "args": {"package": "com.example.app"}} for key in ("package", "activity", "wait")},
     "uri": {"tool": "app_open_link", "args": {}},
@@ -154,6 +154,8 @@ def _edges(name: str, prop: dict[str, Any]) -> list[tuple[Any, bool]]:
         return [(value, True) for value in prop["enum"]] + [("nonsense", False)]
     if prop["type"] == "array":
         most = prop["maxItems"]
+        if "pattern" not in prop["items"]:  # texts, where only the length counts
+            return [(["a"] * most, True), ([], False), (["a"] * (most + 1), False), (["a" * 200], True), (["a" * 201], False), ([""], False)]
         return [(["TAB"], True), (["CTRL+C"] * most, True), ([], False), (["TAB"] * (most + 1), False), (["NONSENSE"], False)]
     if prop["type"] == "boolean":
         return [(True, True), (False, True), (1, False)]
@@ -198,7 +200,8 @@ def test_pause_waits_without_a_phone_command_and_ends_with_the_run(phone, clock)
 def test_args_lists_exactly_what_the_step_tools_take():
     """`args` is closed, so an argument a step tool gains must be added to it (or left out on purpose)."""
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in tools.TOOL_SCHEMAS}
-    taken = {name for tool in flow.ALLOWED_STEP_TOOLS if tool != "pause" for name in schemas[tool]} - {"device", "observe", "ref", "display"}
+    taken = {name for tool in flow.ALLOWED_STEP_TOOLS if tool != "pause" for name in schemas[tool]} - {
+        "device", "observe", "ref", "display", "agent"}
     args = STEP_SCHEMA["properties"]["args"]["properties"]
     assert set(args) == taken == set(ARGUMENT_STEPS)
     # A client that fills in defaults would send arguments the step's tool does not take.

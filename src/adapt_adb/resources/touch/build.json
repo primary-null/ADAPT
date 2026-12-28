@@ -4,6 +4,6 @@
   "min_api": 29,
   "platform": "android-36",
   "build_tools": "36.0.0",
-  "source_sha256": "1e96161bf6270bd23bba6f2b193c0d4a97cc5affdcf54a63c94b4e80d5cdfa4e",
-  "jar_sha256": "acc9d3f541b5638035de54aad68862ad991a7d30d6fdeb1f11e662d757a4b48b"
+  "source_sha256": "172f95c5a31b292be558d24692fef48c7b11b7377e910c2048d19422e40c5c5a",
+  "jar_sha256": "e9b0bf045c7fdefe5101f5846ea46718a94f9e0aaf9621133df3510fd7587350"
 }

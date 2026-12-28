@@ -20,7 +20,7 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapt_adb.adb import has_serial_flag, split_adb_prefix
+from adapt_adb.adb import split_adb_prefix
 from adapt_adb.failure_report import tagged
 
 # Constant documenting arguments/subcommands that ADAPT forbids by default.
@@ -711,6 +711,11 @@ AGENT_SHELL_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
         "/", "org.adaptadb.touch.AdaptTouch", "move", "0",
         re.compile(r"(?:[1-9][0-9]{0,2}|[1-4][0-9]{3}|5000)"),
         *(re.compile(_COORD) for _ in range(8)),
+    ),
+    "touch_double_tap": _shape(
+        "shell", "-T", "app_process",
+        re.compile(r"-Djava\.class\.path=/data/local/tmp/adapt-touch-[0-9a-f]{12}\.jar"),
+        "/", "org.adaptadb.touch.AdaptTouch", "doubletap", "0", re.compile(_COORD), re.compile(_COORD),
     ),
     "type_paste": _shape(
         "shell", "-T", "app_process",

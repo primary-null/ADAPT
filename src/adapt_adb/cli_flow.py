@@ -75,11 +75,15 @@ def _pause(args: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
+# What a `ui_tap_text` step may pass on, here and in a desktop test.
+TAP_TEXT_ARGS = ("text", "resource_id", "match", "near", "index", "scroll_to", "hold_ms", "count", "require", "forbid")
+
 STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     "tap": lambda args: _mcp_tools().tool_tap(
         device=args["device"],
         x=args["x"],
         y=args["y"],
+        **_pick(args, "hold_ms", "count"),
     ),
     "swipe": lambda args: _mcp_tools().tool_swipe(
         device=args["device"],
@@ -98,7 +102,7 @@ STEP_TOOL_MAP: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
     ),
     "ui_tap_text": lambda args: _agent_tools().tool_ui_tap_text(
         device=args["device"],
-        **_pick(args, "text", "resource_id", "match", "near", "index", "scroll_to"),
+        **_pick(args, *TAP_TEXT_ARGS),
     ),
     "ui_wait": lambda args: _agent_tools().tool_ui_wait(
         device=args["device"],

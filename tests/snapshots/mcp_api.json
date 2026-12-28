@@ -1,5 +1,5 @@
 {
-  "api_version": "1.4",
+  "api_version": "1.5",
   "meta_key": "adapt/api_version",
   "resource_templates": [
     "adapt://failures/{id}",
@@ -133,6 +133,12 @@
           "activity": {
             "maxLength": 255,
             "minLength": 1,
+            "type": "string"
+          },
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
             "type": "string"
           },
           "device": {
@@ -314,6 +320,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -447,6 +459,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -677,6 +695,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -769,6 +793,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1258,6 +1288,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "apk": {
             "maxLength": 1024,
             "minLength": 1,
@@ -1329,6 +1365,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1712,6 +1754,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1774,6 +1822,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1836,6 +1890,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1927,6 +1987,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -1959,6 +2025,11 @@
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "count": {
+                      "maximum": 2,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
                     "duration_ms": {
                       "maximum": 10000,
                       "minimum": 1,
@@ -1974,8 +2045,23 @@
                       "minimum": 1,
                       "type": "integer"
                     },
+                    "forbid": {
+                      "items": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 8,
+                      "minItems": 1,
+                      "type": "array"
+                    },
                     "gone": {
                       "type": "boolean"
+                    },
+                    "hold_ms": {
+                      "maximum": 15000,
+                      "minimum": 1,
+                      "type": "integer"
                     },
                     "index": {
                       "maximum": 499,
@@ -2099,6 +2185,16 @@
                       "maximum": 50,
                       "minimum": 1,
                       "type": "integer"
+                    },
+                    "require": {
+                      "items": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 8,
+                      "minItems": 1,
+                      "type": "array"
                     },
                     "resource_id": {
                       "maxLength": 200,
@@ -2420,6 +2516,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -2517,6 +2619,17 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 2,
+            "minimum": 1,
+            "type": "integer"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
@@ -2525,6 +2638,11 @@
           "display": {
             "maximum": 2147483647,
             "minimum": 0,
+            "type": "integer"
+          },
+          "hold_ms": {
+            "maximum": 15000,
+            "minimum": 1,
             "type": "integer"
           },
           "observe": {
@@ -2591,6 +2709,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "class": {
             "maxLength": 255,
             "minLength": 1,
@@ -2801,6 +2925,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
           "char_delay_ms": {
             "default": 0,
             "maximum": 2000,
@@ -2887,6 +3017,12 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "max_nodes": {
+            "default": 80,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -2914,7 +3050,9 @@
             "content_notice",
             "content_trust",
             "nodes",
-            "source"
+            "source",
+            "total",
+            "truncated"
           ]
         }
       }
@@ -2929,10 +3067,36 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 2,
+            "minimum": 1,
+            "type": "integer"
+          },
           "device": {
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
+          },
+          "forbid": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "hold_ms": {
+            "maximum": 15000,
+            "minimum": 1,
+            "type": "integer"
           },
           "index": {
             "maximum": 499,
@@ -2969,6 +3133,16 @@
             "minLength": 2,
             "pattern": "^e[1-9][0-9]{0,8}$",
             "type": "string"
+          },
+          "require": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
           },
           "resource_id": {
             "maxLength": 200,
